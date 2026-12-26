@@ -137,8 +137,9 @@ skills drive the implementation phases.
    modifying behavior, use the `eliciting-requirements` skill interactively
    with the user to construct EARS rules.
 2. **Draft feature specifications:** Add each EARS rule as a `.feature` file
-   in `features/` named after a slugified version of the rule. Follow the
-   schema in [`features/AGENTS.md`](features/AGENTS.md).
+   in `features/` named with a short, descriptive kebab-case slug so that
+   every repository-relative pathname stays strictly under 128 characters
+   (max 127). Follow the schema in [`features/AGENTS.md`](features/AGENTS.md).
 3. **Implement step definitions & property tests:** Create step definitions
    under `features/steps/{given,when,then}/`, formulating invariant
    properties with property-based testing. Verify that new scenarios fail
