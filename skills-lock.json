@@ -1,0 +1,20 @@
+{
+  "skills": {
+    "asd-ste100": {
+      "commit": "3ff5599c02129656008d3775dbbb53dba60873f8",
+      "computedHash": "069e6620b9c388dda8f4116a99017611786d7f845fa5f34dec235a0387c2a04a",
+      "installMode": "copy",
+      "skillPath": "SKILL.md",
+      "source": "danyuchn/asd-ste100-skill",
+      "sourceType": "github"
+    },
+    "eliciting-requirements": {
+      "commit": "7b098387fa81837e1f540e32d8e240eedc39e363",
+      "computedHash": "53ddd329f2afe744994167a7796d40b2ffe2f6ddf4b1a0a2d1f0dfee6866a1fa",
+      "skillPath": ".agents/skills/eliciting-requirements/SKILL.md",
+      "source": "redhat-et/ProtoBot",
+      "sourceType": "github"
+    }
+  },
+  "version": 2
+}
