@@ -18,8 +18,11 @@ describing the behavior.
 
 - EARS rules must follow the standard EARS syntax and contain exactly one
   `shall`.
-- The filename must be a slugified version of the EARS rule (e.g.,
-  `when-valid-credentials-are-submitted-issue-jwt.feature`).
+- Name `.feature` files with a short, descriptive kebab-case slug that
+  summarizes the EARS rule (not the full EARS sentence), so that every
+  repository-relative pathname stays strictly under 128 characters
+  (max 127), e.g., `jwt-issuance.feature`. Keep the full normative EARS
+  sentence verbatim in the `Feature:` title.
 
 ### 1.2 Tags
 
@@ -109,11 +112,13 @@ features/
 
 ### 2.2 Naming and Modularity
 
-- Step definition files mush implement exactly one step.
-- Name step files as a slugified version of the step that they implement, e.g.:
-  - `features/steps/given/an-authenticated-user-exists.<ext>`
-  - `features/steps/when/a-valid-login-request-is-received.<ext>`
-  - `features/steps/then/the-session-expiry-is-extended.<ext>`
+- Step definition files must implement exactly one step.
+- Name step files with a concise, descriptive kebab-case slug summarizing
+  the step they implement, so that every repository-relative pathname stays
+  strictly under 128 characters (max 127), e.g.:
+  - `features/steps/given/authenticated-user-exists.<ext>`
+  - `features/steps/when/valid-login-received.<ext>`
+  - `features/steps/then/session-expiry-extended.<ext>`
 - Keep step definitions reusable across scenarios, and attempt to re-use
   existing steps rather than creating new ones for similar behavior.
 - Step definitions must test against the actual system boundaries (e.g.,

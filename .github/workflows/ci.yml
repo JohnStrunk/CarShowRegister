@@ -57,6 +57,16 @@ jobs:
       - name: Run shellcheck
         uses: ludeeus/action-shellcheck@00cae500b08a931fb5698e11e79bfbd38e612a38 # 2.0.0
 
+  lint-path-length:
+    name: Lint Pathname Lengths
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Check repository-relative pathname lengths
+        run: python3 scripts/check-path-lengths.py
+
   successful-ci:
     name: Successful CI
     needs:
@@ -64,6 +74,7 @@ jobs:
       - lint-markdown
       - lint-yaml-and-workflows
       - lint-shell
+      - lint-path-length
     runs-on: ubuntu-latest
     if: always()
     steps:
