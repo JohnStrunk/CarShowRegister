@@ -7,7 +7,11 @@ Each car show uses one local SQLite file, called a show database. Car Show
 Register creates printable PDF reports for the car show.
 
 This repository contains authoritative documentation and infrastructure
-specifications. No application code exists yet.
+specifications. It also contains a Cargo workspace with the
+`check-path-lengths` utility ([`tools/check-path-lengths/`](tools/check-path-lengths/))
+and the `rstest-bdd` test suite for repository infrastructure
+([`tests/bdd.rs`](tests/bdd.rs) and [`features/steps/`](features/steps/)). No
+application code exists yet.
 
 ## Authoritative Specifications
 
@@ -78,15 +82,71 @@ All behavior follows the spec-driven workflow defined in
 5. Update the documentation with the `workflow-technical-writing` skill.
 6. Review the change with the `workflow-software-review` skill.
 
+## Development Setup (Windows)
+
+Use `winget` to install the Visual Studio 2022 Build Tools (MSVC linker and
+Windows SDK) and `rustup`.
+
+1. Install the Visual Studio 2022 Build Tools with the C++ workload:
+
+   ```powershell
+   winget install --id Microsoft.VisualStudio.2022.BuildTools -e --accept-source-agreements --accept-package-agreements --override "--passive --wait --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended"
+   ```
+
+2. Install `rustup` (the Rust toolchain manager):
+
+   ```powershell
+   winget install --id Rustlang.Rustup -e --accept-source-agreements --accept-package-agreements
+   ```
+
+3. Open a new terminal to load the updated `PATH`. Check the installation:
+
+   ```powershell
+   rustc --version
+   cargo --version
+   ```
+
+The [`rust-toolchain.toml`](rust-toolchain.toml) file pins Rust `1.100.1` with
+`rustfmt` and `clippy`. `rustup` installs that toolchain automatically when you
+run `cargo` or `rustc` inside this repository.
+
+The [`.cargo/config.toml`](.cargo/config.toml) file enforces a 10-day minimum
+publish age (`global-min-publish-age`) for Cargo registry dependencies. This
+10-day cooldown matches the global minimum release age in
+[`.github/renovate.json5`](.github/renovate.json5) and requires Cargo `1.100`
+or later. Rust `1.89` remains the MSRV checked by CI with `--locked`, while
+`rust-toolchain.toml` pins `1.100.1` so lockfile updates enforce the cooldown.
+Builds using an existing `Cargo.lock` (`--locked`) still pass if a security
+patch is newer than 10 days. For an urgent security update in PowerShell,
+override the policy for one command:
+
+```powershell
+$env:CARGO_RESOLVER_INCOMPATIBLE_PUBLISH_AGE = "allow"
+cargo update -p <crate-name> --precise <version>
+Remove-Item Env:CARGO_RESOLVER_INCOMPATIBLE_PUBLISH_AGE
+```
+
+Renovate handles `vulnerabilityAlerts` with `minimumReleaseAge: "0 days"`.
+If an automated security PR fails Cargo resolution under `deny`, run the
+override command above on the PR branch to update `Cargo.lock`.
+
 ## Verification
 
 The `features/repo-infrastructure/` directory contains repository
 infrastructure specifications. They cover continuous integration (CI), linting,
 automated dependency updates, and merge-queue rules for Mergify.
 
-To verify the repository infrastructure specifications without local virtual
-environments or project manifests, run:
+Run the unit tests and the `rstest-bdd` specifications under
+`features/repo-infrastructure/`:
 
 ```bash
-uvx --with pyyaml --with json5 behave
+cargo test --workspace --locked
+```
+
+Check that every repository-relative file pathname is 127 characters or
+shorter. The utility excludes `.git/` and `__pycache__/` at any depth, and
+`target/` at the root:
+
+```bash
+cargo run --locked -p check-path-lengths -- .
 ```

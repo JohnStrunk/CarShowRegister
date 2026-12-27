@@ -18,11 +18,11 @@ describing the behavior.
 
 - EARS rules must follow the standard EARS syntax and contain exactly one
   `shall`.
-- Name `.feature` files with a short, descriptive kebab-case slug that
-  summarizes the EARS rule (not the full EARS sentence), so that every
-  repository-relative pathname stays strictly under 128 characters
-  (max 127), e.g., `jwt-issuance.feature`. Keep the full normative EARS
-  sentence verbatim in the `Feature:` title.
+- Name each `.feature` file with a short kebab-case slug, for example
+  `jwt-issuance.feature`. The slug must summarize the EARS rule, not copy
+  the full sentence. Keep every repository-relative pathname to 127
+  characters or shorter. Keep the full normative EARS sentence verbatim in
+  the `Feature:` title.
 
 ### 1.2 Tags
 
@@ -93,9 +93,13 @@ and located in:
 ```text
 features/
 └── steps/
-    ├── given/     # Setup, preconditions, state initialization
-    ├── when/      # Actions, events, triggers, external stimuli
-    └── then/      # Assertions, invariant checks, observable outcomes
+    ├── mod.rs     # Module index for step definitions and helpers
+    ├── given/     # Setup, preconditions, and state initialization
+    │   └── mod.rs
+    ├── when/      # Actions, events, triggers, and external stimuli
+    │   └── mod.rs
+    └── then/      # Assertions, invariant checks, and observable outcomes
+        └── mod.rs
 ```
 
 ### 2.1 File Placement Rules
@@ -113,17 +117,21 @@ features/
 ### 2.2 Naming and Modularity
 
 - Step definition files must implement exactly one step.
-- Name step files with a concise, descriptive kebab-case slug summarizing
-  the step they implement, so that every repository-relative pathname stays
-  strictly under 128 characters (max 127), e.g.:
-  - `features/steps/given/authenticated-user-exists.<ext>`
-  - `features/steps/when/valid-login-received.<ext>`
-  - `features/steps/then/session-expiry-extended.<ext>`
+- Name each Rust step file in `snake_case` under
+  `features/steps/{given,when,then}/`. Each file maps directly to a Rust
+  module.
+- Keep each file name short so that every repository-relative pathname is
+  127 characters or shorter, for example:
+  - `features/steps/given/authenticated_user_exists.rs`
+  - `features/steps/when/valid_login_received.rs`
+  - `features/steps/then/session_expiry_extended.rs`
+- Maintain a `mod.rs` index file in `features/steps/` and in each
+  `{given,when,then}/` subdirectory.
 - Keep step definitions reusable across scenarios, and attempt to re-use
   existing steps rather than creating new ones for similar behavior.
-- Step definitions must test against the actual system boundaries (e.g.,
-  public API, CLI invocation, service interface) rather than bypassing logic
-  with mock-only assertions.
+- Step definitions must test actual system boundaries, for example a public
+  API, CLI command, or service interface. Do not bypass logic with
+  mock-only assertions.
 
 ---
 
@@ -131,9 +139,8 @@ features/
 
 Where behavior specifies invariants across variable input ranges:
 
-- In the step definition, use the project's property-based testing framework
-  (e.g., `Hypothesis` in Python, `fast-check` in JS/TS, `proptest` /
-  `quickcheck` in Rust).
-- The step handler should run randomized generative inputs to verify that the
-  normative requirement holds across boundary values, null inputs, and extreme
-  scales.
+- In the step definition, use a Rust property-based testing crate, for
+  example `proptest` or `quickcheck`. No property-based testing crate is
+  in `Cargo.toml` yet.
+- The step handler should use random inputs to check the requirement. Test
+  boundary values, null inputs, and extreme scales.
