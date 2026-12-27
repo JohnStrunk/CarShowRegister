@@ -1,0 +1,233 @@
+# Show Database Schema
+
+This document defines the SQLite schema for a Car Show Register show
+database. Each show database file stores all settings, prices, people, and
+registration items for one car show. Keep this file up to date with every
+schema change.
+
+> `show-storage` initializes schema version 1, enables `PRAGMA foreign_keys =
+> ON`, upgrades supported lower schema versions (`0` to `1`), rejects negative
+> `PRAGMA user_version` values as invalid databases, and rejects higher schema
+> versions. `registration-core` implements the data model rules and dynamic fee
+> calculation. Graphical registration forms and PDF reports remain planned.
+
+## Entity-Relationship Diagram
+
+```mermaid
+erDiagram
+    show_settings {
+        INTEGER id PK "Singleton row identifier (always 1)"
+        INTEGER next_car_number "Next sequential car number to assign (starts at 1, never reused)"
+        INTEGER member_vehicle_fee_cents "Unit registration fee per vehicle for local club members in cents (>= 0)"
+        INTEGER non_member_vehicle_fee_cents "Unit registration fee per vehicle for non-members in cents (>= 0)"
+        INTEGER booth_space_fee_cents "Unit fee per vendor booth space in cents (>= 0)"
+    }
+
+    tshirt_prices {
+        TEXT size PK "T-shirt size: S, M, L, XL, XXL, or XXXL"
+        INTEGER unit_price_cents "Unit price for this t-shirt size in cents (>= 0)"
+    }
+
+    people {
+        INTEGER id PK "Unique person identifier"
+        TEXT first_name "Required first name"
+        TEXT last_name "Required last name"
+        TEXT street_address "Required street address"
+        TEXT city "Required city"
+        TEXT state "Required state"
+        TEXT zip "Required ZIP or postal code"
+        TEXT phone "Required standardized 10-digit phone number (ASCII digits only)"
+        TEXT email "Required email address"
+        INTEGER is_club_member "Boolean (0 or 1): whether the person is a local club member"
+        INTEGER fees_paid_cents "Total fees paid by the person in cents (>= 0, default 0)"
+    }
+
+    vehicles {
+        INTEGER id PK "Unique vehicle record identifier"
+        INTEGER person_id FK "Owning person (references people.id, ON DELETE CASCADE)"
+        INTEGER car_number UK "Unique sequential car registration number (>= 1, never reused)"
+        INTEGER year "Required 4-digit vehicle year (1000-9999)"
+        TEXT make "Required vehicle make"
+        TEXT model "Required vehicle model"
+        INTEGER is_featured "Boolean (0 or 1): whether the vehicle is a featured vehicle in the show"
+    }
+
+    vendor_booths {
+        INTEGER id PK "Unique vendor booth record identifier"
+        INTEGER person_id FK "Owning person (references people.id, ON DELETE CASCADE)"
+        INTEGER quantity "Number of booth spaces purchased (>= 1)"
+        TEXT company_name "Optional company name (NULL when empty or whitespace-only)"
+        TEXT description "Required description of products for sale or items demonstrated"
+    }
+
+    tshirt_orders {
+        INTEGER person_id PK,FK "Owning person (references people.id, ON DELETE CASCADE)"
+        TEXT size PK,FK "T-shirt size (references tshirt_prices.size, ON DELETE RESTRICT)"
+        INTEGER quantity "Number of t-shirts of this size ordered (>= 1)"
+    }
+
+    people ||..o{ vehicles : "registers"
+    people ||..o{ vendor_booths : "purchases"
+    people ||--o{ tshirt_orders : "orders"
+    tshirt_prices ||--o{ tshirt_orders : "prices"
+```
+
+## SQLite Type and Constraint Conventions
+
+- Define all tables as SQLite `STRICT` tables (`CREATE TABLE ... STRICT`).
+  `STRICT` mode enforces column types at the SQLite engine level.
+- Store boolean columns (`people.is_club_member` and `vehicles.is_featured`) as
+  `INTEGER` with `CHECK (column IN (0, 1))`. Use `0` for false and `1` for
+  true. SQLite `STRICT` tables do not allow the `BOOLEAN` type name.
+- Store monetary amounts as non-negative `INTEGER` values in cents
+  (`CHECK (column >= 0)`). Storing cents as integers avoids floating-point
+  rounding errors for dollars and cents.
+- Enable `PRAGMA foreign_keys = ON` on every database connection so SQLite
+  enforces all foreign key constraints and `ON DELETE` rules.
+- When `show-storage` creates a new show database, it sets
+  `journal_mode = DELETE` and `synchronous = FULL`. When `show-storage` opens
+  an existing database, it sets connection-local `synchronous = FULL` and keeps
+  the existing `journal_mode`.
+- Trim leading and trailing whitespace from all text inputs before storage.
+- Mark every non-optional column as `NOT NULL`. For required text columns,
+  reject input that is empty after trimming.
+- Store empty or whitespace-only input for optional text columns as `NULL`.
+
+## Schema Versioning and Upgrades
+
+- Track the schema version of the show database with SQLite's built-in
+  `PRAGMA user_version`.
+- Version `0` indicates an uninitialized show database. Version `1` is the
+  initial schema defined in this document.
+- When `show-storage` opens a show database with a supported lower
+  `user_version` (`0`), it starts an immediate transaction. Inside that
+  transaction, it runs each migration in order and updates `PRAGMA user_version`
+  to the current version before committing.
+- If a show database has a negative `user_version`, `show-storage` rejects it
+  as an invalid database.
+- If a show database has a `user_version` higher than the application supports,
+  `show-storage` refuses to open it and returns an error. This check prevents
+  data corruption from an incompatible schema.
+
+## Table Rules and Lifecycle Invariants
+
+### `show_settings`
+
+- `id` is `INTEGER PRIMARY KEY` with `CHECK (id = 1)`, which allows at most one
+  row. Database initialization inserts that row.
+- `next_car_number`, `member_vehicle_fee_cents`,
+  `non_member_vehicle_fee_cents`, and `booth_space_fee_cents` are `NOT NULL`.
+- When `show-storage` initializes a new show database, it sets
+  `next_car_number` to `1`. It sets `member_vehicle_fee_cents`,
+  `non_member_vehicle_fee_cents`, and `booth_space_fee_cents` to `0`.
+- Enforce `CHECK (next_car_number >= 1)` and `CHECK (column >= 0)` for each
+  fee column.
+- `next_car_number` must never decrease (`NEW.next_car_number >= OLD.next_car_number`).
+  Trigger `show_settings_next_car_number_non_decreasing` enforces this rule
+  (`BEFORE UPDATE OF next_car_number ON show_settings`,
+  `WHEN NEW.next_car_number < OLD.next_car_number`,
+  `RAISE(ABORT, 'next_car_number must not decrease')`).
+
+### `tshirt_prices`
+
+- When `show-storage` initializes a new show database, it inserts all six
+  allowed sizes: `S`, `M`, `L`, `XL`, `XXL`, and `XXXL`. Each row starts with
+  `unit_price_cents = 0`.
+- `size` is `TEXT PRIMARY KEY NOT NULL`, and `unit_price_cents` is
+  `INTEGER NOT NULL`.
+- Enforce `CHECK (size IN ('S', 'M', 'L', 'XL', 'XXL', 'XXXL'))` and
+  `CHECK (unit_price_cents >= 0)`.
+- The organizer can configure each size's unit price independently per show.
+
+### `people`
+
+- One row represents one person in the show.
+- The organizer can update a person's registration to add or remove vehicles,
+  vendor booths, and t-shirt orders.
+- The same person can hold any mix of vehicles, vendor booths, and t-shirt
+  orders (for example, both a vehicle and a vendor booth).
+- All personal and contact columns (`first_name`, `last_name`,
+  `street_address`, `city`, `state`, `zip`, `phone`, `email`) and membership
+  status (`is_club_member`) are `NOT NULL`.
+- Each required text column except `phone` enforces
+  `CHECK (length(trim(column)) > 0)`.
+- Phone input accepts only ASCII digits, spaces, dashes, dots, and parentheses
+  after trimming whitespace. `registration-core` requires exactly 10 ASCII
+  digits and stores only those digits (`0`–`9`).
+- SQLite enforces `CHECK (length(phone) = 10 AND phone NOT GLOB '*[^0-9]*')` on
+  `phone`.
+- `fees_paid_cents` is `NOT NULL DEFAULT 0` and enforces
+  `CHECK (fees_paid_cents >= 0)`.
+- Deleting a row from `people` cascades to delete that person's rows in
+  `vehicles`, `vendor_booths`, and `tshirt_orders` (`ON DELETE CASCADE`).
+- Every person record must own at least one item across `vehicles`,
+  `vendor_booths`, and `tshirt_orders`. To create a new person, insert the
+  person and at least one item in one transaction. When the organizer removes
+  the last item from a person, `registration-core` removes that person record
+  in the same transaction.
+
+### `vehicles`
+
+- One person can register zero or more vehicles.
+- `person_id` references `people.id` with `ON DELETE CASCADE`.
+- `person_id`, `car_number`, `year`, `make`, `model`, and `is_featured` are
+  `NOT NULL`.
+- `make` and `model` enforce `CHECK (length(trim(column)) > 0)`.
+- `year` must be a 4-digit integer (`CHECK (year BETWEEN 1000 AND 9999)`).
+- `car_number` is unique across the show (`UNIQUE`, `CHECK (car_number >= 1)`).
+  `registration-core` assigns `car_number` from `show_settings.next_car_number`
+  starting at `1` and increments `next_car_number` in the same transaction.
+- `registration-core` never reuses a car number within a show. Deleting a
+  vehicle does not decrement `show_settings.next_car_number`.
+
+### `vendor_booths`
+
+- One person can have zero or more vendor booth records.
+- `person_id` references `people.id` with `ON DELETE CASCADE`.
+- `person_id`, `quantity`, and `description` are `NOT NULL`.
+- `quantity` is the number of booth spaces purchased for that record. Enforce
+  `CHECK (quantity >= 1)`.
+- `description` describes the products for sale or items demonstrated and
+  enforces `CHECK (length(trim(description)) > 0)`.
+- `company_name` is optional. Store empty or whitespace-only input as `NULL`.
+  SQLite enforces
+  `CHECK (company_name IS NULL OR length(trim(company_name)) > 0)`.
+
+### `tshirt_orders`
+
+- One person can have zero or more t-shirt order lines.
+- The composite primary key `(person_id, size)` allows at most one line per
+  t-shirt size for each person.
+- `person_id`, `size`, and `quantity` are `NOT NULL`.
+- `person_id` references `people.id` with `ON DELETE CASCADE`.
+- `size` references `tshirt_prices.size` with `ON DELETE RESTRICT`.
+- Enforce `CHECK (quantity >= 1)`.
+
+## Dynamic Fee Calculation (`fees_due_cents`)
+
+The database does not store `fees_due_cents` as a column. `registration-core`
+calculates `fees_due_cents` dynamically for a person from that person's
+current items, `is_club_member`, and the show's current unit prices:
+
+- **Vehicles:** When `is_club_member` is true (`1`), multiply the person's
+  vehicle count by `show_settings.member_vehicle_fee_cents`. When
+  `is_club_member` is false (`0`), multiply the vehicle count by
+  `show_settings.non_member_vehicle_fee_cents`. Setting
+  `member_vehicle_fee_cents` to `0` makes member vehicle registration free.
+- **Vendor booths:** Multiply the sum of `vendor_booths.quantity` for the
+  person by `show_settings.booth_space_fee_cents`. Use `0` when the person has
+  no vendor booth rows (for example, `COALESCE(SUM(quantity), 0)`).
+- **T-shirts:** Sum `tshirt_orders.quantity * tshirt_prices.unit_price_cents`
+  across all t-shirt order lines for the person. Use `0` when the person has
+  no t-shirt order rows.
+- **Total:** `fees_due_cents` is the sum of the vehicle, vendor booth, and
+  t-shirt totals.
+
+When the organizer changes a show price, the calculated `fees_due_cents`
+updates immediately. `fees_paid_cents` tracks the total amount paid by the
+person without individual payment records.
+
+`registration-core` allows overpayment. `fees_paid_cents` may exceed
+`fees_due_cents`, for example after a show price decreases. A positive
+`fees_paid_cents - fees_due_cents` balance indicates that the person is due a
+refund.
