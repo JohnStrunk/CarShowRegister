@@ -1,17 +1,20 @@
 # Car Show Register
 
-Car Show Register is a standalone desktop application for Windows, written in
-Rust with a statically bundled SQLite engine. One car club organizer uses it to
-manage advance registrations for entrants, cars, and vendors at a car show.
-Each car show uses one local SQLite file, called a show database. Car Show
-Register creates printable PDF reports for the car show.
+Car Show Register is a standalone cross-platform desktop application written in
+Rust with the Slint GUI framework and a statically bundled SQLite engine. Its
+primary target is one portable single-file Windows executable (`.exe`). It also
+supports Linux and macOS. One car club organizer uses it to manage advance
+registrations for entrants, cars, and vendors at a car show. Each car show uses
+one local SQLite file, called a show database. Car Show Register creates
+printable PDF reports for the car show.
 
 This repository contains authoritative documentation and infrastructure
 specifications. It also contains a Cargo workspace with the
 `check-path-lengths` utility ([`tools/check-path-lengths/`](tools/check-path-lengths/))
 and the `rstest-bdd` test suite for repository infrastructure
-([`tests/bdd.rs`](tests/bdd.rs) and [`features/steps/`](features/steps/)). No
-application code exists yet.
+([`tests/bdd.rs`](tests/bdd.rs) and [`features/steps/`](features/steps/)).
+`src/main.rs` is a placeholder binary entry point for cross-platform CI builds
+until application features are implemented.
 
 ## Authoritative Specifications
 
@@ -23,6 +26,10 @@ methodology, and format for feature specifications:
   interfaces, interactions, and technology constraints.
 - [`AGENTS.md`](AGENTS.md): Development methodology, skills, and subagent
   roles.
+- `SCHEMA.md` (not yet created): When the database schema is defined, this file
+  must document it and stay up to date with every schema change using an
+  embedded Mermaid ER diagram (`erDiagram`) with all fields, keys, and field
+  descriptions.
 - [`features/AGENTS.md`](features/AGENTS.md): Gherkin schema, Easy Approach to
   Requirements Syntax (EARS) rules, tagging standards, and step definition
   layout.

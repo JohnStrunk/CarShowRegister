@@ -19,7 +19,7 @@ Feature: When repository lint checks are executed, the CI workflow shall verify 
   Scenario: YAML and workflow linting
     Given the repository contains YAML files and GitHub Actions workflow definitions
     When the CI workflow executes the YAML and workflow linter
-    Then all workflow and configuration files shall conform to actionlint and yamllint standards
+    Then all workflow and configuration files shall conform to actionlint, yamllint, and zizmor standards
 
   Scenario: Shell script linting
     Given the repository contains executable shell scripts
