@@ -1,0 +1,129 @@
+use std::cell::{Cell, RefCell};
+use std::path::{Path, PathBuf};
+use std::rc::Rc;
+
+use car_show_register::app::{AppController, AppWindow, wire_app};
+use car_show_register::dialogs::{DialogMode, FileFilter, SystemDialogs};
+use car_show_register::storage::{ShowDatabase, StorageError};
+use tempfile::TempDir;
+
+thread_local! {
+    static SLINT_TESTING_READY: Cell<bool> = const { Cell::new(false) };
+}
+
+pub fn ensure_slint_testing_backend() {
+    SLINT_TESTING_READY.with(|ready| {
+        if !ready.get() {
+            i_slint_backend_testing::init_no_event_loop();
+            ready.set(true);
+        }
+    });
+}
+
+#[derive(Debug, Clone)]
+pub struct RecordedDialogCall {
+    pub mode: DialogMode,
+    pub filters: Vec<FileFilter>,
+}
+
+#[derive(Debug, Default)]
+pub struct FakeDialogs {
+    pub next_open: RefCell<Option<PathBuf>>,
+    pub next_save: RefCell<Option<PathBuf>>,
+    pub calls: RefCell<Vec<RecordedDialogCall>>,
+    pub errors: RefCell<Vec<String>>,
+}
+
+impl SystemDialogs for FakeDialogs {
+    fn open_sqlite_file(&self, filters: &[FileFilter]) -> Option<PathBuf> {
+        self.calls.borrow_mut().push(RecordedDialogCall {
+            mode: DialogMode::Open,
+            filters: filters.to_vec(),
+        });
+        self.next_open.borrow_mut().take()
+    }
+
+    fn save_sqlite_file(&self, filters: &[FileFilter]) -> Option<PathBuf> {
+        self.calls.borrow_mut().push(RecordedDialogCall {
+            mode: DialogMode::Save,
+            filters: filters.to_vec(),
+        });
+        self.next_save.borrow_mut().take()
+    }
+
+    fn show_error(&self, message: &str) {
+        self.errors.borrow_mut().push(message.to_string());
+    }
+}
+
+pub struct AppWorld {
+    pub temp_dir: Option<TempDir>,
+    pub existing_file: Option<PathBuf>,
+    pub existing_bytes: Option<Vec<u8>>,
+    pub target_path: Option<PathBuf>,
+    pub open_result: Option<Result<ShowDatabase, StorageError>>,
+    pub create_result: Option<Result<ShowDatabase, StorageError>>,
+    pub created_db_path: Option<PathBuf>,
+    pub prop_failures: Vec<String>,
+    pub dialogs: Rc<FakeDialogs>,
+    pub exit_requested: Rc<Cell<bool>>,
+    pub window: Option<AppWindow>,
+    pub controller: Option<AppController>,
+    pub exit_completed: bool,
+    pub last_hovered_label: Option<String>,
+}
+
+impl Default for AppWorld {
+    fn default() -> Self {
+        Self {
+            temp_dir: None,
+            existing_file: None,
+            existing_bytes: None,
+            target_path: None,
+            open_result: None,
+            create_result: None,
+            created_db_path: None,
+            prop_failures: Vec::new(),
+            dialogs: Rc::new(FakeDialogs::default()),
+            exit_requested: Rc::new(Cell::new(false)),
+            window: None,
+            controller: None,
+            exit_completed: false,
+            last_hovered_label: None,
+        }
+    }
+}
+
+impl AppWorld {
+    pub fn ensure_temp_dir(&mut self) -> &Path {
+        if self.temp_dir.is_none() {
+            self.temp_dir = Some(TempDir::new().expect("failed to create temp directory"));
+        }
+        self.temp_dir.as_ref().expect("temp dir set").path()
+    }
+
+    pub fn init_app(&mut self) {
+        ensure_slint_testing_backend();
+        let window = AppWindow::new().expect("failed to instantiate AppWindow");
+        let dialogs: Rc<dyn SystemDialogs> = self.dialogs.clone();
+        let exit_flag = self.exit_requested.clone();
+        let on_exit: Rc<dyn Fn()> = Rc::new(move || {
+            exit_flag.set(true);
+        });
+        let controller = wire_app(&window, dialogs, on_exit);
+        self.window = Some(window);
+        self.controller = Some(controller);
+    }
+
+    pub fn window(&self) -> &AppWindow {
+        self.window
+            .as_ref()
+            .expect("AppWindow must be initialized before assertion")
+    }
+
+    pub fn controller(&self) -> &AppController {
+        self.controller
+            .as_ref()
+            .expect("AppController must be initialized before assertion")
+    }
+}

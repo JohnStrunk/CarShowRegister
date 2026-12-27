@@ -1,0 +1,270 @@
+import { Button, HorizontalBox, Palette, VerticalBox } from "std-widgets.slint";
+
+component TooltipButton inherits Rectangle {
+    in property <string> text;
+    in property <string> tooltip;
+    in property <bool> primary: false;
+
+    callback clicked();
+    callback hover-changed(hovered: bool, text: string, anchor-x: length, anchor-y: length, anchor-height: length);
+
+    min-width: max(140px, btn.min-width);
+    min-height: max(36px, btn.min-height);
+    horizontal-stretch: 0;
+    vertical-stretch: 0;
+    forward-focus: btn;
+
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-description: root.tooltip;
+    accessible-action-default => { root.clicked(); }
+
+    btn := Button {
+        width: 100%;
+        height: 100%;
+        text: root.text;
+        primary: root.primary;
+        accessible-role: none;
+        clicked => { root.clicked(); }
+    }
+
+    // Subtle visual feedback overlay while hover TouchArea intercepts pointer events.
+    Rectangle {
+        width: 100%;
+        height: 100%;
+        border-radius: 4px;
+        background: hover.pressed
+            ? #00000024
+            : (hover.has-hover ? #ffffff18 : transparent);
+    }
+
+    hover := TouchArea {
+        width: 100%;
+        height: 100%;
+        mouse-cursor: pointer;
+
+        clicked => { root.clicked(); }
+
+        changed has-hover => {
+            root.hover-changed(
+                self.has-hover,
+                root.tooltip,
+                root.absolute-position.x,
+                root.absolute-position.y,
+                root.height
+            );
+        }
+    }
+}
+
+export component AppWindow inherits Window {
+    title: "Car Show Register";
+    preferred-width: 600px;
+    preferred-height: 360px;
+    min-width: 480px;
+    min-height: 300px;
+
+    out property <string> window-title: self.title;
+    in-out property <string> active-view: "launch";
+    in-out property <string> active-database-path: "";
+    in-out property <string> active-tooltip: "";
+    in-out property <bool> tooltip-visible: false;
+    private property <length> tooltip-anchor-x: 0px;
+    private property <length> tooltip-anchor-y: 0px;
+    private property <length> tooltip-anchor-height: 0px;
+
+    in property <string> open-button-label: "Open...";
+    in property <string> open-button-description: "Open an existing SQLite show database file.";
+    in property <string> open-button-tooltip: "Browse for an existing .sqlite show database to open.";
+
+    in property <string> new-button-label: "New...";
+    in property <string> new-button-description: "Create a new SQLite show database file (existing files will not be overwritten).";
+    in property <string> new-button-tooltip: "Choose a location and name for a new .sqlite show database.";
+
+    in property <string> exit-button-label: "Exit";
+    in property <string> exit-button-description: "Close Car Show Register.";
+    in property <string> exit-button-tooltip: "Exit Car Show Register without requiring an open database to be closed first.";
+
+    in property <string> close-button-label: "Close Database";
+    in property <string> close-button-tooltip: "Close the active show database and return to the launch screen.";
+
+    callback open-clicked();
+    callback new-clicked();
+    callback exit-clicked();
+    callback close-database-clicked();
+
+    function update-tooltip(hovered: bool, text: string, ax: length, ay: length, ah: length) {
+        if hovered {
+            root.active-tooltip = text;
+            root.tooltip-anchor-x = ax;
+            root.tooltip-anchor-y = ay;
+            root.tooltip-anchor-height = ah;
+            root.tooltip-visible = true;
+        } else if root.active-tooltip == text {
+            root.tooltip-visible = false;
+            root.active-tooltip = "";
+        }
+    }
+
+    VerticalBox {
+        padding: 24px;
+        spacing: 16px;
+
+        if root.active-view == "launch" : VerticalBox {
+            spacing: 16px;
+            vertical-stretch: 1;
+
+            Text {
+                text: "Car Show Register";
+                font-size: 24px;
+                font-weight: 600;
+            }
+
+            Text {
+                text: "Select an action to get started.";
+                color: Palette.foreground;
+                opacity: 0.8;
+            }
+
+            HorizontalBox {
+                spacing: 16px;
+                alignment: start;
+
+                TooltipButton {
+                    text: root.open-button-label;
+                    tooltip: root.open-button-tooltip;
+                    primary: true;
+                    clicked => { root.open-clicked(); }
+                    hover-changed(hovered, text, ax, ay, ah) => {
+                        root.update-tooltip(hovered, text, ax, ay, ah);
+                    }
+                }
+
+                Text {
+                    text: root.open-button-description;
+                    vertical-alignment: center;
+                    wrap: word-wrap;
+                    horizontal-stretch: 1;
+                    accessible-role: text;
+                    accessible-label: root.open-button-label + " description";
+                }
+            }
+
+            HorizontalBox {
+                spacing: 16px;
+                alignment: start;
+
+                TooltipButton {
+                    text: root.new-button-label;
+                    tooltip: root.new-button-tooltip;
+                    clicked => { root.new-clicked(); }
+                    hover-changed(hovered, text, ax, ay, ah) => {
+                        root.update-tooltip(hovered, text, ax, ay, ah);
+                    }
+                }
+
+                Text {
+                    text: root.new-button-description;
+                    vertical-alignment: center;
+                    wrap: word-wrap;
+                    horizontal-stretch: 1;
+                    accessible-role: text;
+                    accessible-label: root.new-button-label + " description";
+                }
+            }
+
+            HorizontalBox {
+                spacing: 16px;
+                alignment: start;
+
+                TooltipButton {
+                    text: root.exit-button-label;
+                    tooltip: root.exit-button-tooltip;
+                    clicked => { root.exit-clicked(); }
+                    hover-changed(hovered, text, ax, ay, ah) => {
+                        root.update-tooltip(hovered, text, ax, ay, ah);
+                    }
+                }
+
+                Text {
+                    text: root.exit-button-description;
+                    vertical-alignment: center;
+                    wrap: word-wrap;
+                    horizontal-stretch: 1;
+                    accessible-role: text;
+                    accessible-label: root.exit-button-label + " description";
+                }
+            }
+
+            Rectangle {
+                vertical-stretch: 1;
+            }
+        }
+
+        if root.active-view == "main" : VerticalBox {
+            spacing: 16px;
+            vertical-stretch: 1;
+
+            Text {
+                text: "Active Show Database";
+                font-size: 20px;
+                font-weight: 600;
+            }
+
+            Text {
+                text: root.active-database-path;
+                wrap: word-wrap;
+                accessible-label: root.active-database-path;
+            }
+
+            HorizontalBox {
+                alignment: start;
+
+                TooltipButton {
+                    text: root.close-button-label;
+                    tooltip: root.close-button-tooltip;
+                    clicked => { root.close-database-clicked(); }
+                    hover-changed(hovered, text, ax, ay, ah) => {
+                        root.update-tooltip(hovered, text, ax, ay, ah);
+                    }
+                }
+            }
+
+            Rectangle {
+                vertical-stretch: 1;
+            }
+        }
+    }
+
+    if root.tooltip-visible : Rectangle {
+        private property <length> box-width: min(340px, tooltip-text.preferred-width + 20px);
+        private property <length> box-height: tooltip-text.preferred-height + 12px;
+        private property <length> below-y: root.tooltip-anchor-y + root.tooltip-anchor-height + 6px;
+        private property <length> above-y: max(8px, root.tooltip-anchor-y - self.box-height - 6px);
+
+        x: max(8px, min(root.tooltip-anchor-x, root.width - self.box-width - 8px));
+        y: (self.below-y + self.box-height > root.height - 8px) ? self.above-y : self.below-y;
+        width: self.box-width;
+        height: self.box-height;
+        border-radius: 4px;
+        border-width: 1px;
+        border-color: Palette.border;
+        background: Palette.alternate-background;
+        drop-shadow-blur: 8px;
+        drop-shadow-offset-y: 2px;
+        drop-shadow-color: #00000040;
+
+        tooltip-text := Text {
+            x: 10px;
+            y: 6px;
+            width: parent.width - 20px;
+            text: root.active-tooltip;
+            font-size: 12px;
+            color: Palette.foreground;
+            vertical-alignment: center;
+            wrap: word-wrap;
+            accessible-role: text;
+            accessible-label: "Active tooltip";
+        }
+    }
+}
