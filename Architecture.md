@@ -13,27 +13,34 @@
   builds release binaries for Windows, Linux, and macOS and saves each binary
   as a workflow artifact.
 - It stores each car show locally as one SQLite file, called a show database.
-- When the show database schema is defined, `SCHEMA.md` must document it and
-  stay up to date with every schema change. `SCHEMA.md` must include an
-  embedded Mermaid ER diagram (`erDiagram`) with all database fields, keys,
-  and field descriptions
+- [`SCHEMA.md`](SCHEMA.md) documents the show database schema and must stay up
+  to date with every schema change. It includes an embedded Mermaid
+  entity-relationship (ER) diagram (`erDiagram`) with all tables, fields,
+  types, keys, relationships, and field descriptions
   (<https://mermaid.js.org/syntax/entityRelationshipDiagram.html#attribute-keys-and-comments>).
-- It runs fully offline. Car Show Register manages registrations, stores the
+- Car Show Register runs fully offline. It manages registrations, stores the
   show database, and creates PDF reports locally.
 
 ## Main Components
 
 - **`desktop-ui`**: Cross-platform Slint graphical interface, with Windows as
   the primary target and support for Linux and macOS. The organizer uses it to
-  create, open, or save a show database. The organizer also uses it to enter
-  and edit entrant, car, and vendor records and to create PDF reports.
-- **`registration-core`**: Domain logic and rules for entrants, cars, and
-  vendors. It allows one entrant to register multiple cars and enforces unique
-  sequential car numbers that start at 1.
+  create, open, or save a show database and to create PDF reports. The
+  organizer also uses it to configure per-show prices and manage people and
+  their items (vehicles, vendor booths, and t-shirt orders). The organizer also
+  views fees due and fees paid.
+- **`registration-core`**: Domain logic and rules for people, vehicles, vendor
+  booths, t-shirts, per-show unit pricing, dynamically calculated fees due,
+  and fees paid. One person can hold any combination of items. When the
+  organizer removes a person's last item, `registration-core` removes that
+  person. `registration-core` assigns unique sequential car numbers starting at
+  1 and never reuses them for that show.
 - **`show-storage`**: Local SQLite storage component. It creates, opens,
-  initializes, reads, saves, and updates each show database. When its SQLite
-  schema is defined, `SCHEMA.md` documents it and stays up to date with every
-  schema change.
+  initializes, reads, saves, and updates each show database. It tracks schema
+  versions and upgrades older show databases automatically when opened. It
+  refuses to open show databases with a newer unsupported schema version.
+  [`SCHEMA.md`](SCHEMA.md) documents its SQLite schema and stays up to date
+  with every schema change.
 - **`pdf-reporting`**: Reporting component. It formats registration data from
   the active show database into printable PDF reports.
 - **`repo-infrastructure`**: Repository automation, continuous integration (CI)
@@ -85,9 +92,10 @@ flowchart LR
 - **Create, open, or save a show database**: `desktop-ui` uses `desktop-gui`
   and `filesystem` to choose a path. It then calls `show-storage` to create,
   open, or save the show database through `sqlite-file`.
-- **Enter and edit registrations**: `desktop-ui` sends entrant, car, and
-  vendor records to `registration-core`. `registration-core` enforces rules
-  and saves the show database through `show-storage` and `sqlite-file`.
+- **Enter and edit registrations**: `desktop-ui` sends show price updates and
+  person, vehicle, vendor booth, and t-shirt records to `registration-core`.
+  `registration-core` enforces domain rules, calculates fees due, and saves
+  the show database through `show-storage` and `sqlite-file`.
 - **Create printable PDF reports**: `desktop-ui` calls `pdf-reporting`.
   `pdf-reporting` reads registration data from the show database through
   `registration-core` (which reads from `show-storage`) and writes PDF reports

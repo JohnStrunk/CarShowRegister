@@ -2,9 +2,9 @@
 
 ## Development methodology
 
-This repository is structured as a spec-driven, dark-factory workflow. All
-system behavior, configuration, and code is defined via the specifications in
-the `features` directory.
+This repository is structured as a spec-driven, dark-factory workflow. The
+specifications in the `features` directory and the authoritative artifacts
+below define all system behavior, configuration, and code.
 
 ### Authoritative artifacts
 
@@ -16,9 +16,9 @@ specification of the system:
   the system.
 - [`/Architecture.md`](Architecture.md) - The architecture of the system,
   including its components and their interactions. This document provides a
-  high-level overview of how the system is structured. It should not contain
-  implementation details, only the high-level components and their interfaces
-  to each other and the external world.
+  high-level overview of how the system is structured. It contains only the
+  high-level components and their interfaces to each other and to the external
+  world. Do not include implementation details.
 - [`/features/**`](features) - This directory contains the specifications for
   the system's features, written in Gherkin syntax, and the step definitions.
   See [`/features/AGENTS.md`](features/AGENTS.md) for the authoritative format,
@@ -26,11 +26,11 @@ specification of the system:
 - [`/AGENTS.md`](AGENTS.md) and [`/.agents/**`](.agents) - These files
   contain the development methodology and the definitions of the agents that
   develop and test the system.
-- `/SCHEMA.md` (not yet created) - Create this file when the database schema is
-  first defined and keep it up to date with every schema change. It must
-  contain an embedded `mermaid` fenced code block with an `erDiagram` that
-  documents all database tables, fields, types, keys (`PK`, `FK`, `UK`),
-  relationships, and field descriptions per Mermaid ER diagram syntax
+- [`/SCHEMA.md`](SCHEMA.md) - Documents the show database schema. Keep this
+  file up to date with every schema change. It contains an embedded `mermaid`
+  fenced code block with an `erDiagram`. The diagram documents all database
+  tables, fields, types, keys (`PK`, `FK`, `UK`), relationships, and field
+  descriptions per Mermaid ER diagram syntax
   (<https://mermaid.js.org/syntax/entityRelationshipDiagram.html#attribute-keys-and-comments>).
 
 ### Incremental development vs. Clean-room regeneration

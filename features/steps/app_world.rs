@@ -4,6 +4,7 @@ use std::rc::Rc;
 
 use car_show_register::app::{AppController, AppWindow, wire_app};
 use car_show_register::dialogs::{DialogMode, FileFilter, SystemDialogs};
+use car_show_register::registration::{PersonRegistration, ShowPrices};
 use car_show_register::storage::{ShowDatabase, StorageError};
 use tempfile::TempDir;
 
@@ -64,6 +65,13 @@ pub struct AppWorld {
     pub open_result: Option<Result<ShowDatabase, StorageError>>,
     pub create_result: Option<Result<ShowDatabase, StorageError>>,
     pub created_db_path: Option<PathBuf>,
+    pub active_db: Option<ShowDatabase>,
+    pub active_person_id: Option<i64>,
+    pub last_reg: Option<PersonRegistration>,
+    pub expected_prices: Option<ShowPrices>,
+    pub observed_prices: Option<ShowPrices>,
+    pub check_count: usize,
+    pub car_numbers: Vec<i64>,
     pub prop_failures: Vec<String>,
     pub dialogs: Rc<FakeDialogs>,
     pub exit_requested: Rc<Cell<bool>>,
@@ -83,6 +91,13 @@ impl Default for AppWorld {
             open_result: None,
             create_result: None,
             created_db_path: None,
+            active_db: None,
+            active_person_id: None,
+            last_reg: None,
+            expected_prices: None,
+            observed_prices: None,
+            check_count: 0,
+            car_numbers: Vec::new(),
             prop_failures: Vec::new(),
             dialogs: Rc::new(FakeDialogs::default()),
             exit_requested: Rc::new(Cell::new(false)),

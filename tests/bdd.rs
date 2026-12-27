@@ -30,3 +30,8 @@ scenarios!(
     "features/show-storage",
     fixtures = [app: AppWorld]
 );
+
+scenarios!(
+    "features/registration-core",
+    fixtures = [app: AppWorld]
+);

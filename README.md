@@ -4,9 +4,9 @@ Car Show Register is a standalone cross-platform desktop application written in
 Rust with the Slint GUI framework and a statically bundled SQLite engine. Its
 primary target is one portable single-file Windows executable (`.exe`). It also
 supports Linux and macOS. One car club organizer uses it to manage advance
-registrations for entrants, cars, and vendors at a car show. Each car show uses
-one local SQLite file, called a show database. Car Show Register creates
-printable PDF reports for the car show.
+registrations for people, vehicles, vendor booths, and t-shirts at a car show.
+Each car show uses one local SQLite file, called a show database. Car Show
+Register creates printable PDF reports for the car show.
 
 This repository contains authoritative documentation, infrastructure
 specifications, and the initial Car Show Register application. It includes a
@@ -18,8 +18,13 @@ test harness ([`tests/bdd.rs`](tests/bdd.rs)) and step definitions
 
 ## Initial Application
 
-The initial application implements launch, database open/create/close, and a
-placeholder main screen. Registration forms and PDF reports are planned
+The initial application implements launch, database open, create, and close,
+and a placeholder main screen. `show-storage` initializes the schema version 1 tables in
+[`SCHEMA.md`](SCHEMA.md), enables `PRAGMA foreign_keys = ON`, upgrades
+supported lower schema versions (`0` to `1`), rejects negative
+`PRAGMA user_version` values, and rejects higher schema versions.
+`registration-core` implements the data model rules and dynamic fee
+calculation. Graphical registration forms and PDF reports are planned
 capabilities described in [`Vision.md`](Vision.md).
 
 The application starts on a launch window titled `Car Show Register`. It uses
@@ -54,23 +59,23 @@ persist immediately to the SQLite file on disk.
 ## Authoritative Specifications
 
 The following files and directories define the project vision, architecture,
-methodology, and format for feature specifications:
+show database schema, methodology, and format for feature specifications:
 
 - [`Vision.md`](Vision.md): Project goals, target audience, and initial scope.
 - [`Architecture.md`](Architecture.md): High-level components, external
   interfaces, interactions, and technology constraints.
 - [`AGENTS.md`](AGENTS.md): Development methodology, skills, and subagent
   roles.
-- `SCHEMA.md` (not yet created): When the database schema is defined, this file
-  must document it and stay up to date with every schema change using an
-  embedded Mermaid ER diagram (`erDiagram`) with all fields, keys, and field
-  descriptions.
+- [`SCHEMA.md`](SCHEMA.md): Documents the show database schema and stays up
+  to date with every schema change. It uses an embedded Mermaid
+  entity-relationship (ER) diagram (`erDiagram`) to show all tables, fields,
+  types, keys, relationships, and field descriptions.
 - [`features/AGENTS.md`](features/AGENTS.md): Gherkin schema, Easy Approach to
   Requirements Syntax (EARS) rules, tagging standards, and step definition
   layout.
 - [`features/`](features/): Feature specifications and step definitions,
-  including `features/desktop-ui/`, `features/show-storage/`, and
-  `features/repo-infrastructure/`.
+  including `features/desktop-ui/`, `features/show-storage/`,
+  `features/registration-core/`, and `features/repo-infrastructure/`.
 - [`.agents/`](.agents/): Skills and subagent definitions for this repository.
 
 ## Skills and Agents
@@ -176,8 +181,9 @@ override command above on the PR branch to update `Cargo.lock`.
 ## Verification
 
 The `features/` directory contains specifications for the desktop UI
-(`features/desktop-ui/`), local SQLite storage (`features/show-storage/`), and
-repository infrastructure (`features/repo-infrastructure/`).
+(`features/desktop-ui/`), local SQLite storage (`features/show-storage/`),
+registration domain logic (`features/registration-core/`), and repository
+infrastructure (`features/repo-infrastructure/`).
 
 Run the `check-path-lengths` unit tests, pointer interaction tests
 ([`tests/ui_pointer.rs`](tests/ui_pointer.rs)), and `rstest-bdd`
