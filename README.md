@@ -106,9 +106,29 @@ Windows SDK) and `rustup`.
    cargo --version
    ```
 
-The [`rust-toolchain.toml`](rust-toolchain.toml) file pins Rust `1.101.0` with
+The [`rust-toolchain.toml`](rust-toolchain.toml) file pins Rust `1.100.1` with
 `rustfmt` and `clippy`. `rustup` installs that toolchain automatically when you
 run `cargo` or `rustc` inside this repository.
+
+The [`.cargo/config.toml`](.cargo/config.toml) file enforces a 10-day minimum
+publish age (`global-min-publish-age`) for Cargo registry dependencies. This
+10-day cooldown matches the global minimum release age in
+[`.github/renovate.json5`](.github/renovate.json5) and requires Cargo `1.100`
+or later. Rust `1.89` remains the MSRV checked by CI with `--locked`, while
+`rust-toolchain.toml` pins `1.100.1` so lockfile updates enforce the cooldown.
+Builds using an existing `Cargo.lock` (`--locked`) still pass if a security
+patch is newer than 10 days. For an urgent security update in PowerShell,
+override the policy for one command:
+
+```powershell
+$env:CARGO_RESOLVER_INCOMPATIBLE_PUBLISH_AGE = "allow"
+cargo update -p <crate-name> --precise <version>
+Remove-Item Env:CARGO_RESOLVER_INCOMPATIBLE_PUBLISH_AGE
+```
+
+Renovate handles `vulnerabilityAlerts` with `minimumReleaseAge: "0 days"`.
+If an automated security PR fails Cargo resolution under `deny`, run the
+override command above on the PR branch to update `Cargo.lock`.
 
 ## Verification
 

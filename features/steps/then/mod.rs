@@ -8,6 +8,8 @@ pub mod path_length_check_fails;
 pub mod path_length_check_succeeds;
 pub mod path_length_linter_is_configured;
 pub mod renovate_action_digest_pinning;
+pub mod the_cargo_global_minimum_publish_age_shall_be_age;
+pub mod the_cargo_resolver_incompatible_publish_age_policy_shall_be_policy;
 pub mod the_ci_workflow_shall_execute_the_successful_ci_job;
 pub mod the_ci_workflow_shall_schedule_all_configured_automated_test_jobs;
 pub mod the_ci_workflow_shall_schedule_all_configured_lint_check_jobs;

@@ -2,6 +2,7 @@ pub mod ci_runs_path_length_linter;
 pub mod path_length_check_runs_on_path_of_len;
 pub mod path_length_check_runs_on_path_with_git;
 pub mod path_length_check_runs_on_repo;
+pub mod the_cargo_configuration_is_evaluated;
 pub mod the_ci_workflow_evaluates_the_aggregate_prerequisite_status;
 pub mod the_ci_workflow_event_dispatcher_evaluates_the_dispatch_event;
 pub mod the_ci_workflow_event_dispatcher_evaluates_the_pull_request_event;
