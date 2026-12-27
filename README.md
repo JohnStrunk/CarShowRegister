@@ -1,80 +1,92 @@
-# Agentic development template
+# Car Show Register
 
-This template is designed to help you create an agentic development
-environment for your projects. It uses autonomous agents to manage and
-execute the tasks in the development workflow. The workflow skills in
-[`.agents/skills/`](.agents/skills/) define how the agents plan, implement,
-review, and document a change.
+Car Show Register is a standalone desktop application for Windows, written in
+Rust with a statically bundled SQLite engine. One car club organizer uses it to
+manage advance registrations for entrants, cars, and vendors at a car show.
+Each car show uses one local SQLite file, called a show database. Car Show
+Register creates printable PDF reports for the car show.
 
-## How to Use This Template
+This repository contains authoritative documentation and infrastructure
+specifications. No application code exists yet.
 
-1. Work with your agent to define the project vision: [Vision.md](Vision.md).
-   This document should describe the overall, high-level vision for the
-   project, including what is being built, who it is being built for, and why
-   it is being built.
-2. Work with your agent to define the system architecture:
-   [Architecture.md](Architecture.md). This document should describe the
-   overall system architecture, including the components, interfaces, and data
-   flows.
-3. Work with your agent to iteratively define the requirements for what the
-   system should do, and how it should behave. The `eliciting-requirements`
-   skill drives this: the requirements will be expressed in EARS (Easy
-   Approach to Requirements Syntax) and will drive the creation of Gherkin
-   feature files and step definitions. The `workflow-software-development`
-   skill will guide your agent to implement the system to satisfy these
-   requirements, verify that the implementation meets the requirements,
-   review the change, and keep the documentation in sync.
+## Authoritative Specifications
 
-## Skills and agents
+The following files and directories define the project vision, architecture,
+methodology, and format for feature specifications:
 
-This repository ships the following workflow skills in
-[`.agents/skills/`](.agents/skills/):
+- [`Vision.md`](Vision.md): Project goals, target audience, and initial scope.
+- [`Architecture.md`](Architecture.md): High-level components, external
+  interfaces, interactions, and technology constraints.
+- [`AGENTS.md`](AGENTS.md): Development methodology, skills, and subagent
+  roles.
+- [`features/AGENTS.md`](features/AGENTS.md): Gherkin schema, Easy Approach to
+  Requirements Syntax (EARS) rules, tagging standards, and step definition
+  layout.
+- [`features/`](features/): Feature specifications and step definitions,
+  including `features/repo-infrastructure/`.
+- [`.agents/`](.agents/): Skills and subagent definitions for this repository.
 
-- `workflow-software-development`: plan, implement, test, document, and
+## Skills and Agents
+
+This repository includes these skills in [`.agents/skills/`](.agents/skills/):
+
+- `workflow-software-development`: Research, clarify, implement, document, and
   review a change.
-- `workflow-software-review`: review a change in ordered passes, from
-  fresh-eyes correctness to documentation truth.
-- `workflow-technical-writing`: write and update technical documentation.
-- `review-pr`: fetch a pull request, run `workflow-software-review` in PR
-  mode, and format the review output.
-- `asd-ste100`: rewrite ambiguous English into ASD-STE100 Simplified
-  Technical English. Vendored from `danyuchn/asd-ste100-skill` and tracked
-  in [`skills-lock.json`](skills-lock.json).
-- `eliciting-requirements`: turn goals and feature requests into precise
-  EARS requirements. Vendored from `redhat-et/ProtoBot` and tracked in
-  [`skills-lock.json`](skills-lock.json). Restore the locked skills with
-  `npx skills install --frozen-lockfile`.
+- `workflow-software-review`: Review a change in ordered passes, from an
+  independent correctness audit to documentation accuracy.
+- `workflow-technical-writing`: Write and update technical documentation.
+- `review-pr`: Fetch a pull request, run `workflow-software-review` in PR mode,
+  and format the review output.
+- `asd-ste100`: Rewrite ambiguous English into ASD-STE100 Simplified Technical
+  English. This repository keeps a vendored copy from
+  `danyuchn/asd-ste100-skill` and tracks it in
+  [`skills-lock.json`](skills-lock.json).
+- `eliciting-requirements`: Turn goals and feature requests into precise EARS
+  requirements. This repository keeps a vendored copy from
+  `redhat-et/ProtoBot` and tracks it in [`skills-lock.json`](skills-lock.json).
 
-The subagents these workflows use are defined in
-[`.agents/agents/`](.agents/agents/). Antigravity/agy discovers workspace
-agents there:
+Restore the locked skills with `npx skills install --frozen-lockfile`.
 
-- `senior-developer`: writes and updates source code, and writes tests.
-- `test-engineer`: reviews correctness, compatibility, security, and
+[`.agents/agents/`](.agents/agents/) defines the subagents that these skills
+use. Antigravity/agy discovers subagents in that directory:
+
+- `senior-developer`: Writes and updates source code and tests.
+- `test-engineer`: Reviews correctness, compatibility, security, and
   requirements.
-- `technical-writer`: writes and updates documentation.
-- `editor`: proofreads and fact-checks writing.
-- `general`: executes arbitrary tasks, such as running tests and reporting
-  back.
-- `explore`: read-only investigation of the codebase and documentation.
+- `technical-writer`: Writes and updates documentation.
+- `editor`: Proofreads and reviews writing for factual accuracy, grammar,
+  style, and `asd-ste100` conformance.
+- `general`: Executes arbitrary tasks, such as running tests and reporting
+  results.
+- `explore`: Investigates the codebase and documentation in read-only mode.
 
-Antigravity/agy does not ship `general` or `explore` as built-ins, so this
-repository defines them.
+Antigravity/agy does not include `general` or `explore` as built-in agents, so
+this repository defines them.
 
-## Initial set of requirements
+## Development Workflow
 
-This template includes an initial set of requirements for setting up CI,
-linting, Renovate dependency management, and Mergify merge queue automation in
-`features/repo-infrastructure/`. While the EARS requirements should be able to be
-used and refined as desired, you may want to have your agent re-write the step
-files into whatever language is chosen for the project as a whole.
+All behavior follows the spec-driven workflow defined in
+[`AGENTS.md`](AGENTS.md):
 
-### Running the Verification Suite
+1. Elicit EARS requirements with the `eliciting-requirements` skill.
+2. Add each EARS rule as a `.feature` file in `features/`, according to
+   [`features/AGENTS.md`](features/AGENTS.md).
+3. Write step definitions and property-based tests under
+   `features/steps/{given,when,then}/`. Run them to prove they fail (Red
+   phase).
+4. Implement the behavior with the `workflow-software-development` skill.
+5. Update the documentation with the `workflow-technical-writing` skill.
+6. Review the change with the `workflow-software-review` skill.
 
-To verify the repository infrastructure specifications without installing local
-virtual environments or project manifests:
+## Verification
+
+The `features/repo-infrastructure/` directory contains repository
+infrastructure specifications. They cover continuous integration (CI), linting,
+automated dependency updates, and merge-queue rules for Mergify.
+
+To verify the repository infrastructure specifications without local virtual
+environments or project manifests, run:
 
 ```bash
 uvx --with pyyaml --with json5 behave
 ```
-

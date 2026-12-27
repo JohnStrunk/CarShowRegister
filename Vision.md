@@ -1,9 +1,46 @@
 # Vision
 
-This document should describe the overall, high-level vision for the project. It should describe:
+Car Show Register is a standalone desktop application for Windows, written in
+Rust. It manages advance registrations for a car show.
 
-- What is being built
-- Who is it being built for (the target audience)
-- Why it is being built (the problem it solves or the opportunity it addresses)
+## Product Summary
 
-Keep this document concise and focused on the big picture.
+Car Show Register gives one car club organizer graphical forms to enter and
+edit registrations. It tracks entrants, cars, and vendors.
+
+- One **entrant** is a person who can register multiple **cars** for the car
+  show.
+- Each car receives a unique sequential car number that starts at 1.
+- A **vendor** is a merchant who attends the car show and has a separate
+  registration record.
+- A **show database** is one local SQLite file that stores all records for one
+  car show. The organizer can create, open, and save any show database.
+- A **PDF report** is a printable PDF file that the organizer takes to the car
+  show.
+
+## Target Audience
+
+The target audience is one car club organizer. On a Windows computer, this
+organizer manages advance registrations before the car show and updates
+records during the car show.
+
+## Why Build Car Show Register
+
+Paper forms and informal spreadsheets cause common errors at a car show. They
+cause duplicate car numbers and scattered records for entrants with multiple
+cars. They also require manual formatting for printable lists.
+
+Car Show Register replaces those tools with one portable Windows executable
+(`.exe`). It requires no installer, no network connection, and no external
+runtime dependencies. It stores each car show in one self-contained show
+database and creates printable PDF reports.
+
+## Initial Scope
+
+The initial scope covers four capabilities:
+
+- Enter and edit registrations for entrants, cars, and vendors manually, before
+  and during the car show.
+- Assign each car a unique sequential car number that starts at 1.
+- Create, open, and save one show database per car show.
+- Create printable PDF reports to use at the car show.
