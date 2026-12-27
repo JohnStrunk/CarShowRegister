@@ -7,10 +7,10 @@ use crate::steps::world::RepoInfraWorld;
 const EXPECTED_TARGETS: [(&str, &str); 3] = [
     ("windows-latest", "target/release/car-show-register.exe"),
     ("ubuntu-latest", "target/release/car-show-register"),
-    ("macos-15-intel", "target/release/car-show-register"),
+    ("macos-latest", "target/release/car-show-register"),
 ];
 
-#[then("the CI build job shall target windows-latest, ubuntu-latest, and macos-15-intel")]
+#[then("the CI build job shall target windows-latest, ubuntu-latest, and macos-latest")]
 fn ci_builds_all_platforms(world: &RepoInfraWorld) {
     let workflow = world
         .ci_workflow

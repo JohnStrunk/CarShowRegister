@@ -10,10 +10,10 @@ Feature: When the CI workflow runs, the CI workflow shall test and build release
   Scenario: Automated tests run on Windows, Linux, and macOS
     Given the repository contains YAML files and GitHub Actions workflow definitions
     When the CI workflow cross-platform build configuration is inspected
-    Then the CI test job shall target windows-latest, ubuntu-latest, and macos-15-intel
+    Then the CI test job shall target windows-latest, ubuntu-latest, and macos-latest
 
   Scenario: Release binaries are built and uploaded as artifacts for Windows, Linux, and macOS
     Given the repository contains YAML files and GitHub Actions workflow definitions
     When the CI workflow cross-platform build configuration is inspected
-    Then the CI build job shall target windows-latest, ubuntu-latest, and macos-15-intel
+    Then the CI build job shall target windows-latest, ubuntu-latest, and macos-latest
     And the CI build job shall compile and upload each platform binary as a workflow artifact
