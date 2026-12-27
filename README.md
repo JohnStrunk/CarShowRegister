@@ -7,7 +7,11 @@ Each car show uses one local SQLite file, called a show database. Car Show
 Register creates printable PDF reports for the car show.
 
 This repository contains authoritative documentation and infrastructure
-specifications. No application code exists yet.
+specifications. It also contains a Cargo workspace with the
+`check-path-lengths` utility ([`tools/check-path-lengths/`](tools/check-path-lengths/))
+and the `rstest-bdd` test suite for repository infrastructure
+([`tests/bdd.rs`](tests/bdd.rs) and [`features/steps/`](features/steps/)). No
+application code exists yet.
 
 ## Authoritative Specifications
 
@@ -84,9 +88,17 @@ The `features/repo-infrastructure/` directory contains repository
 infrastructure specifications. They cover continuous integration (CI), linting,
 automated dependency updates, and merge-queue rules for Mergify.
 
-To verify the repository infrastructure specifications without local virtual
-environments or project manifests, run:
+Run the unit tests and the `rstest-bdd` specifications under
+`features/repo-infrastructure/`:
 
 ```bash
-uvx --with pyyaml --with json5 behave
+cargo test --workspace --locked
+```
+
+Check that every repository-relative file pathname is 127 characters or
+shorter. The utility excludes `.git/` and `__pycache__/` at any depth, and
+`target/` at the root:
+
+```bash
+cargo run --locked -p check-path-lengths -- .
 ```

@@ -1,0 +1,20 @@
+[workspace]
+members = [".", "tools/check-path-lengths"]
+resolver = "3"
+
+[package]
+name = "car-show-register"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.89"
+publish = false
+
+[dev-dependencies]
+json5 = "=1.3.8"
+regex = "=1.13.2"
+rstest = "=0.26.1"
+rstest-bdd = "=0.6.1"
+rstest-bdd-macros = { version = "=0.6.1", features = ["strict-compile-time-validation"] }
+serde_json = "=1.0.157"
+serde-saphyr = "=3.2.0"
+tempfile = "=3.27.0"
