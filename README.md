@@ -82,6 +82,34 @@ All behavior follows the spec-driven workflow defined in
 5. Update the documentation with the `workflow-technical-writing` skill.
 6. Review the change with the `workflow-software-review` skill.
 
+## Development Setup (Windows)
+
+Use `winget` to install the Visual Studio 2022 Build Tools (MSVC linker and
+Windows SDK) and `rustup`.
+
+1. Install the Visual Studio 2022 Build Tools with the C++ workload:
+
+   ```powershell
+   winget install --id Microsoft.VisualStudio.2022.BuildTools -e --accept-source-agreements --accept-package-agreements --override "--passive --wait --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended"
+   ```
+
+2. Install `rustup` (the Rust toolchain manager):
+
+   ```powershell
+   winget install --id Rustlang.Rustup -e --accept-source-agreements --accept-package-agreements
+   ```
+
+3. Open a new terminal to load the updated `PATH`. Check the installation:
+
+   ```powershell
+   rustc --version
+   cargo --version
+   ```
+
+The [`rust-toolchain.toml`](rust-toolchain.toml) file pins Rust `1.101.0` with
+`rustfmt` and `clippy`. `rustup` installs that toolchain automatically when you
+run `cargo` or `rustc` inside this repository.
+
 ## Verification
 
 The `features/repo-infrastructure/` directory contains repository
