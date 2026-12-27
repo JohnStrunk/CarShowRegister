@@ -1,0 +1,24 @@
+@ears:state-driven
+@component:desktop-ui
+@interface:desktop-gui
+Feature: While the pointer hovers over an interactive GUI control, the desktop-ui shall display a descriptive tooltip for that control
+
+  As a car club organizer
+  I want hover tooltips on every interactive control
+  So that I can quickly see what each button does
+
+  Scenario: Hovering over each launch button displays a tooltip
+    Given the Car Show Register application is initialized
+    When the pointer hovers over the "Open..." button
+    Then a non-empty tooltip shall be visible
+    When the pointer hovers over the "New..." button
+    Then a non-empty tooltip shall be visible
+    When the pointer hovers over the "Exit" button
+    Then a non-empty tooltip shall be visible
+
+  Scenario: Hovering over Close Database on the main screen displays a tooltip
+    Given a valid existing SQLite show database file exists
+    And the Car Show Register application is initialized
+    When the organizer selects "Open..." and confirms that database file
+    And the pointer hovers over the "Close Database" button
+    Then a non-empty tooltip shall be visible

@@ -8,13 +8,48 @@ registrations for entrants, cars, and vendors at a car show. Each car show uses
 one local SQLite file, called a show database. Car Show Register creates
 printable PDF reports for the car show.
 
-This repository contains authoritative documentation and infrastructure
-specifications. It also contains a Cargo workspace with the
-`check-path-lengths` utility ([`tools/check-path-lengths/`](tools/check-path-lengths/))
-and the `rstest-bdd` test suite for repository infrastructure
-([`tests/bdd.rs`](tests/bdd.rs) and [`features/steps/`](features/steps/)).
-`src/main.rs` is a placeholder binary entry point for cross-platform CI builds
-until application features are implemented.
+This repository contains authoritative documentation, infrastructure
+specifications, and the initial Car Show Register application. It includes a
+Cargo workspace with the `check-path-lengths` utility
+([`tools/check-path-lengths/`](tools/check-path-lengths/)), the `rstest-bdd`
+test harness ([`tests/bdd.rs`](tests/bdd.rs)) and step definitions
+([`features/steps/`](features/steps/)), and the pointer interaction tests
+([`tests/ui_pointer.rs`](tests/ui_pointer.rs)).
+
+## Initial Application
+
+The initial application implements launch, database open/create/close, and a
+placeholder main screen. Registration forms and PDF reports are planned
+capabilities described in [`Vision.md`](Vision.md).
+
+The application starts on a launch window titled `Car Show Register`. It uses
+Slint's `native` style without Qt to match the host platform while keeping one
+standalone executable.
+
+- **`Open...`**: Opens a native file-open dialog filtered to `.sqlite` files
+  (with an `All Files` fallback). It validates the selected SQLite database
+  without modifying its bytes.
+- **`New...`**: Opens a native file-save dialog filtered to `.sqlite` files
+  (with an `All Files` fallback). It adds `.sqlite` when the path has no
+  extension. It refuses to overwrite any existing file.
+- **`Exit`**: Exits the application cleanly from the launch window. If the
+  application closes while a database is open (for example, through the window
+  close control or exit callback), it does not require closing the database
+  first.
+
+Each launch window button shows a description next to the button. Each
+interactive control (`Open...`, `New...`, `Exit`, and `Close Database`) shows
+a floating tooltip near the control on hover. Canceling a file dialog
+returns quietly to the launch window. Open or create errors show a native error
+alert from the operating system and keep the launch window open.
+
+After opening or creating a valid show database, the window switches to a
+placeholder main screen. That screen shows the active database path and a
+`Close Database` button to return to the launch window. Newly created show
+databases use `journal_mode = DELETE` and `synchronous = FULL`. Opened existing
+databases set connection-local `synchronous = FULL` and keep their existing
+`journal_mode` so opening does not modify file bytes. Standalone statements
+persist immediately to the SQLite file on disk.
 
 ## Authoritative Specifications
 
@@ -34,7 +69,8 @@ methodology, and format for feature specifications:
   Requirements Syntax (EARS) rules, tagging standards, and step definition
   layout.
 - [`features/`](features/): Feature specifications and step definitions,
-  including `features/repo-infrastructure/`.
+  including `features/desktop-ui/`, `features/show-storage/`, and
+  `features/repo-infrastructure/`.
 - [`.agents/`](.agents/): Skills and subagent definitions for this repository.
 
 ## Skills and Agents
@@ -139,12 +175,13 @@ override command above on the PR branch to update `Cargo.lock`.
 
 ## Verification
 
-The `features/repo-infrastructure/` directory contains repository
-infrastructure specifications. They cover continuous integration (CI), linting,
-automated dependency updates, and merge-queue rules for Mergify.
+The `features/` directory contains specifications for the desktop UI
+(`features/desktop-ui/`), local SQLite storage (`features/show-storage/`), and
+repository infrastructure (`features/repo-infrastructure/`).
 
-Run the unit tests and the `rstest-bdd` specifications under
-`features/repo-infrastructure/`:
+Run the `check-path-lengths` unit tests, pointer interaction tests
+([`tests/ui_pointer.rs`](tests/ui_pointer.rs)), and `rstest-bdd`
+specifications ([`tests/bdd.rs`](tests/bdd.rs)):
 
 ```bash
 cargo test --workspace --locked
