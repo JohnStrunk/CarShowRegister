@@ -1,3 +1,4 @@
+pub mod ci_build_matrix_is_inspected;
 pub mod ci_runs_path_length_linter;
 pub mod path_length_check_runs_on_path_of_len;
 pub mod path_length_check_runs_on_path_with_git;

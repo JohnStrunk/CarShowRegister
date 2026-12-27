@@ -26,6 +26,7 @@ pub struct RepoInfraWorld {
     pub mergify_config: Option<Value>,
     pub renovate_config: Option<Value>,
     pub cargo_config: Option<toml::Value>,
+    pub ci_workflow: Option<Value>,
     pub docker_rule: Option<Value>,
     pub workflow_package_rule: Option<Value>,
     pub path_length_job_id: Option<String>,

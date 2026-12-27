@@ -26,6 +26,12 @@ specification of the system:
 - [`/AGENTS.md`](AGENTS.md) and [`/.agents/**`](.agents) - These files
   contain the development methodology and the definitions of the agents that
   develop and test the system.
+- `/SCHEMA.md` (not yet created) - Create this file when the database schema is
+  first defined and keep it up to date with every schema change. It must
+  contain an embedded `mermaid` fenced code block with an `erDiagram` that
+  documents all database tables, fields, types, keys (`PK`, `FK`, `UK`),
+  relationships, and field descriptions per Mermaid ER diagram syntax
+  (<https://mermaid.js.org/syntax/entityRelationshipDiagram.html#attribute-keys-and-comments>).
 
 ### Incremental development vs. Clean-room regeneration
 
@@ -148,7 +154,17 @@ skills drive the implementation phases.
    The `senior-developer` agent implements system code, configurations, and
    dependencies to make the failing scenarios pass.
 5. **Document:** The `workflow-technical-writing` skill keeps the docs in
-   sync with the change. The `editor` agent fact-checks the result.
+   sync with the change. Any database schema definition or change must update
+   `SCHEMA.md`. The `editor` agent fact-checks the result.
 6. **Review, audit, and gate:** The `workflow-software-review` skill reviews
    the change in ordered passes, including a security pass. Unresolved
    critical or major findings block completion.
+
+### Git worktrees and pull requests
+
+- **Use git worktrees:** Perform development in dedicated git worktrees so
+  multiple coding sessions can run in parallel without interfering with each
+  other.
+- **Document EARS requirement changes in PRs:** Every pull request (PR)
+  description must include a dedicated section that lists the EARS
+  requirements added, removed, and changed by the PR.

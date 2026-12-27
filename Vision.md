@@ -1,7 +1,9 @@
 # Vision
 
-Car Show Register is a standalone desktop application for Windows, written in
-Rust. It manages advance registrations for a car show.
+Car Show Register is a standalone cross-platform desktop application written in
+Rust with the Slint GUI framework. Its primary objective is one portable
+single-file Windows executable (`.exe`). It also supports Linux and macOS. It
+manages advance registrations for a car show.
 
 ## Product Summary
 
@@ -20,9 +22,9 @@ edit registrations. It tracks entrants, cars, and vendors.
 
 ## Target Audience
 
-The target audience is one car club organizer. On a Windows computer, this
-organizer manages advance registrations before the car show and updates
-records during the car show.
+The target audience is one car club organizer. On a Windows, Linux, or macOS
+computer, this organizer manages advance registrations before the car show and
+updates records during the car show.
 
 ## Why Build Car Show Register
 
@@ -30,10 +32,11 @@ Paper forms and informal spreadsheets cause common errors at a car show. They
 cause duplicate car numbers and scattered records for entrants with multiple
 cars. They also require manual formatting for printable lists.
 
-Car Show Register replaces those tools with one portable Windows executable
-(`.exe`). It requires no installer, no network connection, and no external
-runtime dependencies. It stores each car show in one self-contained show
-database and creates printable PDF reports.
+Car Show Register replaces those tools with a standalone desktop application.
+Its primary release target is one portable single-file Windows executable
+(`.exe`). It also builds for Linux and macOS. It requires no installer, no
+network connection, and no external runtime dependencies. It stores each car
+show in one self-contained show database and creates printable PDF reports.
 
 ## Initial Scope
 
