@@ -39,19 +39,28 @@ fn the_ci_workflow_evaluates_the_aggregate_prerequisite_status(world: &mut RepoI
         "'Successful CI' job must specify 'if: always()', got '{condition}'"
     );
 
-    let run_script = job
+    let eval_step = job
         .get("steps")
         .and_then(Value::as_array)
         .and_then(|steps| steps.first())
-        .and_then(|step| step.get("run"))
+        .expect("'Successful CI' job must define a shell evaluation step");
+    let needs_env = eval_step
+        .get("env")
+        .and_then(|env| env.get("NEEDS_JSON"))
+        .and_then(Value::as_str)
+        .unwrap_or("");
+    assert!(
+        needs_env.contains("toJSON(needs)"),
+        "'Successful CI' step must pass toJSON(needs) via env.NEEDS_JSON, got '{needs_env}'"
+    );
+    let run_script = eval_step
+        .get("run")
         .and_then(Value::as_str)
         .expect("'Successful CI' job must define a shell evaluation step");
-    for status in ["'failure'", "'cancelled'", "'skipped'"] {
-        assert!(
-            run_script.contains(&format!("contains(needs.*.result, {status})")),
-            "'Successful CI' script must fail on {status} in needs.*.result:\n{run_script}"
-        );
-    }
+    assert!(
+        run_script.contains("!= \"success\""),
+        "'Successful CI' script must fail closed when any prerequisite result != \"success\":\n{run_script}"
+    );
     assert!(
         run_script.contains("exit 1") && run_script.contains("exit 0"),
         "'Successful CI' script must exit 1 on failure and exit 0 on success:\n{run_script}"
