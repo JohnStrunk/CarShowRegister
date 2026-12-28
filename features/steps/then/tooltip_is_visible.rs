@@ -1,4 +1,4 @@
-use i_slint_backend_testing::ElementHandle;
+use i_slint_backend_testing::{AccessibleRole, ElementHandle};
 use rstest_bdd_macros::then;
 
 use crate::steps::app_world::AppWorld;
@@ -44,7 +44,8 @@ fn tooltip_is_visible(app: &AppWorld) {
         "expected non-empty tooltip text while hovering over '{label}'"
     );
     let button_el = ElementHandle::find_by_accessible_label(window, label)
-        .next()
+        .find(|h| h.accessible_role() == Some(AccessibleRole::Button))
+        .or_else(|| ElementHandle::find_by_accessible_label(window, label).next())
         .unwrap_or_else(|| panic!("expected hovered button '{label}'"));
     let tooltip_el = ElementHandle::find_by_accessible_label(window, "Active tooltip")
         .next()

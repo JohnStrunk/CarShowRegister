@@ -76,4 +76,7 @@ pub mod the_mergify_configuration_is_evaluated;
 pub mod the_renovate_configuration_is_evaluated;
 pub mod unsaved_choice;
 pub mod update_prices_reopen;
+pub mod view_click_header;
+pub mod view_click_row;
+pub mod view_prop_run;
 pub mod win_resized;

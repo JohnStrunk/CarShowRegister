@@ -22,8 +22,8 @@ specifications, and the initial Car Show Register application. It includes:
 ## Initial Application
 
 The initial application implements the launch window, database
-open/create/close, and a tabbed main screen with the `Configuration` and
-`People` tabs.
+open/create/close, and a tabbed main screen with the `Configuration`,
+`People`, `Owners`, `Vehicles`, `Vendors`, and `T-Shirts` tabs.
 `show-storage` initializes the schema version 1 tables in
 [`SCHEMA.md`](SCHEMA.md) and enables `PRAGMA foreign_keys = ON`. It upgrades
 version `0` databases to version `1`, rejects negative `PRAGMA user_version`
@@ -48,10 +48,11 @@ standalone executable.
   with an open database does not require clicking `Close Database` first.
 
 Each launch window button shows a description next to the button. The
-`Open...`, `New...`, `Exit`, `Configuration`, `People`, `Save`, `Reset`,
-`Close Database`, and `Add Person...` controls show a floating tooltip near
-each control on hover. Each column header in the `People` table also shows a
-floating tooltip near the header on hover.
+`Open...`, `New...`, `Exit`, `Configuration`, `People`, `Owners`, `Vehicles`,
+`Vendors`, `T-Shirts`, `Save`, `Reset`, `Close Database`, and `Add Person...`
+controls show a floating tooltip near each control on hover. Each column
+header in the `People`, `Owners`, `Vehicles`, `Vendors`, and `T-Shirts` tables
+also shows a floating tooltip near the header on hover.
 The modal buttons (`Cancel`, `Discard`, `Save`, and `OK`) also show floating
 hover tooltips. The nine price input fields expose tooltip text only as
 accessibility descriptions. Canceling a file dialog returns quietly to the
@@ -126,6 +127,40 @@ The `People` tab applies these rules:
   application, resets sorting to `Name` ascending.
 - Saving updated prices on `Configuration` refreshes `Owed` and `Due` on
   `People` while keeping the active sort order.
+
+The main screen includes four additional read-only table tabs after `People`:
+`Owners`, `Vehicles`, `Vendors`, and `T-Shirts`. These four tabs omit the
+`Add Person...` button. Click any row on these tabs to open the Edit Person
+dialog for that row's person. Saving or deleting a person refreshes all tables
+immediately while keeping the active tab and its sort order.
+
+- **`Owners`** (one row per person with at least one vehicle; empty message:
+  `No owners registered.`): `Name` (`Last, First`), `Member` (read-only
+  checkbox), `Phone` (`XXX-XXX-XXXX`, or blank when empty), `Email` (or blank
+  when empty), and `Vehicle Numbers` (ascending comma-separated car numbers,
+  sorted numerically). Default sort is `Name` ascending.
+- **`Vehicles`** (one row per vehicle; empty message:
+  `No vehicles registered.`): `Car Number` (sorted numerically), `Featured`
+  (read-only checkbox), `Year` (sorted numerically), `Make`, `Model`, `Name`
+  (`Last, First`), and `Member` (read-only checkbox). Default sort is
+  `Car Number` ascending.
+- **`Vendors`** (one row per vendor booth record, repeating `Name` when a
+  person has multiple booths; empty message: `No vendors registered.`): `Name`
+  (`Last, First`), `Company` (or blank when empty), `Quantity` (sorted
+  numerically), and `Description`. Default sort is `Name` ascending.
+- **`T-Shirts`** (one row per person with at least one t-shirt order; empty
+  message: `No t-shirts ordered.`): `Name` (`Last, First`), `Phone`
+  (`XXX-XXX-XXXX`, or blank when empty), and size columns `S`, `M`, `L`, `XL`,
+  `XXL`, and `XXXL` (displaying `-` for zero and sorting numerically by
+  quantity). Default sort is `Name` ascending.
+
+All four view tables share the `People` sorting and layout behavior: clicking
+an inactive column header sorts ascending (`▲`), clicking the active header
+toggles ascending/descending (`▲`/`▼`), boolean columns sort `true` first on
+ascending, columns auto-size proportionally without a horizontal scrollbar,
+vertical scrolling appears when rows exceed the table height, each tab retains
+its own sort across tab switches while the database remains open, and opening,
+creating, or closing a database resets every tab to its first column ascending.
 
 The Add/Edit Person dialog lets you add or update a person, their contact
 information, their items (vehicles, vendor booths, and t-shirt orders), and

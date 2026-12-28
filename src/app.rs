@@ -11,11 +11,47 @@ use crate::person_form::{
     BoothField, PersonFormState, PersonTextField, ValidatedPersonSave, VehicleField, state_names,
 };
 use crate::registration::{
-    RegistrationError, ShowConfig, ShowPrices, create_person_with_paid, delete_person,
-    get_next_car_number, get_person, get_show_config, get_show_prices, list_people,
+    PersonRegistration, RegistrationError, ShowConfig, ShowPrices, create_person_with_paid,
+    delete_person, get_next_car_number, get_person, get_show_config, get_show_prices, list_people,
     save_person_registration, update_show_config,
 };
 use crate::storage::{ShowDatabase, StorageError};
+use crate::view_tables::{
+    OwnerRowData, OwnersSortColumn, OwnersTableState, TShirtRowData, TShirtsSortColumn,
+    TShirtsTableState, VehicleRowData, VehiclesSortColumn, VehiclesTableState, VendorRowData,
+    VendorsSortColumn, VendorsTableState,
+};
+
+#[derive(Debug, Default)]
+struct TableStates {
+    people: PeopleTableState,
+    owners: OwnersTableState,
+    vehicles: VehiclesTableState,
+    vendors: VendorsTableState,
+    tshirts: TShirtsTableState,
+}
+
+impl TableStates {
+    fn reset(&mut self) {
+        self.people.reset();
+        self.owners.reset();
+        self.vehicles.reset();
+        self.vendors.reset();
+        self.tshirts.reset();
+    }
+
+    fn set_from_registrations(&mut self, regs: &[PersonRegistration]) {
+        self.people
+            .set_rows(regs.iter().map(PersonRowData::from_registration).collect());
+        self.owners.set_rows(OwnerRowData::from_registrations(regs));
+        self.vehicles
+            .set_rows(VehicleRowData::from_registrations(regs));
+        self.vendors
+            .set_rows(VendorRowData::from_registrations(regs));
+        self.tshirts
+            .set_rows(TShirtRowData::from_registrations(regs));
+    }
+}
 
 slint::include_modules!();
 
@@ -206,15 +242,100 @@ fn tab_label(index: i32) -> Option<&'static str> {
     match index {
         0 => Some("Configuration"),
         1 => Some("People"),
+        2 => Some("Owners"),
+        3 => Some("Vehicles"),
+        4 => Some("Vendors"),
+        5 => Some("T-Shirts"),
         _ => None,
     }
 }
 
-fn load_people_rows(db: &ShowDatabase) -> Result<Vec<PersonRowData>, RegistrationError> {
-    Ok(list_people(db)?
+fn sync_owners_to_window(window: &AppWindow, state: &OwnersTableState) {
+    let rows: Vec<OwnersTableRow> = state
+        .rows()
         .iter()
-        .map(PersonRowData::from_registration)
-        .collect())
+        .map(|row| OwnersTableRow {
+            id: row.person_id.to_string().into(),
+            person_id: row.person_id.to_string().into(),
+            name: row.display_name.clone().into(),
+            is_club_member: row.is_club_member,
+            phone: row.phone_text.clone().into(),
+            email: row.email_text.clone().into(),
+            vehicle_numbers: row.vehicle_numbers_text.clone().into(),
+        })
+        .collect();
+    window.set_owners_rows(ModelRc::new(VecModel::from(rows)));
+    window.set_owners_sort_column(state.sort_column().index());
+    window.set_owners_sort_ascending(state.sort_direction().is_ascending());
+}
+
+fn sync_vehicles_to_window(window: &AppWindow, state: &VehiclesTableState) {
+    let rows: Vec<VehiclesTableRow> = state
+        .rows()
+        .iter()
+        .map(|row| VehiclesTableRow {
+            id: row.car_number.to_string().into(),
+            person_id: row.person_id.to_string().into(),
+            car_number: row.car_number.to_string().into(),
+            is_featured: row.is_featured,
+            year: row.year.to_string().into(),
+            make: row.make.clone().into(),
+            model: row.model.clone().into(),
+            name: row.display_name.clone().into(),
+            is_club_member: row.is_club_member,
+        })
+        .collect();
+    window.set_vehicles_rows(ModelRc::new(VecModel::from(rows)));
+    window.set_vehicles_sort_column(state.sort_column().index());
+    window.set_vehicles_sort_ascending(state.sort_direction().is_ascending());
+}
+
+fn sync_vendors_to_window(window: &AppWindow, state: &VendorsTableState) {
+    let rows: Vec<VendorsTableRow> = state
+        .rows()
+        .iter()
+        .map(|row| VendorsTableRow {
+            id: row.booth_id.to_string().into(),
+            person_id: row.person_id.to_string().into(),
+            name: row.display_name.clone().into(),
+            company: row.company_text.clone().into(),
+            quantity: row.quantity.to_string().into(),
+            description: row.description.clone().into(),
+        })
+        .collect();
+    window.set_vendors_rows(ModelRc::new(VecModel::from(rows)));
+    window.set_vendors_sort_column(state.sort_column().index());
+    window.set_vendors_sort_ascending(state.sort_direction().is_ascending());
+}
+
+fn sync_tshirts_to_window(window: &AppWindow, state: &TShirtsTableState) {
+    let rows: Vec<TShirtsTableRow> = state
+        .rows()
+        .iter()
+        .map(|row| TShirtsTableRow {
+            id: row.person_id.to_string().into(),
+            person_id: row.person_id.to_string().into(),
+            name: row.display_name.clone().into(),
+            phone: row.phone_text.clone().into(),
+            s: row.quantity_texts[0].clone().into(),
+            m: row.quantity_texts[1].clone().into(),
+            l: row.quantity_texts[2].clone().into(),
+            xl: row.quantity_texts[3].clone().into(),
+            xxl: row.quantity_texts[4].clone().into(),
+            xxxl: row.quantity_texts[5].clone().into(),
+        })
+        .collect();
+    window.set_tshirts_rows(ModelRc::new(VecModel::from(rows)));
+    window.set_tshirts_sort_column(state.sort_column().index());
+    window.set_tshirts_sort_ascending(state.sort_direction().is_ascending());
+}
+
+fn sync_all_tables_to_window(window: &AppWindow, tables: &TableStates) {
+    sync_people_to_window(window, &tables.people);
+    sync_owners_to_window(window, &tables.owners);
+    sync_vehicles_to_window(window, &tables.vehicles);
+    sync_vendors_to_window(window, &tables.vendors);
+    sync_tshirts_to_window(window, &tables.tshirts);
 }
 
 fn sync_people_to_window(window: &AppWindow, state: &PeopleTableState) {
@@ -239,23 +360,23 @@ fn sync_people_to_window(window: &AppWindow, state: &PeopleTableState) {
     window.set_people_sort_ascending(state.sort_direction().is_ascending());
 }
 
-fn reload_people_from_db(
+fn reload_all_tables_from_db(
     window: &AppWindow,
     active_db: &Rc<RefCell<Option<ShowDatabase>>>,
-    people_state: &Rc<RefCell<PeopleTableState>>,
+    tables: &Rc<RefCell<TableStates>>,
 ) {
-    let rows_result = {
+    let regs_result = {
         let borrow = active_db.borrow();
         let Some(db) = borrow.as_ref() else {
             return;
         };
-        load_people_rows(db)
+        list_people(db)
     };
-    match rows_result {
-        Ok(rows) => {
-            let mut state = people_state.borrow_mut();
-            state.set_rows(rows);
-            sync_people_to_window(window, &state);
+    match regs_result {
+        Ok(regs) => {
+            let mut state = tables.borrow_mut();
+            state.set_from_registrations(&regs);
+            sync_all_tables_to_window(window, &state);
         }
         Err(err) => {
             show_error_modal(window, err.to_string());
@@ -266,17 +387,50 @@ fn reload_people_from_db(
 fn apply_tab_switch(
     window: &AppWindow,
     active_db: &Rc<RefCell<Option<ShowDatabase>>>,
-    people_state: &Rc<RefCell<PeopleTableState>>,
+    tables: &Rc<RefCell<TableStates>>,
     index: i32,
-    reload_people: bool,
+    reload_tables: bool,
 ) {
     if let Some(label) = tab_label(index) {
-        if index == 1 && reload_people {
-            reload_people_from_db(window, active_db, people_state);
+        if (1..=5).contains(&index) && reload_tables {
+            reload_all_tables_from_db(window, active_db, tables);
         }
         window.set_active_tab_index(index);
         window.set_active_tab_label(label.into());
         clear_tooltip(window);
+    }
+}
+
+fn open_person_edit_dialog(
+    window: &AppWindow,
+    active_db: &Rc<RefCell<Option<ShowDatabase>>>,
+    person_form: &Rc<RefCell<Option<PersonFormState>>>,
+    pending_delete: &Rc<RefCell<Option<i64>>>,
+    id_str: &str,
+) {
+    let Ok(person_id) = id_str.parse::<i64>() else {
+        return;
+    };
+    let load_result = {
+        let borrow = active_db.borrow();
+        let Some(db) = borrow.as_ref() else {
+            return;
+        };
+        get_show_prices(db).and_then(|prices| get_person(db, person_id).map(|r| (r, prices)))
+    };
+    match load_result {
+        Ok((reg, prices)) => {
+            let form = PersonFormState::from_registration(&reg, prices);
+            sync_person_form_to_window(window, &form);
+            *person_form.borrow_mut() = Some(form);
+            *pending_delete.borrow_mut() = None;
+            window.set_person_delete_confirm_visible(false);
+            window.set_person_dialog_visible(true);
+            clear_tooltip(window);
+        }
+        Err(err) => {
+            show_error_modal_titled(window, "Person Error", err.to_string());
+        }
     }
 }
 
@@ -379,7 +533,7 @@ fn activate_database(
     dialogs: &dyn SystemDialogs,
     active_db: &Rc<RefCell<Option<ShowDatabase>>>,
     form_state: &Rc<RefCell<ConfigFormState>>,
-    people_state: &Rc<RefCell<PeopleTableState>>,
+    tables: &Rc<RefCell<TableStates>>,
     pending_action: &Rc<RefCell<Option<PendingLeaveAction>>>,
     db: ShowDatabase,
 ) {
@@ -399,8 +553,8 @@ fn activate_database(
             return;
         }
     };
-    let people_rows = match load_people_rows(&db) {
-        Ok(rows) => rows,
+    let regs = match list_people(&db) {
+        Ok(regs) => regs,
         Err(err) => {
             let _ = db.close();
             dialogs.show_error(&err.to_string());
@@ -417,10 +571,10 @@ fn activate_database(
     *form_state.borrow_mut() = form;
 
     {
-        let mut people = people_state.borrow_mut();
-        people.reset();
-        people.set_rows(people_rows);
-        sync_people_to_window(window, &people);
+        let mut state = tables.borrow_mut();
+        state.reset();
+        state.set_from_registrations(&regs);
+        sync_all_tables_to_window(window, &state);
     }
 
     window.set_active_database_path(display_path.into());
@@ -439,7 +593,7 @@ fn reset_to_launch(
     window: &AppWindow,
     active_db: &Rc<RefCell<Option<ShowDatabase>>>,
     form_state: &Rc<RefCell<ConfigFormState>>,
-    people_state: &Rc<RefCell<PeopleTableState>>,
+    tables: &Rc<RefCell<TableStates>>,
     person_form: &Rc<RefCell<Option<PersonFormState>>>,
     pending_delete: &Rc<RefCell<Option<i64>>>,
     date_picker: &Rc<RefCell<Option<DatePickerState>>>,
@@ -457,9 +611,9 @@ fn reset_to_launch(
     *form_state.borrow_mut() = form;
 
     {
-        let mut people = people_state.borrow_mut();
-        people.reset();
-        sync_people_to_window(window, &people);
+        let mut state = tables.borrow_mut();
+        state.reset();
+        sync_all_tables_to_window(window, &state);
     }
 
     window.set_active_database_path("".into());
@@ -476,7 +630,7 @@ fn try_save_config(
     window: &AppWindow,
     active_db: &Rc<RefCell<Option<ShowDatabase>>>,
     form_state: &Rc<RefCell<ConfigFormState>>,
-    people_state: &Rc<RefCell<PeopleTableState>>,
+    tables: &Rc<RefCell<TableStates>>,
 ) -> bool {
     let config = {
         let mut form = form_state.borrow_mut();
@@ -506,7 +660,7 @@ fn try_save_config(
             form.commit_saved(config);
             sync_form_to_window(window, &form);
             drop(form);
-            reload_people_from_db(window, active_db, people_state);
+            reload_all_tables_from_db(window, active_db, tables);
             true
         }
         Err(err) => {
@@ -521,7 +675,7 @@ fn execute_leave_action(
     window: &AppWindow,
     active_db: &Rc<RefCell<Option<ShowDatabase>>>,
     form_state: &Rc<RefCell<ConfigFormState>>,
-    people_state: &Rc<RefCell<PeopleTableState>>,
+    tables: &Rc<RefCell<TableStates>>,
     person_form: &Rc<RefCell<Option<PersonFormState>>>,
     pending_delete: &Rc<RefCell<Option<i64>>>,
     date_picker: &Rc<RefCell<Option<DatePickerState>>>,
@@ -535,7 +689,7 @@ fn execute_leave_action(
                 window,
                 active_db,
                 form_state,
-                people_state,
+                tables,
                 person_form,
                 pending_delete,
                 date_picker,
@@ -545,7 +699,7 @@ fn execute_leave_action(
         PendingLeaveAction::SwitchTab(index) => {
             *date_picker.borrow_mut() = None;
             sync_date_picker_to_window(window, None);
-            apply_tab_switch(window, active_db, people_state, index, true);
+            apply_tab_switch(window, active_db, tables, index, true);
         }
         PendingLeaveAction::Exit => {
             on_exit();
@@ -562,7 +716,7 @@ pub fn wire_app(
 ) -> AppController {
     let active_db = Rc::new(RefCell::new(None));
     let form_state = Rc::new(RefCell::new(ConfigFormState::default()));
-    let people_state = Rc::new(RefCell::new(PeopleTableState::default()));
+    let tables = Rc::new(RefCell::new(TableStates::default()));
     let person_form: Rc<RefCell<Option<PersonFormState>>> = Rc::new(RefCell::new(None));
     let pending_delete: Rc<RefCell<Option<i64>>> = Rc::new(RefCell::new(None));
     let date_picker: Rc<RefCell<Option<DatePickerState>>> = Rc::new(RefCell::new(None));
@@ -577,7 +731,7 @@ pub fn wire_app(
         let dialogs = dialogs.clone();
         let active_db = active_db.clone();
         let form_state = form_state.clone();
-        let people_state = people_state.clone();
+        let tables = tables.clone();
         let pending_action = pending_action.clone();
         window.on_open_clicked(move || {
             let filters = database_file_filters();
@@ -592,7 +746,7 @@ pub fn wire_app(
                             dialogs.as_ref(),
                             &active_db,
                             &form_state,
-                            &people_state,
+                            &tables,
                             &pending_action,
                             db,
                         );
@@ -610,7 +764,7 @@ pub fn wire_app(
         let dialogs = dialogs.clone();
         let active_db = active_db.clone();
         let form_state = form_state.clone();
-        let people_state = people_state.clone();
+        let tables = tables.clone();
         let pending_action = pending_action.clone();
         window.on_new_clicked(move || {
             let filters = database_file_filters();
@@ -625,7 +779,7 @@ pub fn wire_app(
                             dialogs.as_ref(),
                             &active_db,
                             &form_state,
-                            &people_state,
+                            &tables,
                             &pending_action,
                             db,
                         );
@@ -906,25 +1060,85 @@ pub fn wire_app(
         let window_weak = window.as_weak();
         let active_db = active_db.clone();
         let form_state = form_state.clone();
-        let people_state = people_state.clone();
+        let tables = tables.clone();
         window.on_config_save_clicked(move || {
             if let Some(window) = window_weak.upgrade() {
-                let _ = try_save_config(&window, &active_db, &form_state, &people_state);
+                let _ = try_save_config(&window, &active_db, &form_state, &tables);
             }
         });
     }
 
     {
         let window_weak = window.as_weak();
-        let people_state = people_state.clone();
+        let tables = tables.clone();
         window.on_people_header_clicked(move |index| {
             let Some(column) = PeopleSortColumn::from_index(index) else {
                 return;
             };
-            let mut state = people_state.borrow_mut();
-            state.click_header(column);
+            let mut state = tables.borrow_mut();
+            state.people.click_header(column);
             if let Some(window) = window_weak.upgrade() {
-                sync_people_to_window(&window, &state);
+                sync_people_to_window(&window, &state.people);
+            }
+        });
+    }
+
+    {
+        let window_weak = window.as_weak();
+        let tables = tables.clone();
+        window.on_owners_header_clicked(move |index| {
+            let Some(column) = OwnersSortColumn::from_index(index) else {
+                return;
+            };
+            let mut state = tables.borrow_mut();
+            state.owners.click_header(column);
+            if let Some(window) = window_weak.upgrade() {
+                sync_owners_to_window(&window, &state.owners);
+            }
+        });
+    }
+
+    {
+        let window_weak = window.as_weak();
+        let tables = tables.clone();
+        window.on_vehicles_header_clicked(move |index| {
+            let Some(column) = VehiclesSortColumn::from_index(index) else {
+                return;
+            };
+            let mut state = tables.borrow_mut();
+            state.vehicles.click_header(column);
+            if let Some(window) = window_weak.upgrade() {
+                sync_vehicles_to_window(&window, &state.vehicles);
+            }
+        });
+    }
+
+    {
+        let window_weak = window.as_weak();
+        let tables = tables.clone();
+        window.on_vendors_header_clicked(move |index| {
+            let Some(column) = VendorsSortColumn::from_index(index) else {
+                return;
+            };
+            let mut state = tables.borrow_mut();
+            state.vendors.click_header(column);
+            if let Some(window) = window_weak.upgrade() {
+                sync_vendors_to_window(&window, &state.vendors);
+            }
+        });
+    }
+
+    {
+        let window_weak = window.as_weak();
+        let tables = tables.clone();
+        window.on_tshirts_header_clicked(move |index| {
+            let Some(column) = TShirtsSortColumn::from_index(index) else {
+                return;
+            };
+            let mut state = tables.borrow_mut();
+            state.tshirts.click_header(column);
+            if let Some(window) = window_weak.upgrade() {
+                sync_tshirts_to_window(&window, &state.tshirts);
             }
         });
     }
@@ -968,33 +1182,86 @@ pub fn wire_app(
         let person_form = person_form.clone();
         let pending_delete = pending_delete.clone();
         window.on_people_row_clicked(move |id_str| {
-            let Some(window) = window_weak.upgrade() else {
-                return;
-            };
-            let Ok(person_id) = id_str.parse::<i64>() else {
-                return;
-            };
-            let load_result = {
-                let borrow = active_db.borrow();
-                let Some(db) = borrow.as_ref() else {
-                    return;
-                };
-                get_show_prices(db)
-                    .and_then(|prices| get_person(db, person_id).map(|r| (r, prices)))
-            };
-            match load_result {
-                Ok((reg, prices)) => {
-                    let form = PersonFormState::from_registration(&reg, prices);
-                    sync_person_form_to_window(&window, &form);
-                    *person_form.borrow_mut() = Some(form);
-                    *pending_delete.borrow_mut() = None;
-                    window.set_person_delete_confirm_visible(false);
-                    window.set_person_dialog_visible(true);
-                    clear_tooltip(&window);
-                }
-                Err(err) => {
-                    show_error_modal_titled(&window, "Person Error", err.to_string());
-                }
+            if let Some(window) = window_weak.upgrade() {
+                open_person_edit_dialog(
+                    &window,
+                    &active_db,
+                    &person_form,
+                    &pending_delete,
+                    &id_str,
+                );
+            }
+        });
+    }
+
+    {
+        let window_weak = window.as_weak();
+        let active_db = active_db.clone();
+        let person_form = person_form.clone();
+        let pending_delete = pending_delete.clone();
+        window.on_owners_row_clicked(move |id_str| {
+            if let Some(window) = window_weak.upgrade() {
+                open_person_edit_dialog(
+                    &window,
+                    &active_db,
+                    &person_form,
+                    &pending_delete,
+                    &id_str,
+                );
+            }
+        });
+    }
+
+    {
+        let window_weak = window.as_weak();
+        let active_db = active_db.clone();
+        let person_form = person_form.clone();
+        let pending_delete = pending_delete.clone();
+        window.on_vehicles_row_clicked(move |id_str| {
+            if let Some(window) = window_weak.upgrade() {
+                open_person_edit_dialog(
+                    &window,
+                    &active_db,
+                    &person_form,
+                    &pending_delete,
+                    &id_str,
+                );
+            }
+        });
+    }
+
+    {
+        let window_weak = window.as_weak();
+        let active_db = active_db.clone();
+        let person_form = person_form.clone();
+        let pending_delete = pending_delete.clone();
+        window.on_vendors_row_clicked(move |id_str| {
+            if let Some(window) = window_weak.upgrade() {
+                open_person_edit_dialog(
+                    &window,
+                    &active_db,
+                    &person_form,
+                    &pending_delete,
+                    &id_str,
+                );
+            }
+        });
+    }
+
+    {
+        let window_weak = window.as_weak();
+        let active_db = active_db.clone();
+        let person_form = person_form.clone();
+        let pending_delete = pending_delete.clone();
+        window.on_tshirts_row_clicked(move |id_str| {
+            if let Some(window) = window_weak.upgrade() {
+                open_person_edit_dialog(
+                    &window,
+                    &active_db,
+                    &person_form,
+                    &pending_delete,
+                    &id_str,
+                );
             }
         });
     }
@@ -1315,7 +1582,7 @@ pub fn wire_app(
         let window_weak = window.as_weak();
         let active_db = active_db.clone();
         let form_state = form_state.clone();
-        let people_state = people_state.clone();
+        let tables = tables.clone();
         let person_form = person_form.clone();
         let pending_delete = pending_delete.clone();
         window.on_person_save_clicked(move || {
@@ -1362,7 +1629,7 @@ pub fn wire_app(
                     match save_res {
                         Ok(_) => {
                             close_person_dialog(&window, &person_form, &pending_delete);
-                            reload_people_from_db(&window, &active_db, &people_state);
+                            reload_all_tables_from_db(&window, &active_db, &tables);
                             refresh_next_car_number(&window, &active_db, &form_state);
                         }
                         Err(err) => {
@@ -1396,7 +1663,7 @@ pub fn wire_app(
                     match save_res {
                         Ok(_) => {
                             close_person_dialog(&window, &person_form, &pending_delete);
-                            reload_people_from_db(&window, &active_db, &people_state);
+                            reload_all_tables_from_db(&window, &active_db, &tables);
                             refresh_next_car_number(&window, &active_db, &form_state);
                         }
                         Err(err) => {
@@ -1449,7 +1716,7 @@ pub fn wire_app(
     {
         let window_weak = window.as_weak();
         let active_db = active_db.clone();
-        let people_state = people_state.clone();
+        let tables = tables.clone();
         let person_form = person_form.clone();
         let pending_delete = pending_delete.clone();
         window.on_person_delete_confirm_delete(move || {
@@ -1470,7 +1737,7 @@ pub fn wire_app(
             match del_res {
                 Ok(()) => {
                     close_person_dialog(&window, &person_form, &pending_delete);
-                    reload_people_from_db(&window, &active_db, &people_state);
+                    reload_all_tables_from_db(&window, &active_db, &tables);
                 }
                 Err(err) => {
                     window.set_person_delete_confirm_visible(false);
@@ -1496,7 +1763,7 @@ pub fn wire_app(
         let window_weak = window.as_weak();
         let active_db = active_db.clone();
         let form_state = form_state.clone();
-        let people_state = people_state.clone();
+        let tables = tables.clone();
         let person_form = person_form.clone();
         let pending_delete = pending_delete.clone();
         let date_picker = date_picker.clone();
@@ -1514,7 +1781,7 @@ pub fn wire_app(
                     &window,
                     &active_db,
                     &form_state,
-                    &people_state,
+                    &tables,
                     &person_form,
                     &pending_delete,
                     &date_picker,
@@ -1528,7 +1795,7 @@ pub fn wire_app(
         let window_weak = window.as_weak();
         let active_db = active_db.clone();
         let form_state = form_state.clone();
-        let people_state = people_state.clone();
+        let tables = tables.clone();
         let date_picker = date_picker.clone();
         let pending_action = pending_action.clone();
         window.on_request_tab_switch(move |index| {
@@ -1545,7 +1812,7 @@ pub fn wire_app(
             } else {
                 *date_picker.borrow_mut() = None;
                 sync_date_picker_to_window(&window, None);
-                apply_tab_switch(&window, &active_db, &people_state, index, true);
+                apply_tab_switch(&window, &active_db, &tables, index, true);
             }
         });
     }
@@ -1566,7 +1833,7 @@ pub fn wire_app(
         let window_weak = window.as_weak();
         let active_db = active_db.clone();
         let form_state = form_state.clone();
-        let people_state = people_state.clone();
+        let tables = tables.clone();
         let person_form = person_form.clone();
         let pending_delete = pending_delete.clone();
         let date_picker = date_picker.clone();
@@ -1589,7 +1856,7 @@ pub fn wire_app(
                     &window,
                     &active_db,
                     &form_state,
-                    &people_state,
+                    &tables,
                     &person_form,
                     &pending_delete,
                     &date_picker,
@@ -1605,7 +1872,7 @@ pub fn wire_app(
         let window_weak = window.as_weak();
         let active_db = active_db.clone();
         let form_state = form_state.clone();
-        let people_state = people_state.clone();
+        let tables = tables.clone();
         let person_form = person_form.clone();
         let pending_delete = pending_delete.clone();
         let date_picker = date_picker.clone();
@@ -1618,20 +1885,20 @@ pub fn wire_app(
             window.set_unsaved_modal_visible(false);
             clear_tooltip(&window);
             let action = pending_action.borrow_mut().take();
-            if try_save_config(&window, &active_db, &form_state, &people_state)
+            if try_save_config(&window, &active_db, &form_state, &tables)
                 && let Some(action) = action
             {
                 if let PendingLeaveAction::SwitchTab(index) = action {
-                    // `try_save_config` already refreshed the People table.
+                    // `try_save_config` already refreshed all tables.
                     *date_picker.borrow_mut() = None;
                     sync_date_picker_to_window(&window, None);
-                    apply_tab_switch(&window, &active_db, &people_state, index, false);
+                    apply_tab_switch(&window, &active_db, &tables, index, false);
                 } else {
                     execute_leave_action(
                         &window,
                         &active_db,
                         &form_state,
-                        &people_state,
+                        &tables,
                         &person_form,
                         &pending_delete,
                         &date_picker,

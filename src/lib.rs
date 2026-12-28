@@ -8,3 +8,4 @@ pub mod people_table;
 pub mod person_form;
 pub mod registration;
 pub mod storage;
+pub mod view_tables;

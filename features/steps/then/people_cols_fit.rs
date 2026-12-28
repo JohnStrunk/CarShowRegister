@@ -1,4 +1,4 @@
-use i_slint_backend_testing::ElementHandle;
+use i_slint_backend_testing::{AccessibleRole, ElementHandle};
 use rstest_bdd_macros::then;
 use slint::ComponentHandle;
 
@@ -13,7 +13,7 @@ fn people_cols_fit(app: &AppWorld) {
     let mut prev_right = f32::NEG_INFINITY;
     for col in PeopleSortColumn::ALL {
         let el = ElementHandle::find_by_accessible_label(window, col.label())
-            .next()
+            .find(|h| h.accessible_role() == Some(AccessibleRole::Button))
             .unwrap_or_else(|| panic!("missing People table header '{}'", col.label()));
         let pos = el.absolute_position();
         let width = el.size().width;
