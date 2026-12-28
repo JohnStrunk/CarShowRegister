@@ -14,6 +14,8 @@ jobs:
   test:
     name: Automated Tests (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
+    env:
+      CARGO_PROFILE_DEV_DEBUG: "0"
     strategy:
       fail-fast: false
       matrix:
@@ -33,6 +35,9 @@ jobs:
 
       - name: Cache Cargo artifacts
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0  # v2.9.3
+        with:
+          cache-bin: false
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - name: Run formatting and Clippy checks
         if: runner.os == 'Linux'
@@ -40,11 +45,11 @@ jobs:
           cargo fmt --all -- --check
           cargo clippy --workspace --all-targets --locked -- -D warnings
 
-      - name: Check minimum supported Rust version (1.92)
+      - name: Check minimum supported Rust version (1.95)
         if: runner.os == 'Linux'
         run: |
-          rustup toolchain install 1.92.0 --profile minimal
-          cargo +1.92.0 check --workspace --all-targets --locked
+          rustup toolchain install 1.95.0 --profile minimal
+          cargo +1.95.0 check --workspace --all-targets --locked
 
       - name: Run automated test suite
         run: cargo test --workspace --locked
@@ -83,6 +88,9 @@ jobs:
 
       - name: Cache Cargo artifacts
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0  # v2.9.3
+        with:
+          cache-bin: false
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - name: Build release binary
         run: cargo build --release --locked --bin car-show-register
@@ -151,9 +159,6 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           persist-credentials: false
-
-      - name: Cache Cargo artifacts
-        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0  # v2.9.3
 
       - name: Check repository-relative pathname lengths
         run: cargo run --locked -p check-path-lengths -- .

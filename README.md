@@ -319,7 +319,7 @@ The [`.cargo/config.toml`](.cargo/config.toml) file enforces a 10-day minimum
 publish age (`global-min-publish-age`) for Cargo registry dependencies. This
 10-day cooldown matches the global minimum release age in
 [`.github/renovate.json5`](.github/renovate.json5) and requires Cargo `1.100`
-or later. Rust `1.92` remains the minimum supported Rust version (MSRV) checked by CI
+or later. Rust `1.95` remains the minimum supported Rust version (MSRV) checked by CI
 with `--locked`. `rust-toolchain.toml` pins `1.100.1` so lockfile updates
 enforce the cooldown.
 Builds using an existing `Cargo.lock` (`--locked`) still pass if a security
