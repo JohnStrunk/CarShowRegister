@@ -28,3 +28,29 @@ Feature: While the pointer hovers over an interactive GUI control, the desktop-u
     Then a non-empty tooltip shall be visible
     When the pointer hovers over the "Close Database" button
     Then a non-empty tooltip shall be visible
+
+  Scenario: Hovering over People tab controls displays tooltips
+    Given a valid existing SQLite show database file exists
+    And the Car Show Register application is initialized
+    When the organizer selects "Open..." and confirms that database file
+    And the pointer hovers over the "People" button
+    Then a non-empty tooltip shall be visible
+    When the organizer requests switching to tab index 1
+    And the pointer hovers over the "Add Person..." button
+    Then a non-empty tooltip shall be visible
+    When the pointer hovers over the "Name" button
+    Then a non-empty tooltip shall be visible
+    When the pointer hovers over the "Member" button
+    Then a non-empty tooltip shall be visible
+    When the pointer hovers over the "Cars" button
+    Then a non-empty tooltip shall be visible
+    When the pointer hovers over the "Booths" button
+    Then a non-empty tooltip shall be visible
+    When the pointer hovers over the "T-Shirts" button
+    Then a non-empty tooltip shall be visible
+    When the pointer hovers over the "Owed" button
+    Then a non-empty tooltip shall be visible
+    When the pointer hovers over the "Paid" button
+    Then a non-empty tooltip shall be visible
+    When the pointer hovers over the "Due" button
+    Then a non-empty tooltip shall be visible

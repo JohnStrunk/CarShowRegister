@@ -22,7 +22,8 @@ specifications, and the initial Car Show Register application. It includes:
 ## Initial Application
 
 The initial application implements the launch window, database
-open/create/close, and a tabbed main screen with the `Configuration` tab.
+open/create/close, and a tabbed main screen with the `Configuration` and
+`People` tabs.
 `show-storage` initializes the schema version 1 tables in
 [`SCHEMA.md`](SCHEMA.md) and enables `PRAGMA foreign_keys = ON`. It upgrades
 version `0` databases to version `1`, rejects negative `PRAGMA user_version`
@@ -47,8 +48,10 @@ standalone executable.
   with an open database does not require clicking `Close Database` first.
 
 Each launch window button shows a description next to the button. The
-`Open...`, `New...`, `Exit`, `Configuration`, `Save`, `Reset`, and
-`Close Database` controls show a floating tooltip near the control on hover.
+`Open...`, `New...`, `Exit`, `Configuration`, `People`, `Save`, `Reset`,
+`Close Database`, and `Add Person...` controls show a floating tooltip near
+each control on hover. Each column header in the `People` table also shows a
+floating tooltip near the header on hover.
 The modal buttons (`Cancel`, `Discard`, `Save`, and `OK`) also show floating
 hover tooltips. The nine price input fields expose tooltip text only as
 accessibility descriptions. Canceling a file dialog returns quietly to the
@@ -79,10 +82,48 @@ The `Configuration` tab applies these rules:
   invalid fields or a storage write error occurs, the application shows an
   in-window error modal naming the problem. It stays on the `Configuration` tab
   and preserves buffered edits.
-- When `Configuration` has unsaved changes, selecting `Close Database`,
-  requesting a tab switch, or closing the application window shows an in-window
-  modal with `Cancel`, `Discard`, and `Save`. Only the `Configuration` tab
-  appears in the current interface.
+- When `Configuration` has unsaved changes, the application shows an in-window
+  modal with `Cancel`, `Discard`, and `Save`. This modal appears when you
+  select `Close Database`, switch to another tab (`People`), or close the
+  application window.
+
+The `People` tab is the second tab after `Configuration`. It displays a
+disabled `Add Person...` button in the top-right corner above a read-only
+table. The `Close Database` button appears only on the `Configuration` tab.
+The table shows one row per registered person with eight columns:
+
+- `Name`: Displays `Last, First`.
+- `Member`: Displays a read-only checkbox for local club membership.
+- `Cars`: Displays the total number of registered vehicles.
+- `Booths`: Displays the sum of `quantity` across vendor booth records.
+- `T-Shirts`: Displays the sum of `quantity` across t-shirt order lines.
+- `Owed`: Displays total fees owed in USD with 2 decimal places.
+- `Paid`: Displays total fees paid in USD with 2 decimal places.
+- `Due`: Displays `Owed - Paid` in USD with 2 decimal places. Overpayment
+  (`Paid > Owed`) appears in bold red text inside parentheses, such as
+  `($10.00)`.
+
+The `People` tab applies these rules:
+
+- When no people are registered, the table shows all eight column headers and
+  displays `No people registered.` centered in the table body.
+- Columns auto-size proportionally to fit the window without a horizontal
+  scrollbar. A vertical scrollbar appears when rows exceed the table height.
+- When you click an inactive column header, the table sorts by that column
+  in ascending order. When you click the active column header, the table
+  toggles between ascending (`▲`) and descending (`▼`) order.
+- `Name` sorts case-sensitively by last name, then first name.
+- `Member` sorts club members first on ascending sort.
+- Numeric and monetary columns sort numerically, including negative
+  overpayment balances in `Due`.
+- For both ascending and descending sorts, the table breaks ties by `Name`
+  ascending, then by person ID ascending.
+- The default sort on database open or create is `Name` ascending.
+- The table keeps the active sort while you switch between tabs with the same
+  database open. Closing and reopening a database, or restarting the
+  application, resets sorting to `Name` ascending.
+- Saving updated prices on `Configuration` refreshes `Owed` and `Due` on
+  `People` while keeping the active sort order.
 
 Newly created show databases use `journal_mode = DELETE` and
 `synchronous = FULL`. When `show-storage` opens an existing database, it sets
