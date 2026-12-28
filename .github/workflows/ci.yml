@@ -45,11 +45,11 @@ jobs:
           cargo fmt --all -- --check
           cargo clippy --workspace --all-targets --locked -- -D warnings
 
-      - name: Check minimum supported Rust version (1.92)
+      - name: Check minimum supported Rust version (1.95)
         if: runner.os == 'Linux'
         run: |
-          rustup toolchain install 1.92.0 --profile minimal
-          cargo +1.92.0 check --workspace --all-targets --locked
+          rustup toolchain install 1.95.0 --profile minimal
+          cargo +1.95.0 check --workspace --all-targets --locked
 
       - name: Run automated test suite
         run: cargo test --workspace --locked
