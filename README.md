@@ -72,7 +72,10 @@ next car number and all nine per-show unit prices:
 The `Configuration` tab applies these rules:
 
 - Monetary fields accept non-negative dollars and cents with up to 2 decimal
-  places and normalize to 2 decimal places when focus leaves a valid field.
+  places. When focus leaves a valid field, the UI displays whole dollars when
+  cents are zero (for example, `12`) and two decimal places when cents are
+  non-zero (for example, `12.34`). The database stores integer cents.
+- The `Show Name` field capitalizes the first letter of each word on blur.
 - The application shades invalid monetary fields red.
 - The `Configuration` tab buffers edits until you select `Save`. `Reset`
   reverts all fields to the values stored in the database and clears invalid
@@ -100,11 +103,14 @@ The table shows one row per registered person with eight columns:
 - `Cars`: Displays the total number of registered vehicles.
 - `Booths`: Displays the sum of `quantity` across vendor booth records.
 - `T-Shirts`: Displays the sum of `quantity` across t-shirt order lines.
-- `Owed`: Displays total fees owed in USD with 2 decimal places.
-- `Paid`: Displays total fees paid in USD with 2 decimal places.
-- `Due`: Displays `Owed - Paid` in USD with 2 decimal places. Overpayment
-  (`Paid > Owed`) appears in bold red text inside parentheses, such as
-  `($10.00)`.
+- `Owed`: Displays total fees owed in USD as whole dollars when cents are zero
+  (for example, `$12`) or with 2 decimal places when cents are non-zero (for
+  example, `$12.34`).
+- `Paid`: Displays total fees paid in USD using the same whole-dollar/cents
+  format.
+- `Due`: Displays `Owed - Paid` in USD using the same whole-dollar/cents
+  format. Overpayment (`Paid > Owed`) appears in bold red text inside
+  parentheses, such as `($10)` or `($10.50)`.
 
 The `People` tab applies these rules:
 
@@ -140,10 +146,10 @@ immediately while keeping the active tab and its sort order.
   when empty), and `Vehicle Numbers` (ascending comma-separated car numbers,
   sorted numerically). Default sort is `Name` ascending.
 - **`Vehicles`** (one row per vehicle; empty message:
-  `No vehicles registered.`): `Car Number` (sorted numerically), `Featured`
-  (read-only checkbox), `Year` (sorted numerically), `Make`, `Model`, `Name`
-  (`Last, First`), and `Member` (read-only checkbox). Default sort is
-  `Car Number` ascending.
+  `No vehicles registered.`): `Car Number` (sorted numerically), `Year` (sorted
+  numerically), `Make`, `Model`, `Name` (`Last, First`), `Featured` (read-only
+  checkbox), and `Member` (read-only checkbox). Default sort is `Car Number`
+  ascending.
 - **`Vendors`** (one row per vendor booth record, repeating `Name` when a
   person has multiple booths; empty message: `No vendors registered.`): `Name`
   (`Last, First`), `Company` (or blank when empty), `Quantity` (sorted
@@ -166,20 +172,34 @@ The Add/Edit Person dialog lets you add or update a person, their contact
 information, their items (vehicles, vendor booths, and t-shirt orders), and
 their amount paid:
 
+- Opening the dialog places focus on `First Name`. Pressing `+ Add Vehicle`
+  places focus on the new row's `Year` field. Pressing `+ Add Booth` places
+  focus on the new row's `Qty` field.
+- `First Name`, `Last Name`, `Street Address`, `City`, vehicle `Make` and
+  `Model`, and booth `Company` capitalize the first letter of each word on
+  blur.
 - The `State` dropdown lists all 50 US states and the District of Columbia by
-  full name and defaults to `Florida`. The database stores the 2-letter USPS
-  code.
+  full name and defaults to `Florida`. While focused, pressing a letter key
+  jumps to the first state whose name begins with that letter. The database
+  stores the 2-letter USPS code.
 - `Phone` accepts digits with or without dashes, parentheses, spaces, or dots.
   Valid 10-digit numbers normalize to `XXX-XXX-XXXX` for display and store 10
   digits in the database.
 - `Email` requires a `user@domain.tld` address. `ZIP` requires 5 digits or
   `ZIP+4` format.
-- `Amount Paid` accepts non-negative dollars and cents with up to 2 decimal
-  places and normalizes on blur.
+- All six t-shirt quantity fields (`S`, `M`, `L`, `XL`, `XXL`, `XXXL`) appear
+  on one row, display blank instead of `0`, and normalize an entered `0` to
+  blank on blur.
+- Single-line text entry fields scroll horizontally when text exceeds the
+  visible field width.
+- Payment Summary displays `Amount Owed`, `Amount Paid`, and `Amount Due` in
+  that order. `Amount Paid` accepts non-negative dollars and cents with up to
+  2 decimal places and normalizes on blur to whole dollars (or two decimal
+  places for non-zero cents).
 - Read-only `Amount Owed` and `Amount Due` fields update immediately as items,
   club membership, or `Amount Paid` change. Overpaid (`Due < 0`) balances use
-  the same bold red parentheses format as the `People` table, such as
-  `($10.00)`.
+  the same bold red parentheses format as the `People` table, such as `($10)`
+  or `($10.50)`.
 - `Save` and `Reset` enable only when the dialog has unsaved edits. `Cancel`
   closes the dialog immediately without saving.
 - A new person must have at least one vehicle, vendor booth, or t-shirt order.

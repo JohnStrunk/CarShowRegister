@@ -16,7 +16,7 @@ Feature: While the "Owners", "Vehicles", "Vendors", or "T-Shirts" tab is selecte
     And the "Owners" table shall display 0 rows
     And the "Owners" table shall show "No owners registered." centered in the empty body
     When the organizer requests switching to tab index 3
-    Then the "Vehicles" table shall display headers "Car Number, Featured, Year, Make, Model, Name, Member"
+    Then the "Vehicles" table shall display headers "Car Number, Year, Make, Model, Name, Featured, Member"
     And the "Vehicles" table shall display 0 rows
     And the "Vehicles" table shall show "No vehicles registered." centered in the empty body
     When the organizer requests switching to tab index 4

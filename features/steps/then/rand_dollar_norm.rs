@@ -4,7 +4,9 @@ use rstest_bdd_macros::then;
 
 use crate::steps::app_world::AppWorld;
 
-#[then("random valid dollar inputs shall parse and normalize to exact two-decimal strings")]
+#[then(
+    "random valid dollar inputs shall parse and normalize to exact whole-dollar or cent strings"
+)]
 fn rand_dollar_norm(_app: &AppWorld) {
     let mut runner = proptest::test_runner::TestRunner::new(proptest::test_runner::Config {
         cases: 200,
@@ -26,7 +28,12 @@ fn rand_dollar_norm(_app: &AppWorld) {
                 .map_err(|e| TestCaseError::fail(format!("'{raw}' failed to parse: {e}")))?;
             prop_assert_eq!(parsed, cents);
             let formatted = format_cents(parsed);
-            prop_assert_eq!(formatted, format!("{dollars}.{rem:02}"));
+            let expected = if rem == 0 {
+                format!("{dollars}")
+            } else {
+                format!("{dollars}.{rem:02}")
+            };
+            prop_assert_eq!(formatted, expected);
             Ok(())
         })
         .expect("valid dollar normalization property failed");

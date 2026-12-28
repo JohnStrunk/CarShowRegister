@@ -151,6 +151,7 @@ fn tooltip_buttons_trigger_hover_and_pointer_click() {
     init_testing();
     run_launch_and_config_pointer_checks();
     run_people_tab_pointer_checks();
+    run_ui_polish_checks();
 }
 
 fn run_launch_and_config_pointer_checks() {
@@ -305,11 +306,11 @@ fn run_launch_and_config_pointer_checks() {
     assert_eq!(
         actual,
         [
-            "11.00".to_string(),
-            "12.00".to_string(),
-            "13.00".to_string(),
-            "14.00".to_string(),
-            "15.00".to_string(),
+            "11".to_string(),
+            "12".to_string(),
+            "13".to_string(),
+            "14".to_string(),
+            "15".to_string(),
             "16".to_string(),
         ]
     );
@@ -350,7 +351,7 @@ fn run_launch_and_config_pointer_checks() {
     // Clicking Reset restores stored value and disables Save/Reset.
     pointer_click(&window, "Reset");
     assert!(!window.get_has_unsaved_changes());
-    assert_eq!(window.get_config_member_fee().as_str(), "0.00");
+    assert_eq!(window.get_config_member_fee().as_str(), "0");
 
     // Edit to dirty, trigger unsaved modal via Close Database, test Escape, Cancel, and Discard.
     window.invoke_config_field_edited(0, "25.00".into());
@@ -504,8 +505,8 @@ fn run_people_tab_pointer_checks() {
         window.get_person_state_index(),
         car_show_register::person_form::DEFAULT_STATE_INDEX as i32
     );
-    assert_eq!(window.get_person_owed_text().as_str(), "$0.00");
-    assert_eq!(window.get_person_due_text().as_str(), "$0.00");
+    assert_eq!(window.get_person_owed_text().as_str(), "$0");
+    assert_eq!(window.get_person_due_text().as_str(), "$0");
     assert!(!window.get_person_dialog_dirty());
     let dlg_save = ElementHandle::find_by_accessible_label(&window, "Save")
         .next()
@@ -561,7 +562,7 @@ fn run_people_tab_pointer_checks() {
     assert!(window.get_people_sort_ascending());
     assert_eq!(row_ids(&window), vec!["1", "2"]);
     let r0 = window.get_people_rows().row_data(0).expect("row 0");
-    assert_eq!(r0.due.as_str(), "($15.00)");
+    assert_eq!(r0.due.as_str(), "($15)");
     assert!(r0.due_overpaid);
 
     // Switch away, update Member Vehicle Fee, save, and return -> refreshed fees with sort retained.
@@ -572,8 +573,8 @@ fn run_people_tab_pointer_checks() {
     assert_eq!(window.get_people_sort_column(), 7);
     assert!(window.get_people_sort_ascending());
     let r0 = window.get_people_rows().row_data(0).expect("row 0");
-    assert_eq!(r0.owed.as_str(), "$20.00");
-    assert_eq!(r0.due.as_str(), "($10.00)");
+    assert_eq!(r0.owed.as_str(), "$20");
+    assert_eq!(r0.due.as_str(), "($10)");
     assert!(r0.due_overpaid);
 
     // Click row 0 via pointer to open Edit Person dialog with overpaid formatting.
@@ -583,8 +584,8 @@ fn run_people_tab_pointer_checks() {
     assert_eq!(window.get_person_first_name().as_str(), "Alice");
     assert_eq!(window.get_person_last_name().as_str(), "smith");
     assert_eq!(window.get_person_phone().as_str(), "555-123-4567");
-    assert_eq!(window.get_person_owed_text().as_str(), "$20.00");
-    assert_eq!(window.get_person_due_text().as_str(), "($10.00)");
+    assert_eq!(window.get_person_owed_text().as_str(), "$20");
+    assert_eq!(window.get_person_due_text().as_str(), "($10)");
     assert!(window.get_person_due_overpaid());
     pointer_click(&window, "Cancel");
     assert!(!window.get_person_dialog_visible());
@@ -790,4 +791,254 @@ fn pointer_view_tabs_tooltips_row_edit_and_live_refresh() {
     pointer_click(&window, "T-Shirts row 0");
     assert!(window.get_person_dialog_visible());
     pointer_click(&window, "Cancel");
+}
+
+fn dispatch_key_text(window: &AppWindow, text: &str) {
+    window
+        .window()
+        .dispatch_event(WindowEvent::KeyPressed { text: text.into() });
+    window
+        .window()
+        .dispatch_event(WindowEvent::KeyReleased { text: text.into() });
+}
+
+fn scroll_dialog_by(window: &AppWindow, delta_y: f32) {
+    let size = window
+        .window()
+        .size()
+        .to_logical(window.window().scale_factor());
+    let position = slint::LogicalPosition::new(size.width / 2.0, size.height / 2.0);
+    window
+        .window()
+        .dispatch_event(WindowEvent::PointerMoved { position });
+    window
+        .window()
+        .dispatch_event(WindowEvent::PointerScrolled {
+            position,
+            delta_x: 0.0,
+            delta_y,
+        });
+}
+
+fn find_scrolling(window: &AppWindow, label: &str) -> ElementHandle {
+    if let Some(el) = ElementHandle::find_by_accessible_label(window, label).next() {
+        return el;
+    }
+    for delta in [-200.0, -200.0, -200.0, -200.0, 200.0, 200.0, 200.0, 200.0] {
+        scroll_dialog_by(window, delta);
+        if let Some(el) = ElementHandle::find_by_accessible_label(window, label).next() {
+            return el;
+        }
+    }
+    panic!("missing '{label}' even after scrolling dialog");
+}
+
+fn pointer_click_scrolling(window: &AppWindow, label: &str) {
+    let handle = find_scrolling(window, label);
+    let pos = handle.absolute_position();
+    let size = handle.size();
+    let position = slint::LogicalPosition::new(pos.x + size.width / 2.0, pos.y + size.height / 2.0);
+    window
+        .window()
+        .dispatch_event(WindowEvent::PointerMoved { position });
+    window.window().dispatch_event(WindowEvent::PointerPressed {
+        position,
+        button: PointerEventButton::Left,
+    });
+    window
+        .window()
+        .dispatch_event(WindowEvent::PointerReleased {
+            position,
+            button: PointerEventButton::Left,
+        });
+}
+
+fn run_ui_polish_checks() {
+    let temp = TempDir::new().expect("temp dir");
+    let db_path = temp.path().join("polish-test.sqlite");
+    ShowDatabase::create_new(&db_path)
+        .expect("create db")
+        .close()
+        .expect("close db");
+
+    let window = AppWindow::new().expect("window");
+    let dialogs = Rc::new(StubDialogs {
+        open_path: RefCell::new(Some(db_path)),
+        save_path: RefCell::new(None),
+        errors: RefCell::new(Vec::new()),
+    });
+    let _controller = wire_app(&window, dialogs, Rc::new(|| {}));
+
+    pointer_click(&window, "Open...");
+    assert_eq!(window.get_active_view().as_str(), "main");
+
+    // Configuration Show Name auto-capitalizes on blur.
+    let show_name = ElementHandle::find_by_accessible_label(&window, "Show Name")
+        .next()
+        .expect("Show Name input");
+    show_name.invoke_accessible_default_action();
+    window.invoke_config_show_name_edited("autumn classic car show".into());
+    window.invoke_config_show_name_blur();
+    assert_eq!(
+        window.get_config_show_name().as_str(),
+        "Autumn Classic Car Show"
+    );
+    pointer_click(&window, "Save");
+
+    // Open People -> Add Person -> First Name should receive focus immediately.
+    pointer_click(&window, "People");
+    pointer_click(&window, "Add Person...");
+    assert!(window.get_person_dialog_visible());
+    let first_name_el = ElementHandle::find_by_accessible_label(&window, "First Name")
+        .next()
+        .expect("First Name input");
+
+    // Long text typed immediately goes to First Name (proving focus) and scrolls horizontally.
+    let before_x = first_name_el.absolute_position().x;
+    let long_text = "a".repeat(80);
+    dispatch_key_text(&window, &long_text);
+    assert_eq!(
+        window.get_person_first_name().as_str(),
+        long_text.as_str(),
+        "First Name input should be focused when Person dialog opens"
+    );
+    let after_el = ElementHandle::find_by_accessible_label(&window, "First Name")
+        .next()
+        .expect("First Name input after typing");
+    assert!(
+        after_el.absolute_position().x < before_x,
+        "expected long input to scroll left (before_x={before_x}, after_x={})",
+        after_el.absolute_position().x
+    );
+
+    // Escape still closes the dialog when First Name is focused.
+    dispatch_key_text(&window, "\u{1b}");
+    assert!(!window.get_person_dialog_visible());
+
+    // Re-open Add Person with tall viewport for layout, state jump, t-shirt, and add-item focus tests.
+    let tall = slint::LogicalSize::new(960.0, 960.0);
+    window.window().set_size(tall);
+    window
+        .window()
+        .dispatch_event(WindowEvent::Resized { size: tall });
+    pointer_click(&window, "Add Person...");
+    assert!(window.get_person_dialog_visible());
+
+    // All 6 t-shirt fields sit on one horizontal line and start blank.
+    scroll_dialog_by(&window, -600.0);
+    let tshirt_labels = [
+        "T-Shirt S Quantity",
+        "T-Shirt M Quantity",
+        "T-Shirt L Quantity",
+        "T-Shirt XL Quantity",
+        "T-Shirt XXL Quantity",
+        "T-Shirt XXXL Quantity",
+    ];
+    let mut tshirt_ys = Vec::new();
+    let mut prev_tshirt_x = f32::NEG_INFINITY;
+    for label in tshirt_labels {
+        let el = find_scrolling(&window, label);
+        let pos = el.absolute_position();
+        tshirt_ys.push(pos.y);
+        assert!(
+            pos.x > prev_tshirt_x,
+            "expected '{label}' to the right of previous size"
+        );
+        prev_tshirt_x = pos.x;
+    }
+    let first_y = tshirt_ys[0];
+    for (idx, y) in tshirt_ys.iter().enumerate() {
+        assert!(
+            (y - first_y).abs() <= 1.0,
+            "expected t-shirt input {idx} on same row (y={y}, first_y={first_y})"
+        );
+    }
+    assert_eq!(window.get_person_tshirt_s().as_str(), "");
+    window.invoke_person_tshirt_edited(0, "0".into());
+    window.invoke_person_tshirt_blur(0);
+    assert_eq!(window.get_person_tshirt_s().as_str(), "");
+
+    // Payment Summary order: Amount Owed, Amount Paid, Amount Due.
+    let owed_el = find_scrolling(&window, "Amount Owed");
+    let due_el = find_scrolling(&window, "Amount Due");
+    // PriceField for Amount Paid has tooltip text accessible-description and empty label.
+    let paid_el = ElementHandle::find_by_accessible_label(&window, "")
+        .find(|el| {
+            el.accessible_role() == Some(AccessibleRole::TextInput)
+                && el
+                    .accessible_description()
+                    .as_deref()
+                    .is_some_and(|d| d.contains("Total amount paid"))
+        })
+        .expect("Amount Paid input");
+    assert!(owed_el.absolute_position().x < paid_el.absolute_position().x);
+    assert!(paid_el.absolute_position().x < due_el.absolute_position().x);
+
+    // State dropdown first-letter jump via key press when focused.
+    scroll_dialog_by(&window, 800.0);
+    let state_el = ElementHandle::find_by_accessible_label(&window, "State")
+        .next()
+        .expect("State dropdown");
+    let state_pos = state_el.absolute_position();
+    let state_size = state_el.size();
+    window.window().dispatch_event(WindowEvent::PointerMoved {
+        position: slint::LogicalPosition::new(
+            state_pos.x + state_size.width / 2.0,
+            state_pos.y + state_size.height / 2.0,
+        ),
+    });
+    window.window().dispatch_event(WindowEvent::PointerPressed {
+        position: slint::LogicalPosition::new(
+            state_pos.x + state_size.width / 2.0,
+            state_pos.y + state_size.height / 2.0,
+        ),
+        button: PointerEventButton::Left,
+    });
+    window
+        .window()
+        .dispatch_event(WindowEvent::PointerReleased {
+            position: slint::LogicalPosition::new(
+                state_pos.x + state_size.width / 2.0,
+                state_pos.y + state_size.height / 2.0,
+            ),
+            button: PointerEventButton::Left,
+        });
+    dispatch_key_text(&window, "a");
+    assert_eq!(window.get_person_state_index(), 0); // Alabama
+    dispatch_key_text(&window, "V");
+    assert_eq!(window.get_person_state_index(), 45); // Vermont (1st 'V' state)
+    dispatch_key_text(&window, "z");
+    assert_eq!(window.get_person_state_index(), 45); // unchanged
+    // Close the State dropdown popup before clicking outside it.
+    dispatch_key_text(&window, "\u{1b}");
+
+    // + Add Vehicle focuses the new vehicle's Year input after layout timer fires.
+    pointer_click_scrolling(&window, "+ Add Vehicle");
+    i_slint_backend_testing::mock_elapsed_time(std::time::Duration::from_millis(5));
+    dispatch_key_text(&window, "1968");
+    assert_eq!(
+        window
+            .get_person_vehicles()
+            .row_data(0)
+            .expect("vehicle row 0")
+            .year
+            .as_str(),
+        "1968",
+        "new Vehicle Year input should be focused after pressing + Add Vehicle"
+    );
+
+    // + Add Booth focuses the new booth's Quantity input after layout timer fires.
+    pointer_click_scrolling(&window, "+ Add Booth");
+    i_slint_backend_testing::mock_elapsed_time(std::time::Duration::from_millis(5));
+    dispatch_key_text(&window, "2");
+    assert_eq!(
+        window
+            .get_person_booths()
+            .row_data(0)
+            .expect("booth row 0")
+            .quantity
+            .as_str(),
+        "21",
+        "new Booth Quantity input should be focused after pressing + Add Booth"
+    );
 }

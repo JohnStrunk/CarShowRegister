@@ -14,5 +14,5 @@ Feature: While the "People" tab is selected, when the organizer clicks a person 
     And the organizer requests switching to tab index 1
     When the organizer clicks People row 2
     Then the person dialog shall be visible in Edit mode for "Adams, Carol"
-    And the person dialog shall show state "Illinois", phone "555-123-4567", paid "50.00", owed "$35.00", due "($15.00)", overpaid true
+    And the person dialog shall show state "Illinois", phone "555-123-4567", paid "50", owed "$35", due "($15)", overpaid true
     And the person dialog Save and Reset buttons shall be disabled

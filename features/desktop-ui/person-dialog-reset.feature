@@ -17,5 +17,5 @@ Feature: While the person dialog is open, when the organizer activates Reset, th
     And the organizer sets person paid to "99.00"
     Then the person dialog Save and Reset buttons shall be enabled
     When the organizer clicks Reset in the person dialog
-    Then the person dialog shall show state "Illinois", phone "555-123-4567", paid "50.00", owed "$35.00", due "($15.00)", overpaid true
+    Then the person dialog shall show state "Illinois", phone "555-123-4567", paid "50", owed "$35", due "($15)", overpaid true
     And the person dialog Save and Reset buttons shall be disabled

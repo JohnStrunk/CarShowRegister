@@ -110,32 +110,46 @@ impl SortDirection {
     }
 }
 
-/// Formats an integer cent amount as USD with two decimal places (e.g., `$25.00`).
+/// Formats an integer cent amount as USD, showing whole dollars when cents are zero
+/// (e.g., `$25`) and two decimal places when cents are non-zero (e.g., `$12.34`).
 ///
-/// Negative values are formatted with a leading minus sign (e.g., `-$10.00`).
+/// Negative values are formatted with a leading minus sign (e.g., `-$10`, `-$10.50`).
 /// Uses `i128` magnitude conversion so `i64::MIN` never overflows.
 pub fn format_usd(cents: i64) -> String {
     let abs = i128::from(cents).unsigned_abs();
     let dollars = abs / 100;
     let remainder = abs % 100;
     if cents < 0 {
-        format!("-${dollars}.{remainder:02}")
+        if remainder == 0 {
+            format!("-${dollars}")
+        } else {
+            format!("-${dollars}.{remainder:02}")
+        }
+    } else if remainder == 0 {
+        format!("${dollars}")
     } else {
         format!("${dollars}.{remainder:02}")
     }
 }
 
-/// Formats a balance due in cents as USD with two decimal places.
+/// Formats a balance due in cents as USD, showing whole dollars when cents are zero
+/// and two decimal places when cents are non-zero.
 ///
-/// Non-negative balances render as `$25.00`; negative (overpaid) balances render
-/// in parentheses as `($10.00)`. Uses `i128` magnitude conversion so extreme
+/// Non-negative balances render as `$25` or `$25.50`; negative (overpaid) balances render
+/// in parentheses as `($10)` or `($10.50)`. Uses `i128` magnitude conversion so extreme
 /// balances never overflow.
 pub fn format_due_usd(due_cents: i128) -> String {
     let abs = due_cents.unsigned_abs();
     let dollars = abs / 100;
     let remainder = abs % 100;
     if due_cents < 0 {
-        format!("(${dollars}.{remainder:02})")
+        if remainder == 0 {
+            format!("(${dollars})")
+        } else {
+            format!("(${dollars}.{remainder:02})")
+        }
+    } else if remainder == 0 {
+        format!("${dollars}")
     } else {
         format!("${dollars}.{remainder:02}")
     }
@@ -345,16 +359,20 @@ mod tests {
 
     #[test]
     fn formats_usd_and_due_including_extremes() {
-        assert_eq!(format_usd(0), "$0.00");
+        assert_eq!(format_usd(0), "$0");
         assert_eq!(format_usd(5), "$0.05");
-        assert_eq!(format_usd(2500), "$25.00");
+        assert_eq!(format_usd(2500), "$25");
+        assert_eq!(format_usd(1234), "$12.34");
+        assert_eq!(format_usd(-1000), "-$10");
         assert_eq!(format_usd(-1050), "-$10.50");
         assert_eq!(format_usd(i64::MAX), "$92233720368547758.07");
         assert_eq!(format_usd(i64::MIN), "-$92233720368547758.08");
 
-        assert_eq!(format_due_usd(0), "$0.00");
+        assert_eq!(format_due_usd(0), "$0");
+        assert_eq!(format_due_usd(1200), "$12");
         assert_eq!(format_due_usd(1234), "$12.34");
-        assert_eq!(format_due_usd(-1000), "($10.00)");
+        assert_eq!(format_due_usd(-1000), "($10)");
+        assert_eq!(format_due_usd(-1050), "($10.50)");
         assert_eq!(
             format_due_usd(i128::from(i64::MIN)),
             "($92233720368547758.08)"
@@ -424,9 +442,9 @@ mod tests {
         assert_eq!(r.car_count, 1);
         assert_eq!(r.booth_count, 5);
         assert_eq!(r.tshirt_count, 6);
-        assert_eq!(r.owed_text, "$85.00");
-        assert_eq!(r.paid_text, "$100.00");
-        assert_eq!(r.due_text, "($15.00)");
+        assert_eq!(r.owed_text, "$85");
+        assert_eq!(r.paid_text, "$100");
+        assert_eq!(r.due_text, "($15)");
         assert!(r.is_overpaid);
     }
 
