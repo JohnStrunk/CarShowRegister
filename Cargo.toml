@@ -24,7 +24,7 @@ proptest = "=1.12.0"
 regex = "=1.13.2"
 rstest = "=0.26.1"
 rstest-bdd = "=0.6.0"
-rstest-bdd-macros = { version = "=0.6.0", features = ["strict-compile-time-validation"] }
+rstest-bdd-macros = { version = "=0.6.1", features = ["strict-compile-time-validation"] }
 serde_json = "=1.0.157"
 serde-saphyr = "=3.1.0"
 tempfile = "=3.27.0"
