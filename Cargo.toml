@@ -15,7 +15,7 @@ rusqlite = { version = "=0.44.0", default-features = false, features = ["bundled
 slint = { version = "=1.16.1", default-features = false, features = ["compat-1-2", "std", "backend-winit", "renderer-femtovg-wgpu", "renderer-software"] }
 
 [build-dependencies]
-slint-build = "=1.16.1"
+slint-build = "=1.19.1"
 
 [dev-dependencies]
 i-slint-backend-testing = "=1.16.1"
