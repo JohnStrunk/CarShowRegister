@@ -2,7 +2,10 @@
 
 use std::fmt;
 
-use crate::registration::{ShowPrices, TShirtSize};
+use crate::date_util::{
+    CalendarDate, days_in_month, month_name, next_month, prev_month, today_utc, weekday_sunday_zero,
+};
+use crate::registration::{ShowConfig, ShowInfo, ShowPrices, TShirtSize, normalize_optional_text};
 
 /// Identifies each editable monetary price field on the Configuration tab.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -191,33 +194,288 @@ fn set_price_on_show_prices(prices: &mut ShowPrices, field: ConfigField, cents: 
     }
 }
 
+/// Target date field for the in-window calendar date picker popup.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DatePickerTarget {
+    StartDate,
+    EndDate,
+}
+
+/// One day cell inside the 6x7 Sunday-Saturday calendar grid.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DatePickerDayCell {
+    pub label: String,
+    pub year: i32,
+    pub month: u8,
+    pub day: u8,
+    pub in_month: bool,
+    pub is_selected: bool,
+}
+
+/// Transient state for the in-window calendar date picker popup.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DatePickerState {
+    pub target: DatePickerTarget,
+    pub view_year: i32,
+    pub view_month: u8,
+    pub selected: Option<CalendarDate>,
+}
+
+impl DatePickerState {
+    /// Opens a date picker anchored at `current_date`, else `fallback_date`, else today (UTC).
+    pub fn open(
+        target: DatePickerTarget,
+        current_date: Option<CalendarDate>,
+        fallback_date: Option<CalendarDate>,
+    ) -> Self {
+        let anchor = current_date.or(fallback_date).unwrap_or_else(today_utc);
+        Self {
+            target,
+            view_year: anchor.year,
+            view_month: anchor.month,
+            selected: current_date,
+        }
+    }
+
+    /// Navigates the calendar view one month backward (clamped at year 1000).
+    pub fn prev_month(&mut self) {
+        let (y, m) = prev_month(self.view_year, self.view_month);
+        self.view_year = y;
+        self.view_month = m;
+    }
+
+    /// Navigates the calendar view one month forward (clamped at year 9999).
+    pub fn next_month(&mut self) {
+        let (y, m) = next_month(self.view_year, self.view_month);
+        self.view_year = y;
+        self.view_month = m;
+    }
+
+    /// Returns the dialog title for the target date field.
+    pub const fn title(&self) -> &'static str {
+        match self.target {
+            DatePickerTarget::StartDate => "Select Start Date",
+            DatePickerTarget::EndDate => "Select End Date",
+        }
+    }
+
+    /// Returns the visible month and year label (for example, `"June 2026"`).
+    pub fn month_year_label(&self) -> String {
+        format!("{} {}", month_name(self.view_month), self.view_year)
+    }
+
+    /// Builds 42 calendar cells (6 rows x 7 columns, Sunday through Saturday).
+    pub fn cells(&self) -> Vec<DatePickerDayCell> {
+        let first_weekday = weekday_sunday_zero(self.view_year, self.view_month, 1) as usize;
+        let current_days = days_in_month(self.view_year, self.view_month);
+        let (py, pm) = prev_month(self.view_year, self.view_month);
+        let prev_days = days_in_month(py, pm);
+        let (ny, nm) = next_month(self.view_year, self.view_month);
+
+        let mut cells = Vec::with_capacity(42);
+        for slot in 0..42usize {
+            let (year, month, day, in_month) = if slot < first_weekday {
+                let offset = (first_weekday - slot) as u8;
+                let d = prev_days - offset + 1;
+                (py, pm, d, false)
+            } else if slot < first_weekday + current_days as usize {
+                let d = (slot - first_weekday + 1) as u8;
+                (self.view_year, self.view_month, d, true)
+            } else {
+                let d = (slot - first_weekday - current_days as usize + 1) as u8;
+                (ny, nm, d, false)
+            };
+            let is_selected = self
+                .selected
+                .is_some_and(|sel| sel.year == year && sel.month == month && sel.day == day);
+            cells.push(DatePickerDayCell {
+                label: day.to_string(),
+                year,
+                month,
+                day,
+                in_month,
+                is_selected,
+            });
+        }
+        cells
+    }
+}
+
 /// Buffered state for the Configuration tab form.
 #[derive(Debug, Clone)]
 pub struct ConfigFormState {
-    baseline: ShowPrices,
+    baseline: ShowConfig,
     next_car_number: i64,
+    show_name: String,
+    start_date: String,
+    start_date_invalid: bool,
+    end_date: String,
+    end_date_invalid: bool,
     texts: [String; 9],
     invalid: [bool; 9],
 }
 
 impl Default for ConfigFormState {
     fn default() -> Self {
-        Self::from_db(ShowPrices::default(), 1)
+        Self::from_db(ShowConfig::default(), 1)
     }
 }
 
+fn format_iso_for_display(iso: Option<&str>) -> String {
+    iso.and_then(CalendarDate::parse_iso)
+        .map(CalendarDate::format_us)
+        .unwrap_or_default()
+}
+
 impl ConfigFormState {
-    /// Initializes form state from database values formatted to 2 decimal places.
-    pub fn from_db(prices: ShowPrices, next_car_number: i64) -> Self {
+    /// Initializes form state from database values with US dates and 2-decimal prices.
+    pub fn from_db(config: ShowConfig, next_car_number: i64) -> Self {
+        let show_name = config.info.show_name.clone().unwrap_or_default();
+        let start_date = format_iso_for_display(config.info.start_date.as_deref());
+        let end_date = format_iso_for_display(config.info.end_date.as_deref());
         let texts = std::array::from_fn(|i| {
             let field = ConfigField::from_index(i as i32).expect("0..9 index");
-            format_cents(price_from_show_prices(&prices, field))
+            format_cents(price_from_show_prices(&config.prices, field))
         });
         Self {
-            baseline: prices,
+            baseline: config,
             next_car_number,
+            show_name,
+            start_date,
+            start_date_invalid: false,
+            end_date,
+            end_date_invalid: false,
             texts,
             invalid: [false; 9],
+        }
+    }
+
+    /// Returns the buffered show name text.
+    pub fn show_name(&self) -> &str {
+        &self.show_name
+    }
+
+    /// Returns the buffered start date text (`MM/DD/YYYY` when normalized).
+    pub fn start_date(&self) -> &str {
+        &self.start_date
+    }
+
+    /// Returns the buffered end date text (`MM/DD/YYYY` when normalized).
+    pub fn end_date(&self) -> &str {
+        &self.end_date
+    }
+
+    /// Returns whether the start date field is currently invalid.
+    pub fn is_start_date_invalid(&self) -> bool {
+        self.start_date_invalid
+    }
+
+    /// Returns whether the end date field is currently invalid.
+    pub fn is_end_date_invalid(&self) -> bool {
+        self.end_date_invalid
+    }
+
+    /// Parses the current buffered start date as a `CalendarDate` if valid.
+    pub fn parsed_start_date(&self) -> Option<CalendarDate> {
+        CalendarDate::parse_us(&self.start_date)
+    }
+
+    /// Parses the current buffered end date as a `CalendarDate` if valid.
+    pub fn parsed_end_date(&self) -> Option<CalendarDate> {
+        CalendarDate::parse_us(&self.end_date)
+    }
+
+    /// Updates the buffered show name.
+    pub fn set_show_name(&mut self, value: String) {
+        self.show_name = value;
+    }
+
+    /// Updates the buffered start date and refreshes date validity flags.
+    pub fn set_start_date(&mut self, value: String) {
+        self.start_date = value;
+        self.refresh_date_validity();
+    }
+
+    /// Updates the buffered end date and refreshes date validity flags.
+    pub fn set_end_date(&mut self, value: String) {
+        self.end_date = value;
+        self.refresh_date_validity();
+    }
+
+    /// Normalizes the start date to `MM/DD/YYYY` on blur when valid.
+    pub fn blur_start_date(&mut self) {
+        if let Some(date) = CalendarDate::parse_us(&self.start_date) {
+            self.start_date = date.format_us();
+        } else if self.start_date.trim().is_empty() {
+            self.start_date.clear();
+        }
+        self.refresh_date_validity();
+    }
+
+    /// Normalizes the end date to `MM/DD/YYYY` on blur when valid.
+    pub fn blur_end_date(&mut self) {
+        if let Some(date) = CalendarDate::parse_us(&self.end_date) {
+            self.end_date = date.format_us();
+        } else if self.end_date.trim().is_empty() {
+            self.end_date.clear();
+        }
+        self.refresh_date_validity();
+    }
+
+    /// Sets the start date from a calendar selection and refreshes validity flags.
+    pub fn pick_start_date(&mut self, date: CalendarDate) {
+        self.start_date = date.format_us();
+        self.refresh_date_validity();
+    }
+
+    /// Sets the end date from a calendar selection and refreshes validity flags.
+    pub fn pick_end_date(&mut self, date: CalendarDate) {
+        self.end_date = date.format_us();
+        self.refresh_date_validity();
+    }
+
+    /// Clears the start date field and refreshes validity flags.
+    pub fn clear_start_date(&mut self) {
+        self.start_date.clear();
+        self.refresh_date_validity();
+    }
+
+    /// Clears the end date field and refreshes validity flags.
+    pub fn clear_end_date(&mut self) {
+        self.end_date.clear();
+        self.refresh_date_validity();
+    }
+
+    fn refresh_date_validity(&mut self) {
+        let start_empty = self.start_date.trim().is_empty();
+        let end_empty = self.end_date.trim().is_empty();
+        match (start_empty, end_empty) {
+            (true, true) => {
+                self.start_date_invalid = false;
+                self.end_date_invalid = false;
+            }
+            (false, true) => {
+                self.start_date_invalid = CalendarDate::parse_us(&self.start_date).is_none();
+                self.end_date_invalid = true;
+            }
+            (true, false) => {
+                self.start_date_invalid = true;
+                self.end_date_invalid = CalendarDate::parse_us(&self.end_date).is_none();
+            }
+            (false, false) => {
+                let start = CalendarDate::parse_us(&self.start_date);
+                let end = CalendarDate::parse_us(&self.end_date);
+                match (start, end) {
+                    (Some(s), Some(e)) => {
+                        self.start_date_invalid = false;
+                        self.end_date_invalid = e < s;
+                    }
+                    (s, e) => {
+                        self.start_date_invalid = s.is_none();
+                        self.end_date_invalid = e.is_none();
+                    }
+                }
+            }
         }
     }
 
@@ -259,8 +517,33 @@ impl ConfigFormState {
         }
     }
 
-    /// Returns `true` when any field is invalid or differs in cents from the database baseline.
+    /// Returns `true` when any field is invalid or differs semantically from the database baseline.
     pub fn is_dirty(&self) -> bool {
+        if normalize_optional_text(Some(&self.show_name)) != self.baseline.info.show_name {
+            return true;
+        }
+        if self.start_date_invalid || self.end_date_invalid {
+            return true;
+        }
+        let start_iso = if self.start_date.trim().is_empty() {
+            None
+        } else {
+            match CalendarDate::parse_us(&self.start_date) {
+                Some(d) => Some(d.format_iso()),
+                None => return true,
+            }
+        };
+        let end_iso = if self.end_date.trim().is_empty() {
+            None
+        } else {
+            match CalendarDate::parse_us(&self.end_date) {
+                Some(d) => Some(d.format_iso()),
+                None => return true,
+            }
+        };
+        if start_iso != self.baseline.info.start_date || end_iso != self.baseline.info.end_date {
+            return true;
+        }
         for field in ConfigField::ALL {
             let idx = field.index() as usize;
             if self.invalid[idx] {
@@ -268,7 +551,7 @@ impl ConfigFormState {
             }
             match parse_dollars_to_cents(&self.texts[idx]) {
                 Ok(cents) => {
-                    if cents != price_from_show_prices(&self.baseline, field) {
+                    if cents != price_from_show_prices(&self.baseline.prices, field) {
                         return true;
                     }
                 }
@@ -278,54 +561,141 @@ impl ConfigFormState {
         false
     }
 
-    /// Validates all nine fields, returning parsed `ShowPrices` or invalid field labels.
-    pub fn validate_all(&self) -> Result<ShowPrices, Vec<&'static str>> {
+    /// Validates show details and all nine price fields, returning `ShowConfig` or error lines.
+    pub fn validate_all(&mut self) -> Result<ShowConfig, Vec<String>> {
+        let mut errors = Vec::new();
+        let show_name = normalize_optional_text(Some(&self.show_name));
+
+        let start_empty = self.start_date.trim().is_empty();
+        let end_empty = self.end_date.trim().is_empty();
+        let (start_date, end_date) = match (start_empty, end_empty) {
+            (true, true) => {
+                self.start_date_invalid = false;
+                self.end_date_invalid = false;
+                (None, None)
+            }
+            (false, true) => {
+                let start = CalendarDate::parse_us(&self.start_date);
+                self.start_date_invalid = start.is_none();
+                self.end_date_invalid = true;
+                if start.is_none() {
+                    errors
+                        .push("Start Date must be a valid date in MM/DD/YYYY format.".to_string());
+                }
+                errors.push("End Date is required when Start Date is set.".to_string());
+                (None, None)
+            }
+            (true, false) => {
+                let end = CalendarDate::parse_us(&self.end_date);
+                self.start_date_invalid = true;
+                self.end_date_invalid = end.is_none();
+                errors.push("Start Date is required when End Date is set.".to_string());
+                if end.is_none() {
+                    errors.push("End Date must be a valid date in MM/DD/YYYY format.".to_string());
+                }
+                (None, None)
+            }
+            (false, false) => {
+                let start = CalendarDate::parse_us(&self.start_date);
+                let end = CalendarDate::parse_us(&self.end_date);
+                match (start, end) {
+                    (Some(s), Some(e)) => {
+                        self.start_date = s.format_us();
+                        self.end_date = e.format_us();
+                        self.start_date_invalid = false;
+                        if e < s {
+                            self.end_date_invalid = true;
+                            errors.push("End Date must be on or after Start Date.".to_string());
+                            (None, None)
+                        } else {
+                            self.end_date_invalid = false;
+                            (Some(s.format_iso()), Some(e.format_iso()))
+                        }
+                    }
+                    (s, e) => {
+                        self.start_date_invalid = s.is_none();
+                        self.end_date_invalid = e.is_none();
+                        if s.is_none() {
+                            errors.push(
+                                "Start Date must be a valid date in MM/DD/YYYY format.".to_string(),
+                            );
+                        }
+                        if e.is_none() {
+                            errors.push(
+                                "End Date must be a valid date in MM/DD/YYYY format.".to_string(),
+                            );
+                        }
+                        (None, None)
+                    }
+                }
+            }
+        };
+
         let mut prices = ShowPrices::default();
-        let mut invalid_fields = Vec::new();
         for field in ConfigField::ALL {
             let idx = field.index() as usize;
             match parse_dollars_to_cents(&self.texts[idx]) {
-                Ok(cents) => set_price_on_show_prices(&mut prices, field, cents),
-                Err(_) => invalid_fields.push(field.label()),
+                Ok(cents) => {
+                    self.invalid[idx] = false;
+                    set_price_on_show_prices(&mut prices, field, cents);
+                }
+                Err(_) => {
+                    self.invalid[idx] = true;
+                    errors.push(format!(
+                        "{}: expected non-negative dollars and cents with up to 2 decimal places (for example, 25.00).",
+                        field.label()
+                    ));
+                }
             }
         }
-        if invalid_fields.is_empty() {
-            Ok(prices)
+
+        if errors.is_empty() {
+            Ok(ShowConfig {
+                info: ShowInfo {
+                    show_name,
+                    start_date,
+                    end_date,
+                },
+                prices,
+            })
         } else {
-            Err(invalid_fields)
+            Err(errors)
         }
     }
 
     /// Reverts all buffered values and invalid flags back to the baseline database values.
     pub fn reset(&mut self) {
+        self.show_name = self.baseline.info.show_name.clone().unwrap_or_default();
+        self.start_date = format_iso_for_display(self.baseline.info.start_date.as_deref());
+        self.start_date_invalid = false;
+        self.end_date = format_iso_for_display(self.baseline.info.end_date.as_deref());
+        self.end_date_invalid = false;
         for field in ConfigField::ALL {
             let idx = field.index() as usize;
-            self.texts[idx] = format_cents(price_from_show_prices(&self.baseline, field));
+            self.texts[idx] = format_cents(price_from_show_prices(&self.baseline.prices, field));
             self.invalid[idx] = false;
         }
     }
 
     /// Replaces the baseline with `saved`, normalizes all displayed fields, and clears errors.
-    pub fn commit_saved(&mut self, saved: ShowPrices) {
+    pub fn commit_saved(&mut self, saved: ShowConfig) {
         self.baseline = saved;
         self.reset();
     }
 
-    /// Formats a user-facing validation error message naming each invalid field and expected format.
-    pub fn format_validation_error(invalid_fields: &[&str]) -> String {
-        let header = if invalid_fields.len() == 1 {
+    /// Formats a user-facing validation error message naming each invalid field.
+    pub fn format_validation_error(errors: &[String]) -> String {
+        let header = if errors.len() == 1 {
             "The following field has an invalid value:"
         } else {
             "The following fields have invalid values:"
         };
-        let list = invalid_fields
+        let list = errors
             .iter()
-            .map(|name| format!("- {name}"))
+            .map(|msg| format!("- {msg}"))
             .collect::<Vec<_>>()
             .join("\n");
-        format!(
-            "{header}\n\n{list}\n\nExpected format: non-negative dollars and cents with up to 2 decimal places (for example, 25.00)."
-        )
+        format!("{header}\n\n{list}")
     }
 }
 
@@ -375,7 +745,13 @@ mod tests {
             member_vehicle_fee_cents: 2500,
             ..ShowPrices::default()
         };
-        let mut form = ConfigFormState::from_db(prices, 3);
+        let mut form = ConfigFormState::from_db(
+            ShowConfig {
+                info: ShowInfo::default(),
+                prices,
+            },
+            3,
+        );
         assert!(!form.is_dirty());
 
         // Equivalent shorthand representation is clean.
@@ -404,11 +780,84 @@ mod tests {
 
     #[test]
     fn validation_error_names_all_invalid_fields_and_format() {
-        let msg =
-            ConfigFormState::format_validation_error(&["Member Vehicle Fee", "T-Shirt Price (M)"]);
+        let msg = ConfigFormState::format_validation_error(&[
+            "Member Vehicle Fee: expected non-negative dollars and cents with up to 2 decimal places (for example, 25.00).".to_string(),
+            "End Date must be on or after Start Date.".to_string(),
+        ]);
         assert!(msg.contains("Member Vehicle Fee"));
-        assert!(msg.contains("T-Shirt Price (M)"));
+        assert!(msg.contains("End Date"));
         assert!(msg.contains("2 decimal places"));
+    }
+
+    #[test]
+    fn show_details_date_validation_and_picker_grid() {
+        let cfg = ShowConfig {
+            info: ShowInfo {
+                show_name: Some("Fall Cruise".to_string()),
+                start_date: Some("2026-10-03".to_string()),
+                end_date: Some("2026-10-04".to_string()),
+            },
+            prices: ShowPrices::default(),
+        };
+        let mut form = ConfigFormState::from_db(cfg, 2);
+        assert_eq!(form.show_name(), "Fall Cruise");
+        assert_eq!(form.start_date(), "10/03/2026");
+        assert_eq!(form.end_date(), "10/04/2026");
+        assert!(!form.is_dirty());
+
+        // Equivalent unpadded US date is clean and normalizes on blur.
+        form.set_start_date("10/3/2026".to_string());
+        assert!(!form.is_dirty());
+        form.blur_start_date();
+        assert_eq!(form.start_date(), "10/03/2026");
+
+        // Single-day show (end == start) is valid.
+        form.set_end_date("10/03/2026".to_string());
+        assert!(form.is_dirty());
+        assert!(!form.is_end_date_invalid());
+        assert!(form.validate_all().is_ok());
+
+        // End before start is invalid.
+        form.set_end_date("10/02/2026".to_string());
+        assert!(form.is_end_date_invalid());
+        let errs = form.validate_all().expect_err("end < start");
+        assert!(errs.iter().any(|e| e.contains("on or after Start Date")));
+
+        // Clearing only one date is invalid.
+        form.clear_end_date();
+        assert!(form.is_end_date_invalid());
+        assert!(form.validate_all().is_err());
+
+        // Clearing both dates is valid.
+        form.clear_start_date();
+        assert!(!form.is_start_date_invalid());
+        assert!(!form.is_end_date_invalid());
+        let saved = form.validate_all().expect("both cleared");
+        assert_eq!(saved.info.start_date, None);
+        assert_eq!(saved.info.end_date, None);
+
+        // Date picker grid produces 42 cells starting on Sunday.
+        let mut picker = DatePickerState::open(
+            DatePickerTarget::StartDate,
+            CalendarDate::new(2026, 6, 15),
+            None,
+        );
+        assert_eq!(picker.month_year_label(), "June 2026");
+        let cells = picker.cells();
+        assert_eq!(cells.len(), 42);
+        // June 1, 2026 is Monday -> slot 0 is May 31, slot 1 is June 1.
+        assert_eq!(cells[0].month, 5);
+        assert_eq!(cells[0].day, 31);
+        assert!(!cells[0].in_month);
+        assert_eq!(cells[1].month, 6);
+        assert_eq!(cells[1].day, 1);
+        assert!(cells[1].in_month);
+        assert_eq!(cells.iter().filter(|c| c.is_selected).count(), 1);
+        picker.next_month();
+        assert_eq!(picker.month_year_label(), "July 2026");
+        picker.prev_month();
+        picker.prev_month();
+        assert_eq!(picker.month_year_label(), "May 2026");
     }
 
     #[test]

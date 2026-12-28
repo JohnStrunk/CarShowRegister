@@ -5,7 +5,7 @@ use car_show_register::storage::CURRENT_SCHEMA_VERSION;
 
 use crate::steps::app_world::AppWorld;
 
-#[then("the database schema version shall be 1 with foreign keys enabled")]
+#[then("the database schema version shall be 2 with foreign keys enabled")]
 fn schema_v1_fk_on(app: &mut AppWorld) {
     let path = if let Some(db) = app.active_db.as_ref() {
         assert_eq!(
@@ -35,5 +35,5 @@ fn schema_v1_fk_on(app: &mut AppWorld) {
     let version: i64 = conn
         .query_row("PRAGMA user_version;", [], |row| row.get(0))
         .expect("read user_version");
-    assert_eq!(version, 1);
+    assert_eq!(version, 2);
 }

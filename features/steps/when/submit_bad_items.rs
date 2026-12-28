@@ -19,8 +19,8 @@ fn submit_bad_items(app: &mut AppWorld) {
             city: "Tampa".to_string(),
             state: "FL".to_string(),
             zip: "33601".to_string(),
-            phone: "8135550100".to_string(),
-            email: "item@example.com".to_string(),
+            phone: Some("8135550100".to_string()),
+            email: Some("item@example.com".to_string()),
             is_club_member: false,
         },
         &InitialItems {

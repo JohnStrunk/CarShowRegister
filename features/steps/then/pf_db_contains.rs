@@ -22,6 +22,6 @@ fn pf_db_contains(app: &AppWorld, display_name: String, state: String, phone: St
         .find(|reg| format!("{}, {}", reg.person.last_name, reg.person.first_name) == display_name)
         .unwrap_or_else(|| panic!("person '{display_name}' not found in db"));
     assert_eq!(found.person.state, state);
-    assert_eq!(found.person.phone, phone);
+    assert_eq!(found.person.phone.as_deref(), Some(phone.as_str()));
     assert_eq!(found.person.fees_paid_cents, paid);
 }

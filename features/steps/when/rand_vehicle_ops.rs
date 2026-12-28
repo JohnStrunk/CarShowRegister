@@ -26,8 +26,8 @@ fn rand_vehicle_ops(app: &mut AppWorld) {
                 city: "Reno".to_string(),
                 state: "NV".to_string(),
                 zip: "89501".to_string(),
-                phone: "7755550100".to_string(),
-                email: "prop@example.com".to_string(),
+                phone: Some("7755550100".to_string()),
+                email: Some("prop@example.com".to_string()),
                 is_club_member: false,
             },
             &InitialItems {

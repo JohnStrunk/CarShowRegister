@@ -14,8 +14,8 @@ fn valid_person() -> PersonInput {
         city: "Austin".to_string(),
         state: "TX".to_string(),
         zip: "78701".to_string(),
-        phone: "5125550101".to_string(),
-        email: "ada@example.com".to_string(),
+        phone: Some("5125550101".to_string()),
+        email: Some("ada@example.com".to_string()),
         is_club_member: false,
     }
 }
@@ -34,18 +34,23 @@ fn submit_bad_people(app: &mut AppWorld) {
     let mut blank_first = valid_person();
     blank_first.first_name = "   ".to_string();
     let mut short_phone = valid_person();
-    short_phone.phone = "512-555-010".to_string();
+    short_phone.phone = Some("512-555-010".to_string());
     let mut alpha_phone = valid_person();
-    alpha_phone.phone = "512-ABC-0101".to_string();
-    let mut blank_email = valid_person();
-    blank_email.email = "".to_string();
+    alpha_phone.phone = Some("512-ABC-0101".to_string());
+    let mut missing_both_contacts = valid_person();
+    missing_both_contacts.phone = Some("   ".to_string());
+    missing_both_contacts.email = None;
 
     let cases = [
         ("zero items", valid_person(), InitialItems::default()),
         ("blank first name", blank_first, one_shirt.clone()),
         ("short phone", short_phone, one_shirt.clone()),
         ("alpha phone", alpha_phone, one_shirt.clone()),
-        ("blank email", blank_email, one_shirt),
+        (
+            "both phone and email missing",
+            missing_both_contacts,
+            one_shirt,
+        ),
     ];
 
     app.prop_failures.clear();

@@ -5,7 +5,7 @@ use crate::people_table::{format_due_usd, format_usd};
 use crate::registration::{
     InitialItems, PersonInput, PersonRegistration, RegistrationError, ShowPrices, TShirtOrderInput,
     TShirtSize, VehicleInput, VehicleSyncInput, VendorBoothInput, VendorBoothSyncInput,
-    normalize_optional_text, normalize_phone,
+    normalize_optional_phone, normalize_optional_text, normalize_phone,
 };
 
 /// All 50 US states plus the District of Columbia, sorted alphabetically by full name.
@@ -450,8 +450,13 @@ impl PersonFormState {
     /// Initializes an Edit Person dialog populated from a persisted `PersonRegistration`.
     pub fn from_registration(reg: &PersonRegistration, prices: ShowPrices) -> Self {
         let state_index = state_index_for_stored(&reg.person.state).unwrap_or(DEFAULT_STATE_INDEX);
-        let phone = normalize_phone_display(&reg.person.phone)
-            .unwrap_or_else(|_| format_phone_dashes(&reg.person.phone));
+        let phone = reg
+            .person
+            .phone
+            .as_deref()
+            .map(|p| normalize_phone_display(p).unwrap_or_else(|_| format_phone_dashes(p)))
+            .unwrap_or_default();
+        let email = reg.person.email.clone().unwrap_or_default();
         let fees_paid = format_cents(reg.person.fees_paid_cents);
 
         let vehicles: Vec<VehicleFormRow> = reg
@@ -503,7 +508,7 @@ impl PersonFormState {
                 state_index,
                 zip: reg.person.zip.clone(),
                 phone_text: phone.clone(),
-                email: reg.person.email.clone(),
+                email: email.clone(),
                 is_club_member: reg.person.is_club_member,
                 fees_paid_text: fees_paid.clone(),
                 vehicles: vehicles
@@ -543,7 +548,7 @@ impl PersonFormState {
             zip_invalid: false,
             phone,
             phone_invalid: false,
-            email: reg.person.email.clone(),
+            email,
             email_invalid: false,
             is_club_member: reg.person.is_club_member,
             fees_paid,
@@ -575,6 +580,18 @@ impl PersonFormState {
         }
     }
 
+    fn refresh_contact_validity(&mut self) {
+        let phone_blank = self.phone.trim().is_empty();
+        let email_blank = self.email.trim().is_empty();
+        if phone_blank && email_blank {
+            self.phone_invalid = true;
+            self.email_invalid = true;
+        } else {
+            self.phone_invalid = !phone_blank && normalize_phone(&self.phone).is_err();
+            self.email_invalid = !email_blank && !is_valid_email(&self.email);
+        }
+    }
+
     /// Updates a text field and refreshes its invalid flag and live fee totals.
     pub fn set_text_field(&mut self, field: PersonTextField, value: String) {
         match field {
@@ -599,12 +616,12 @@ impl PersonFormState {
                 self.zip = value;
             }
             PersonTextField::Phone => {
-                self.phone_invalid = normalize_phone(&value).is_err();
                 self.phone = value;
+                self.refresh_contact_validity();
             }
             PersonTextField::Email => {
-                self.email_invalid = !is_valid_email(&value);
                 self.email = value;
+                self.refresh_contact_validity();
             }
             PersonTextField::FeesPaid => {
                 self.fees_paid_invalid = parse_dollars_to_cents(&value).is_err();
@@ -616,15 +633,12 @@ impl PersonFormState {
 
     /// Normalizes the phone number to `XXX-XXX-XXXX` when valid on blur.
     pub fn blur_phone(&mut self) {
-        match normalize_phone_display(&self.phone) {
-            Ok(formatted) => {
-                self.phone = formatted;
-                self.phone_invalid = false;
-            }
-            Err(_) => {
-                self.phone_invalid = true;
-            }
+        if self.phone.trim().is_empty() {
+            self.phone.clear();
+        } else if let Ok(formatted) = normalize_phone_display(&self.phone) {
+            self.phone = formatted;
         }
+        self.refresh_contact_validity();
     }
 
     /// Normalizes the amount paid to two decimal places when valid on blur.
@@ -788,12 +802,13 @@ impl PersonFormState {
     /// Returns `true` when any field differs semantically from the initial baseline.
     pub fn is_dirty(&self) -> bool {
         let phone_changed = match (
-            normalize_phone(&self.phone),
-            normalize_phone(&self.baseline.phone_text),
+            normalize_optional_phone(Some(&self.phone)),
+            normalize_optional_phone(Some(&self.baseline.phone_text)),
         ) {
             (Ok(cur), Ok(base)) => cur != base,
             _ => self.phone != self.baseline.phone_text,
         };
+        let email_changed = self.email.trim() != self.baseline.email.trim();
         let paid_changed = match (
             parse_dollars_to_cents(&self.fees_paid),
             parse_dollars_to_cents(&self.baseline.fees_paid_text),
@@ -809,7 +824,7 @@ impl PersonFormState {
             || self.state_index != self.baseline.state_index
             || self.zip != self.baseline.zip
             || phone_changed
-            || self.email != self.baseline.email
+            || email_changed
             || self.is_club_member != self.baseline.is_club_member
             || paid_changed
         {
@@ -941,26 +956,54 @@ impl PersonFormState {
             );
         }
 
-        let phone_digits = match normalize_phone(&self.phone) {
-            Ok(digits) => {
+        let phone_blank = self.phone.trim().is_empty();
+        let email_blank = self.email.trim().is_empty();
+
+        let (phone_opt, email_opt) = if phone_blank && email_blank {
+            self.phone_invalid = true;
+            self.email_invalid = true;
+            errors.push("At least one of Phone or Email must be provided.".to_string());
+            (None, None)
+        } else {
+            let phone_val = if phone_blank {
+                self.phone.clear();
                 self.phone_invalid = false;
-                self.phone = format_phone_dashes(&digits);
-                Some(digits)
-            }
-            Err(_) => {
-                self.phone_invalid = true;
+                None
+            } else {
+                match normalize_phone(&self.phone) {
+                    Ok(digits) => {
+                        self.phone_invalid = false;
+                        self.phone = format_phone_dashes(&digits);
+                        Some(digits)
+                    }
+                    Err(_) => {
+                        self.phone_invalid = true;
+                        errors.push(
+                            "Phone must contain exactly 10 digits (for example, 555-123-4567)."
+                                .to_string(),
+                        );
+                        None
+                    }
+                }
+            };
+
+            let email_val = if email_blank {
+                self.email.clear();
+                self.email_invalid = false;
+                None
+            } else if is_valid_email(&self.email) {
+                self.email_invalid = false;
+                Some(self.email.trim().to_string())
+            } else {
+                self.email_invalid = true;
                 errors.push(
-                    "Phone must contain exactly 10 digits (for example, 555-123-4567).".to_string(),
+                    "Email must be a valid address (for example, name@example.com).".to_string(),
                 );
                 None
-            }
-        };
+            };
 
-        self.email_invalid = !is_valid_email(&self.email);
-        if self.email_invalid {
-            errors
-                .push("Email must be a valid address (for example, name@example.com).".to_string());
-        }
+            (phone_val, email_val)
+        };
 
         let fees_paid_cents = match parse_dollars_to_cents(&self.fees_paid) {
             Ok(cents) => {
@@ -1088,8 +1131,8 @@ impl PersonFormState {
             city: self.city.trim().to_string(),
             state: state_code.to_string(),
             zip: self.zip.trim().to_string(),
-            phone: phone_digits.expect("validated phone"),
-            email: self.email.trim().to_string(),
+            phone: phone_opt,
+            email: email_opt,
             is_club_member: self.is_club_member,
         };
         let paid = fees_paid_cents.expect("validated fees paid");
@@ -1211,9 +1254,10 @@ mod tests {
         assert!(!form.is_overpaid);
         assert!(!form.is_dirty());
 
-        // Saving empty add form fails and flags required fields + zero items.
+        // Saving empty add form fails and flags required fields + combined contact error + zero items.
         let errs = form.validate_all().expect_err("empty form must fail");
-        assert!(errs.len() >= 8);
+        assert!(errs.len() >= 7);
+        assert!(errs.iter().any(|e| e.contains("Phone or Email")));
         assert!(form.first_name_invalid);
         assert!(form.email_invalid);
         assert!(form.zip_invalid);
@@ -1256,7 +1300,8 @@ mod tests {
                 fees_paid_cents,
             } => {
                 assert_eq!(person.state, "FL");
-                assert_eq!(person.phone, "4075551234");
+                assert_eq!(person.phone.as_deref(), Some("4075551234"));
+                assert_eq!(person.email.as_deref(), Some("jane@example.com"));
                 assert_eq!(items.vehicles.len(), 1);
                 assert_eq!(fees_paid_cents, 3000);
             }
@@ -1283,8 +1328,8 @@ mod tests {
                 city: "Arlington".to_string(),
                 state: "VA".to_string(),
                 zip: "22202".to_string(),
-                phone: "5551112222".to_string(),
-                email: "grace@example.com".to_string(),
+                phone: Some("5551112222".to_string()),
+                email: Some("grace@example.com".to_string()),
                 is_club_member: true,
                 fees_paid_cents: 5000,
             },
@@ -1338,5 +1383,59 @@ mod tests {
             form.validate_all().expect("delete confirmation"),
             ValidatedPersonSave::DeletePerson(7)
         );
+    }
+
+    #[test]
+    fn optional_phone_or_email_requires_at_least_one() {
+        let mut form = PersonFormState::new_add(sample_prices());
+        form.set_text_field(PersonTextField::FirstName, "Alan".to_string());
+        form.set_text_field(PersonTextField::LastName, "Turing".to_string());
+        form.set_text_field(PersonTextField::StreetAddress, "1 Main".to_string());
+        form.set_text_field(PersonTextField::City, "Orlando".to_string());
+        form.set_text_field(PersonTextField::Zip, "32801".to_string());
+        form.add_vehicle();
+        form.set_vehicle_field(0, VehicleField::Year, "1969".to_string());
+        form.set_vehicle_field(0, VehicleField::Make, "Chevy".to_string());
+        form.set_vehicle_field(0, VehicleField::Model, "Camaro".to_string());
+
+        // Neither phone nor email fails.
+        let errs = form.validate_all().expect_err("both blank must fail");
+        assert!(errs.iter().any(|e| e.contains("Phone or Email")));
+        assert!(form.phone_invalid);
+        assert!(form.email_invalid);
+
+        // Phone only succeeds.
+        form.set_text_field(PersonTextField::Phone, "3055550101".to_string());
+        assert!(!form.phone_invalid);
+        assert!(!form.email_invalid);
+        let saved = form.validate_all().expect("phone only valid");
+        match saved {
+            ValidatedPersonSave::Create { person, .. } => {
+                assert_eq!(person.phone.as_deref(), Some("3055550101"));
+                assert_eq!(person.email, None);
+            }
+            other => panic!("expected Create, got {other:?}"),
+        }
+
+        // Clearing phone while setting email succeeds.
+        form.set_text_field(PersonTextField::Email, "alan@example.com".to_string());
+        form.set_text_field(PersonTextField::Phone, "   ".to_string());
+        form.blur_phone();
+        assert!(!form.phone_invalid);
+        assert!(!form.email_invalid);
+        let saved = form.validate_all().expect("email only valid");
+        match saved {
+            ValidatedPersonSave::Create { person, .. } => {
+                assert_eq!(person.phone, None);
+                assert_eq!(person.email.as_deref(), Some("alan@example.com"));
+            }
+            other => panic!("expected Create, got {other:?}"),
+        }
+
+        // Invalid non-empty phone still fails even when email is valid.
+        form.set_text_field(PersonTextField::Phone, "123".to_string());
+        assert!(form.phone_invalid);
+        assert!(!form.email_invalid);
+        assert!(form.validate_all().is_err());
     }
 }

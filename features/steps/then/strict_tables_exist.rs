@@ -46,24 +46,51 @@ fn strict_tables_exist(app: &mut AppWorld) {
         .expect("check trigger");
     assert_eq!(trigger_exists, 1);
 
-    let settings: (i64, i64, i64, i64, i64) = conn
+    #[derive(Debug, PartialEq, Eq)]
+    struct SettingsRow {
+        id: i64,
+        show_name: Option<String>,
+        start_date: Option<String>,
+        end_date: Option<String>,
+        next_car_number: i64,
+        member_vehicle_fee_cents: i64,
+        non_member_vehicle_fee_cents: i64,
+        booth_space_fee_cents: i64,
+    }
+    let settings = conn
         .query_row(
-            "SELECT id, next_car_number, member_vehicle_fee_cents,
-                    non_member_vehicle_fee_cents, booth_space_fee_cents
+            "SELECT id, show_name, start_date, end_date, next_car_number,
+                    member_vehicle_fee_cents, non_member_vehicle_fee_cents,
+                    booth_space_fee_cents
              FROM show_settings;",
             [],
             |row| {
-                Ok((
-                    row.get(0)?,
-                    row.get(1)?,
-                    row.get(2)?,
-                    row.get(3)?,
-                    row.get(4)?,
-                ))
+                Ok(SettingsRow {
+                    id: row.get(0)?,
+                    show_name: row.get(1)?,
+                    start_date: row.get(2)?,
+                    end_date: row.get(3)?,
+                    next_car_number: row.get(4)?,
+                    member_vehicle_fee_cents: row.get(5)?,
+                    non_member_vehicle_fee_cents: row.get(6)?,
+                    booth_space_fee_cents: row.get(7)?,
+                })
             },
         )
         .expect("show_settings singleton row must exist");
-    assert_eq!(settings, (1, 1, 0, 0, 0));
+    assert_eq!(
+        settings,
+        SettingsRow {
+            id: 1,
+            show_name: None,
+            start_date: None,
+            end_date: None,
+            next_car_number: 1,
+            member_vehicle_fee_cents: 0,
+            non_member_vehicle_fee_cents: 0,
+            booth_space_fee_cents: 0,
+        }
+    );
 
     let mut stmt = conn
         .prepare("SELECT size, unit_price_cents FROM tshirt_prices ORDER BY rowid;")

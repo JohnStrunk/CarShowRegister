@@ -10,7 +10,7 @@ use rusqlite::{Connection, OpenFlags, Transaction, TransactionBehavior};
 pub const SQLITE_HEADER: &[u8; 16] = b"SQLite format 3\0";
 
 /// Current show database schema version stored in `PRAGMA user_version`.
-pub const CURRENT_SCHEMA_VERSION: i64 = 1;
+pub const CURRENT_SCHEMA_VERSION: i64 = 2;
 
 const SCHEMA_V1_SQL: &str = r#"
 CREATE TABLE show_settings (
@@ -87,6 +87,75 @@ CREATE TABLE tshirt_orders (
     quantity INTEGER NOT NULL CHECK (quantity >= 1),
     PRIMARY KEY (person_id, size)
 ) STRICT;
+"#;
+
+const SCHEMA_V2_SQL: &str = r#"
+CREATE TABLE show_settings_v2 (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    show_name TEXT CHECK (show_name IS NULL OR length(trim(show_name)) > 0),
+    start_date TEXT CHECK (
+        start_date IS NULL OR (
+            length(start_date) = 10
+            AND start_date GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'
+        )
+    ),
+    end_date TEXT CHECK (
+        end_date IS NULL OR (
+            length(end_date) = 10
+            AND end_date GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'
+        )
+    ),
+    next_car_number INTEGER NOT NULL CHECK (next_car_number >= 1),
+    member_vehicle_fee_cents INTEGER NOT NULL CHECK (member_vehicle_fee_cents >= 0),
+    non_member_vehicle_fee_cents INTEGER NOT NULL CHECK (non_member_vehicle_fee_cents >= 0),
+    booth_space_fee_cents INTEGER NOT NULL CHECK (booth_space_fee_cents >= 0),
+    CHECK ((start_date IS NULL) = (end_date IS NULL)),
+    CHECK (start_date IS NULL OR end_date >= start_date)
+) STRICT;
+
+INSERT INTO show_settings_v2 (
+    id, show_name, start_date, end_date, next_car_number,
+    member_vehicle_fee_cents, non_member_vehicle_fee_cents, booth_space_fee_cents
+)
+SELECT id, NULL, NULL, NULL, next_car_number,
+       member_vehicle_fee_cents, non_member_vehicle_fee_cents, booth_space_fee_cents
+FROM show_settings;
+
+DROP TABLE show_settings;
+ALTER TABLE show_settings_v2 RENAME TO show_settings;
+
+CREATE TRIGGER show_settings_next_car_number_non_decreasing
+BEFORE UPDATE OF next_car_number ON show_settings
+WHEN NEW.next_car_number < OLD.next_car_number
+BEGIN
+    SELECT RAISE(ABORT, 'next_car_number must not decrease');
+END;
+
+CREATE TABLE people_v2 (
+    id INTEGER PRIMARY KEY,
+    first_name TEXT NOT NULL CHECK (length(trim(first_name)) > 0),
+    last_name TEXT NOT NULL CHECK (length(trim(last_name)) > 0),
+    street_address TEXT NOT NULL CHECK (length(trim(street_address)) > 0),
+    city TEXT NOT NULL CHECK (length(trim(city)) > 0),
+    state TEXT NOT NULL CHECK (length(trim(state)) > 0),
+    zip TEXT NOT NULL CHECK (length(trim(zip)) > 0),
+    phone TEXT CHECK (phone IS NULL OR (length(phone) = 10 AND phone NOT GLOB '*[^0-9]*')),
+    email TEXT CHECK (email IS NULL OR length(trim(email)) > 0),
+    is_club_member INTEGER NOT NULL CHECK (is_club_member IN (0, 1)),
+    fees_paid_cents INTEGER NOT NULL DEFAULT 0 CHECK (fees_paid_cents >= 0),
+    CHECK (phone IS NOT NULL OR email IS NOT NULL)
+) STRICT;
+
+INSERT INTO people_v2 (
+    id, first_name, last_name, street_address, city, state, zip,
+    phone, email, is_club_member, fees_paid_cents
+)
+SELECT id, first_name, last_name, street_address, city, state, zip,
+       phone, email, is_club_member, fees_paid_cents
+FROM people;
+
+DROP TABLE people;
+ALTER TABLE people_v2 RENAME TO people;
 "#;
 
 /// Errors returned by `show-storage` operations.
@@ -222,6 +291,21 @@ fn apply_migration_v1(tx: &Transaction<'_>) -> Result<(), StorageError> {
     Ok(())
 }
 
+fn apply_migration_v2(tx: &Transaction<'_>) -> Result<(), StorageError> {
+    tx.execute_batch(SCHEMA_V2_SQL)?;
+    tx.pragma_update(None, "user_version", 2i64)?;
+    Ok(())
+}
+
+fn check_foreign_keys(tx: &Transaction<'_>, path: &Path) -> Result<(), StorageError> {
+    let mut stmt = tx.prepare("PRAGMA foreign_key_check;")?;
+    let has_violation = stmt.exists([])?;
+    if has_violation {
+        return Err(StorageError::InvalidDatabase(path.to_path_buf()));
+    }
+    Ok(())
+}
+
 fn migrate_to_current(path: &Path, conn: &mut Connection) -> Result<(), StorageError> {
     let current = read_user_version(conn)?;
     if current == CURRENT_SCHEMA_VERSION {
@@ -237,26 +321,40 @@ fn migrate_to_current(path: &Path, conn: &mut Connection) -> Result<(), StorageE
         });
     }
 
-    let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-    let version = read_user_version(&tx)?;
-    match version {
-        v if v == CURRENT_SCHEMA_VERSION => {}
-        v if v < 0 => return Err(StorageError::InvalidDatabase(path.to_path_buf())),
-        v if v > CURRENT_SCHEMA_VERSION => {
-            return Err(StorageError::UnsupportedSchemaVersion {
-                found: v,
-                supported: CURRENT_SCHEMA_VERSION,
-            });
+    // Disable foreign keys outside the transaction so table rebuilds (DROP TABLE people)
+    // do not fail or cascade-delete child rows. Re-enable unconditionally afterward.
+    conn.pragma_update(None, "foreign_keys", false)?;
+    let migration_result = (|| -> Result<(), StorageError> {
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let version = read_user_version(&tx)?;
+        match version {
+            v if v == CURRENT_SCHEMA_VERSION => {}
+            v if v < 0 => return Err(StorageError::InvalidDatabase(path.to_path_buf())),
+            v if v > CURRENT_SCHEMA_VERSION => {
+                return Err(StorageError::UnsupportedSchemaVersion {
+                    found: v,
+                    supported: CURRENT_SCHEMA_VERSION,
+                });
+            }
+            0 => {
+                apply_migration_v1(&tx)?;
+                apply_migration_v2(&tx)?;
+            }
+            1 => apply_migration_v2(&tx)?,
+            v => {
+                return Err(StorageError::UnsupportedSchemaVersion {
+                    found: v,
+                    supported: CURRENT_SCHEMA_VERSION,
+                });
+            }
         }
-        0 => apply_migration_v1(&tx)?,
-        v => {
-            return Err(StorageError::UnsupportedSchemaVersion {
-                found: v,
-                supported: CURRENT_SCHEMA_VERSION,
-            });
-        }
-    }
-    tx.commit()?;
+        check_foreign_keys(&tx, path)?;
+        tx.commit()?;
+        Ok(())
+    })();
+    let fk_restore = conn.pragma_update(None, "foreign_keys", true);
+    migration_result?;
+    fk_restore?;
     Ok(())
 }
 
@@ -460,7 +558,7 @@ mod tests {
     }
 
     #[test]
-    fn open_existing_upgrades_v0_and_rejects_higher_version() {
+    fn open_existing_upgrades_v0_and_v1_and_rejects_higher_version() {
         let dir = TempDir::new().expect("temp dir");
         let v0_path = dir.path().join("v0.sqlite");
         {
@@ -473,24 +571,112 @@ mod tests {
             upgraded.schema_version().expect("version"),
             CURRENT_SCHEMA_VERSION
         );
+        assert!(
+            upgraded
+                .foreign_keys_enabled()
+                .expect("fk enabled after v0 upgrade")
+        );
         upgraded.close().expect("close upgraded");
 
-        let v2_path = dir.path().join("v2.sqlite");
+        // Seed a v1 database with settings, a person, and child items, then upgrade to v2.
+        let v1_path = dir.path().join("v1.sqlite");
         {
-            let conn = Connection::open(&v2_path).expect("seed v2");
-            conn.execute_batch("PRAGMA journal_mode = DELETE; PRAGMA user_version = 2;")
-                .expect("init v2");
+            let conn = Connection::open(&v1_path).expect("seed v1");
+            conn.execute_batch("PRAGMA journal_mode = DELETE; PRAGMA foreign_keys = ON;")
+                .expect("init v1 pragmas");
+            conn.execute_batch(SCHEMA_V1_SQL).expect("create v1 schema");
+            conn.execute_batch(
+                "UPDATE show_settings
+                 SET next_car_number = 5,
+                     member_vehicle_fee_cents = 1000,
+                     non_member_vehicle_fee_cents = 2500,
+                     booth_space_fee_cents = 5000
+                 WHERE id = 1;
+                 INSERT INTO people (
+                     id, first_name, last_name, street_address, city, state, zip,
+                     phone, email, is_club_member, fees_paid_cents
+                 ) VALUES (1, 'Ada', 'Lovelace', '1 Way', 'Austin', 'TX', '78701',
+                           '5125550101', 'ada@example.com', 1, 1000);
+                 INSERT INTO vehicles (person_id, car_number, year, make, model, is_featured)
+                 VALUES (1, 4, 1967, 'Ford', 'Mustang', 1);
+                 INSERT INTO vendor_booths (person_id, quantity, company_name, description)
+                 VALUES (1, 2, 'Parts Co', 'Vintage parts');
+                 INSERT INTO tshirt_orders (person_id, size, quantity)
+                 VALUES (1, 'L', 3);
+                 PRAGMA user_version = 1;",
+            )
+            .expect("seed v1 rows");
         }
-        let v2_bytes = std::fs::read(&v2_path).expect("read v2");
-        let err = ShowDatabase::open_existing(&v2_path).expect_err("must reject v2");
+        let upgraded_v1 = ShowDatabase::open_existing(&v1_path).expect("upgrade v1");
+        assert_eq!(
+            upgraded_v1.schema_version().expect("version"),
+            CURRENT_SCHEMA_VERSION
+        );
+        assert!(
+            upgraded_v1
+                .foreign_keys_enabled()
+                .expect("fk enabled after v1 upgrade")
+        );
+        let settings: (
+            Option<String>,
+            Option<String>,
+            Option<String>,
+            i64,
+            i64,
+            i64,
+            i64,
+        ) = upgraded_v1
+            .connection()
+            .query_row(
+                "SELECT show_name, start_date, end_date, next_car_number,
+                            member_vehicle_fee_cents, non_member_vehicle_fee_cents,
+                            booth_space_fee_cents
+                     FROM show_settings WHERE id = 1;",
+                [],
+                |row| {
+                    Ok((
+                        row.get(0)?,
+                        row.get(1)?,
+                        row.get(2)?,
+                        row.get(3)?,
+                        row.get(4)?,
+                        row.get(5)?,
+                        row.get(6)?,
+                    ))
+                },
+            )
+            .expect("read upgraded settings");
+        assert_eq!(settings, (None, None, None, 5, 1000, 2500, 5000));
+        let counts: (i64, i64, i64, i64) = upgraded_v1
+            .connection()
+            .query_row(
+                "SELECT (SELECT count(*) FROM people),
+                        (SELECT count(*) FROM vehicles),
+                        (SELECT count(*) FROM vendor_booths),
+                        (SELECT count(*) FROM tshirt_orders);",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+            )
+            .expect("read preserved row counts");
+        assert_eq!(counts, (1, 1, 1, 1));
+        upgraded_v1.close().expect("close upgraded v1");
+
+        let v3_path = dir.path().join("v3.sqlite");
+        {
+            let conn = Connection::open(&v3_path).expect("seed v3");
+            conn.execute_batch("PRAGMA journal_mode = DELETE; PRAGMA user_version = 3;")
+                .expect("init v3");
+        }
+        let v3_bytes = std::fs::read(&v3_path).expect("read v3");
+        let err = ShowDatabase::open_existing(&v3_path).expect_err("must reject v3");
         assert!(matches!(
             err,
             StorageError::UnsupportedSchemaVersion {
-                found: 2,
-                supported: 1
+                found: 3,
+                supported: 2
             }
         ));
-        assert_eq!(std::fs::read(&v2_path).expect("read v2 after"), v2_bytes);
+        assert_eq!(std::fs::read(&v3_path).expect("read v3 after"), v3_bytes);
     }
 
     #[test]

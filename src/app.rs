@@ -3,15 +3,17 @@ use std::rc::Rc;
 
 use slint::{ComponentHandle, ModelRc, VecModel};
 
-use crate::config_form::{ConfigField, ConfigFormState};
+use crate::config_form::{ConfigField, ConfigFormState, DatePickerState, DatePickerTarget};
+use crate::date_util::{CalendarDate, today_utc};
 use crate::dialogs::{SystemDialogs, database_file_filters};
 use crate::people_table::{PeopleSortColumn, PeopleTableState, PersonRowData};
 use crate::person_form::{
     BoothField, PersonFormState, PersonTextField, ValidatedPersonSave, VehicleField, state_names,
 };
 use crate::registration::{
-    RegistrationError, ShowPrices, create_person_with_paid, delete_person, get_next_car_number,
-    get_person, get_show_prices, list_people, save_person_registration, update_show_prices,
+    RegistrationError, ShowConfig, ShowPrices, create_person_with_paid, delete_person,
+    get_next_car_number, get_person, get_show_config, get_show_prices, list_people,
+    save_person_registration, update_show_config,
 };
 use crate::storage::{ShowDatabase, StorageError};
 
@@ -48,6 +50,13 @@ impl AppController {
         let borrow = self.active_db.borrow();
         let db = borrow.as_ref().ok_or(StorageError::NoActiveDatabase)?;
         get_show_prices(db)
+    }
+
+    /// Reads the complete show configuration (metadata and unit prices) from the active database.
+    pub fn current_show_config(&self) -> Result<ShowConfig, RegistrationError> {
+        let borrow = self.active_db.borrow();
+        let db = borrow.as_ref().ok_or(StorageError::NoActiveDatabase)?;
+        get_show_config(db)
     }
 
     /// Updates the active show database `user_version` immediately on disk.
@@ -313,7 +322,41 @@ fn sync_field_invalid(window: &AppWindow, field: ConfigField, invalid: bool) {
     }
 }
 
+fn sync_date_picker_to_window(window: &AppWindow, picker: Option<&DatePickerState>) {
+    match picker {
+        Some(state) => {
+            let days: Vec<CalendarDayCell> = state
+                .cells()
+                .into_iter()
+                .map(|c| CalendarDayCell {
+                    label: c.label.into(),
+                    year: c.year,
+                    month: i32::from(c.month),
+                    day: i32::from(c.day),
+                    in_month: c.in_month,
+                    is_selected: c.is_selected,
+                })
+                .collect();
+            window.set_date_picker_title(state.title().into());
+            window.set_date_picker_month_label(state.month_year_label().into());
+            window.set_date_picker_days(ModelRc::new(VecModel::from(days)));
+            window.set_date_picker_visible(true);
+            clear_tooltip(window);
+        }
+        None => {
+            window.set_date_picker_visible(false);
+            window
+                .set_date_picker_days(ModelRc::new(VecModel::from(Vec::<CalendarDayCell>::new())));
+        }
+    }
+}
+
 fn sync_form_to_window(window: &AppWindow, form: &ConfigFormState) {
+    window.set_config_show_name(form.show_name().into());
+    window.set_config_start_date(form.start_date().into());
+    window.set_config_start_date_invalid(form.is_start_date_invalid());
+    window.set_config_end_date(form.end_date().into());
+    window.set_config_end_date_invalid(form.is_end_date_invalid());
     for field in ConfigField::ALL {
         sync_field_text(window, field, form.text(field));
         sync_field_invalid(window, field, form.is_invalid(field));
@@ -323,6 +366,8 @@ fn sync_form_to_window(window: &AppWindow, form: &ConfigFormState) {
 }
 
 fn sync_status_to_window(window: &AppWindow, form: &ConfigFormState) {
+    window.set_config_start_date_invalid(form.is_start_date_invalid());
+    window.set_config_end_date_invalid(form.is_end_date_invalid());
     for field in ConfigField::ALL {
         sync_field_invalid(window, field, form.is_invalid(field));
     }
@@ -338,8 +383,8 @@ fn activate_database(
     pending_action: &Rc<RefCell<Option<PendingLeaveAction>>>,
     db: ShowDatabase,
 ) {
-    let prices = match get_show_prices(&db) {
-        Ok(prices) => prices,
+    let config = match get_show_config(&db) {
+        Ok(config) => config,
         Err(err) => {
             let _ = db.close();
             dialogs.show_error(&err.to_string());
@@ -367,7 +412,7 @@ fn activate_database(
     *active_db.borrow_mut() = Some(db);
     *pending_action.borrow_mut() = None;
 
-    let form = ConfigFormState::from_db(prices, next_car_number);
+    let form = ConfigFormState::from_db(config, next_car_number);
     sync_form_to_window(window, &form);
     *form_state.borrow_mut() = form;
 
@@ -381,6 +426,7 @@ fn activate_database(
     window.set_active_database_path(display_path.into());
     window.set_active_tab_index(0);
     window.set_active_tab_label("Configuration".into());
+    sync_date_picker_to_window(window, None);
     window.set_unsaved_modal_visible(false);
     window.set_error_modal_visible(false);
     window.set_error_modal_message("".into());
@@ -388,6 +434,7 @@ fn activate_database(
     clear_tooltip(window);
 }
 
+#[allow(clippy::too_many_arguments)]
 fn reset_to_launch(
     window: &AppWindow,
     active_db: &Rc<RefCell<Option<ShowDatabase>>>,
@@ -395,12 +442,15 @@ fn reset_to_launch(
     people_state: &Rc<RefCell<PeopleTableState>>,
     person_form: &Rc<RefCell<Option<PersonFormState>>>,
     pending_delete: &Rc<RefCell<Option<i64>>>,
+    date_picker: &Rc<RefCell<Option<DatePickerState>>>,
     pending_action: &Rc<RefCell<Option<PendingLeaveAction>>>,
 ) {
     if let Some(db) = active_db.borrow_mut().take() {
         let _ = db.close();
     }
     *pending_action.borrow_mut() = None;
+    *date_picker.borrow_mut() = None;
+    sync_date_picker_to_window(window, None);
     close_person_dialog(window, person_form, pending_delete);
     let form = ConfigFormState::default();
     sync_form_to_window(window, &form);
@@ -428,12 +478,14 @@ fn try_save_config(
     form_state: &Rc<RefCell<ConfigFormState>>,
     people_state: &Rc<RefCell<PeopleTableState>>,
 ) -> bool {
-    let prices = {
-        let form = form_state.borrow();
-        match form.validate_all() {
-            Ok(prices) => prices,
-            Err(invalid_fields) => {
-                let msg = ConfigFormState::format_validation_error(&invalid_fields);
+    let config = {
+        let mut form = form_state.borrow_mut();
+        let res = form.validate_all();
+        sync_form_to_window(window, &form);
+        match res {
+            Ok(config) => config,
+            Err(errors) => {
+                let msg = ConfigFormState::format_validation_error(&errors);
                 show_error_modal(window, msg);
                 return false;
             }
@@ -443,7 +495,7 @@ fn try_save_config(
     let save_result = {
         let mut db_borrow = active_db.borrow_mut();
         match db_borrow.as_mut() {
-            Some(db) => update_show_prices(db, &prices),
+            Some(db) => update_show_config(db, &config),
             None => Err(RegistrationError::Storage(StorageError::NoActiveDatabase)),
         }
     };
@@ -451,7 +503,7 @@ fn try_save_config(
     match save_result {
         Ok(()) => {
             let mut form = form_state.borrow_mut();
-            form.commit_saved(prices);
+            form.commit_saved(config);
             sync_form_to_window(window, &form);
             drop(form);
             reload_people_from_db(window, active_db, people_state);
@@ -472,6 +524,7 @@ fn execute_leave_action(
     people_state: &Rc<RefCell<PeopleTableState>>,
     person_form: &Rc<RefCell<Option<PersonFormState>>>,
     pending_delete: &Rc<RefCell<Option<i64>>>,
+    date_picker: &Rc<RefCell<Option<DatePickerState>>>,
     pending_action: &Rc<RefCell<Option<PendingLeaveAction>>>,
     on_exit: &Rc<dyn Fn()>,
     action: PendingLeaveAction,
@@ -485,10 +538,13 @@ fn execute_leave_action(
                 people_state,
                 person_form,
                 pending_delete,
+                date_picker,
                 pending_action,
             );
         }
         PendingLeaveAction::SwitchTab(index) => {
+            *date_picker.borrow_mut() = None;
+            sync_date_picker_to_window(window, None);
             apply_tab_switch(window, active_db, people_state, index, true);
         }
         PendingLeaveAction::Exit => {
@@ -509,6 +565,7 @@ pub fn wire_app(
     let people_state = Rc::new(RefCell::new(PeopleTableState::default()));
     let person_form: Rc<RefCell<Option<PersonFormState>>> = Rc::new(RefCell::new(None));
     let pending_delete: Rc<RefCell<Option<i64>>> = Rc::new(RefCell::new(None));
+    let date_picker: Rc<RefCell<Option<DatePickerState>>> = Rc::new(RefCell::new(None));
     let pending_action = Rc::new(RefCell::new(None));
 
     let state_options: Vec<slint::SharedString> =
@@ -577,6 +634,235 @@ pub fn wire_app(
                 Err(err) => {
                     dialogs.show_error(&err.to_string());
                 }
+            }
+        });
+    }
+
+    {
+        let window_weak = window.as_weak();
+        let form_state = form_state.clone();
+        window.on_config_show_name_edited(move |value| {
+            let mut form = form_state.borrow_mut();
+            let text = value.to_string();
+            form.set_show_name(text.clone());
+            if let Some(window) = window_weak.upgrade() {
+                if window.get_config_show_name().as_str() != text {
+                    window.set_config_show_name(text.into());
+                }
+                sync_status_to_window(&window, &form);
+            }
+        });
+    }
+
+    {
+        let window_weak = window.as_weak();
+        let form_state = form_state.clone();
+        window.on_config_start_date_edited(move |value| {
+            let mut form = form_state.borrow_mut();
+            let text = value.to_string();
+            form.set_start_date(text.clone());
+            if let Some(window) = window_weak.upgrade() {
+                if window.get_config_start_date().as_str() != text {
+                    window.set_config_start_date(text.into());
+                }
+                sync_status_to_window(&window, &form);
+            }
+        });
+    }
+
+    {
+        let window_weak = window.as_weak();
+        let form_state = form_state.clone();
+        window.on_config_start_date_blur(move || {
+            let mut form = form_state.borrow_mut();
+            form.blur_start_date();
+            if let Some(window) = window_weak.upgrade() {
+                window.set_config_start_date(form.start_date().into());
+                sync_status_to_window(&window, &form);
+            }
+        });
+    }
+
+    {
+        let window_weak = window.as_weak();
+        let form_state = form_state.clone();
+        window.on_config_end_date_edited(move |value| {
+            let mut form = form_state.borrow_mut();
+            let text = value.to_string();
+            form.set_end_date(text.clone());
+            if let Some(window) = window_weak.upgrade() {
+                if window.get_config_end_date().as_str() != text {
+                    window.set_config_end_date(text.into());
+                }
+                sync_status_to_window(&window, &form);
+            }
+        });
+    }
+
+    {
+        let window_weak = window.as_weak();
+        let form_state = form_state.clone();
+        window.on_config_end_date_blur(move || {
+            let mut form = form_state.borrow_mut();
+            form.blur_end_date();
+            if let Some(window) = window_weak.upgrade() {
+                window.set_config_end_date(form.end_date().into());
+                sync_status_to_window(&window, &form);
+            }
+        });
+    }
+
+    {
+        let window_weak = window.as_weak();
+        let form_state = form_state.clone();
+        let date_picker = date_picker.clone();
+        window.on_config_pick_start_date(move || {
+            let form = form_state.borrow();
+            let picker = DatePickerState::open(
+                DatePickerTarget::StartDate,
+                form.parsed_start_date(),
+                form.parsed_end_date(),
+            );
+            drop(form);
+            if let Some(window) = window_weak.upgrade() {
+                sync_date_picker_to_window(&window, Some(&picker));
+            }
+            *date_picker.borrow_mut() = Some(picker);
+        });
+    }
+
+    {
+        let window_weak = window.as_weak();
+        let form_state = form_state.clone();
+        let date_picker = date_picker.clone();
+        window.on_config_pick_end_date(move || {
+            let form = form_state.borrow();
+            let picker = DatePickerState::open(
+                DatePickerTarget::EndDate,
+                form.parsed_end_date(),
+                form.parsed_start_date(),
+            );
+            drop(form);
+            if let Some(window) = window_weak.upgrade() {
+                sync_date_picker_to_window(&window, Some(&picker));
+            }
+            *date_picker.borrow_mut() = Some(picker);
+        });
+    }
+
+    {
+        let window_weak = window.as_weak();
+        let date_picker = date_picker.clone();
+        window.on_date_picker_prev_month(move || {
+            let mut dp = date_picker.borrow_mut();
+            let Some(picker) = dp.as_mut() else {
+                return;
+            };
+            picker.prev_month();
+            if let Some(window) = window_weak.upgrade() {
+                sync_date_picker_to_window(&window, Some(picker));
+            }
+        });
+    }
+
+    {
+        let window_weak = window.as_weak();
+        let date_picker = date_picker.clone();
+        window.on_date_picker_next_month(move || {
+            let mut dp = date_picker.borrow_mut();
+            let Some(picker) = dp.as_mut() else {
+                return;
+            };
+            picker.next_month();
+            if let Some(window) = window_weak.upgrade() {
+                sync_date_picker_to_window(&window, Some(picker));
+            }
+        });
+    }
+
+    {
+        let window_weak = window.as_weak();
+        let form_state = form_state.clone();
+        let date_picker = date_picker.clone();
+        window.on_date_picker_day_clicked(move |year, month, day| {
+            let Ok(month_u8) = u8::try_from(month) else {
+                return;
+            };
+            let Ok(day_u8) = u8::try_from(day) else {
+                return;
+            };
+            let Some(date) = CalendarDate::new(year, month_u8, day_u8) else {
+                return;
+            };
+            let Some(picker) = date_picker.borrow_mut().take() else {
+                return;
+            };
+            let mut form = form_state.borrow_mut();
+            match picker.target {
+                DatePickerTarget::StartDate => form.pick_start_date(date),
+                DatePickerTarget::EndDate => form.pick_end_date(date),
+            }
+            if let Some(window) = window_weak.upgrade() {
+                sync_date_picker_to_window(&window, None);
+                window.set_config_start_date(form.start_date().into());
+                window.set_config_end_date(form.end_date().into());
+                sync_status_to_window(&window, &form);
+            }
+        });
+    }
+
+    {
+        let window_weak = window.as_weak();
+        let form_state = form_state.clone();
+        let date_picker = date_picker.clone();
+        window.on_date_picker_today_clicked(move || {
+            let Some(picker) = date_picker.borrow_mut().take() else {
+                return;
+            };
+            let today = today_utc();
+            let mut form = form_state.borrow_mut();
+            match picker.target {
+                DatePickerTarget::StartDate => form.pick_start_date(today),
+                DatePickerTarget::EndDate => form.pick_end_date(today),
+            }
+            if let Some(window) = window_weak.upgrade() {
+                sync_date_picker_to_window(&window, None);
+                window.set_config_start_date(form.start_date().into());
+                window.set_config_end_date(form.end_date().into());
+                sync_status_to_window(&window, &form);
+            }
+        });
+    }
+
+    {
+        let window_weak = window.as_weak();
+        let form_state = form_state.clone();
+        let date_picker = date_picker.clone();
+        window.on_date_picker_clear_clicked(move || {
+            let Some(picker) = date_picker.borrow_mut().take() else {
+                return;
+            };
+            let mut form = form_state.borrow_mut();
+            match picker.target {
+                DatePickerTarget::StartDate => form.clear_start_date(),
+                DatePickerTarget::EndDate => form.clear_end_date(),
+            }
+            if let Some(window) = window_weak.upgrade() {
+                sync_date_picker_to_window(&window, None);
+                window.set_config_start_date(form.start_date().into());
+                window.set_config_end_date(form.end_date().into());
+                sync_status_to_window(&window, &form);
+            }
+        });
+    }
+
+    {
+        let window_weak = window.as_weak();
+        let date_picker = date_picker.clone();
+        window.on_date_picker_cancel_clicked(move || {
+            *date_picker.borrow_mut() = None;
+            if let Some(window) = window_weak.upgrade() {
+                sync_date_picker_to_window(&window, None);
             }
         });
     }
@@ -1213,6 +1499,7 @@ pub fn wire_app(
         let people_state = people_state.clone();
         let person_form = person_form.clone();
         let pending_delete = pending_delete.clone();
+        let date_picker = date_picker.clone();
         let pending_action = pending_action.clone();
         window.on_close_database_clicked(move || {
             let Some(window) = window_weak.upgrade() else {
@@ -1230,6 +1517,7 @@ pub fn wire_app(
                     &people_state,
                     &person_form,
                     &pending_delete,
+                    &date_picker,
                     &pending_action,
                 );
             }
@@ -1241,6 +1529,7 @@ pub fn wire_app(
         let active_db = active_db.clone();
         let form_state = form_state.clone();
         let people_state = people_state.clone();
+        let date_picker = date_picker.clone();
         let pending_action = pending_action.clone();
         window.on_request_tab_switch(move |index| {
             let Some(window) = window_weak.upgrade() else {
@@ -1254,6 +1543,8 @@ pub fn wire_app(
                 clear_tooltip(&window);
                 window.set_unsaved_modal_visible(true);
             } else {
+                *date_picker.borrow_mut() = None;
+                sync_date_picker_to_window(&window, None);
                 apply_tab_switch(&window, &active_db, &people_state, index, true);
             }
         });
@@ -1278,6 +1569,7 @@ pub fn wire_app(
         let people_state = people_state.clone();
         let person_form = person_form.clone();
         let pending_delete = pending_delete.clone();
+        let date_picker = date_picker.clone();
         let pending_action = pending_action.clone();
         let on_exit = on_exit.clone();
         window.on_unsaved_discard_clicked(move || {
@@ -1300,6 +1592,7 @@ pub fn wire_app(
                     &people_state,
                     &person_form,
                     &pending_delete,
+                    &date_picker,
                     &pending_action,
                     &on_exit,
                     action,
@@ -1315,6 +1608,7 @@ pub fn wire_app(
         let people_state = people_state.clone();
         let person_form = person_form.clone();
         let pending_delete = pending_delete.clone();
+        let date_picker = date_picker.clone();
         let pending_action = pending_action.clone();
         let on_exit = on_exit.clone();
         window.on_unsaved_save_clicked(move || {
@@ -1329,6 +1623,8 @@ pub fn wire_app(
             {
                 if let PendingLeaveAction::SwitchTab(index) = action {
                     // `try_save_config` already refreshed the People table.
+                    *date_picker.borrow_mut() = None;
+                    sync_date_picker_to_window(&window, None);
                     apply_tab_switch(&window, &active_db, &people_state, index, false);
                 } else {
                     execute_leave_action(
@@ -1338,6 +1634,7 @@ pub fn wire_app(
                         &people_state,
                         &person_form,
                         &pending_delete,
+                        &date_picker,
                         &pending_action,
                         &on_exit,
                         action,
@@ -1375,6 +1672,7 @@ pub fn wire_app(
             if let Some(window) = window_weak.upgrade()
                 && (window.get_error_modal_visible()
                     || window.get_unsaved_modal_visible()
+                    || window.get_date_picker_visible()
                     || window.get_person_dialog_visible()
                     || window.get_person_delete_confirm_visible())
             {

@@ -375,8 +375,8 @@ fn run_people_tab_pointer_checks() {
         city: "Town".to_string(),
         state: "IL".to_string(),
         zip: "60000".to_string(),
-        phone: "5551234567".to_string(),
-        email: format!("{first}@example.com"),
+        phone: Some("5551234567".to_string()),
+        email: Some(format!("{first}@example.com")),
         is_club_member: member,
     };
     let p1 = create_person(

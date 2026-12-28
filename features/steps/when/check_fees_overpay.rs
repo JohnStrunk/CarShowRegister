@@ -26,8 +26,8 @@ fn check_fees_overpay(app: &mut AppWorld) {
         city: "Madison".to_string(),
         state: "WI".to_string(),
         zip: "53701".to_string(),
-        phone: "6085550100".to_string(),
-        email: "fee@example.com".to_string(),
+        phone: Some("6085550100".to_string()),
+        email: Some("fee@example.com".to_string()),
         is_club_member: false,
     };
     let reg = create_person(
