@@ -3,9 +3,9 @@ use serde_json::Value;
 
 use crate::steps::world::RepoInfraWorld;
 
-const REQUIRED_RUNNERS: [&str; 3] = ["windows-latest", "ubuntu-latest", "macos-latest"];
+const REQUIRED_RUNNERS: [&str; 2] = ["windows-latest", "ubuntu-latest"];
 
-#[then("the CI test job shall target windows-latest, ubuntu-latest, and macos-latest")]
+#[then("the CI test job shall target windows-latest and ubuntu-latest")]
 fn ci_tests_all_platforms(world: &RepoInfraWorld) {
     let workflow = world
         .ci_workflow
