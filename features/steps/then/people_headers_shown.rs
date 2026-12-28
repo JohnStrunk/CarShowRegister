@@ -1,4 +1,4 @@
-use i_slint_backend_testing::ElementHandle;
+use i_slint_backend_testing::{AccessibleRole, ElementHandle};
 use rstest_bdd_macros::then;
 
 use crate::steps::app_world::AppWorld;
@@ -10,7 +10,7 @@ fn people_headers_shown(app: &AppWorld, headers: String) {
     let mut prev_x = f32::NEG_INFINITY;
     for header in expected {
         let el = ElementHandle::find_by_accessible_label(window, header)
-            .next()
+            .find(|h| h.accessible_role() == Some(AccessibleRole::Button))
             .unwrap_or_else(|| panic!("missing People table header '{header}'"));
         let x = el.absolute_position().x;
         assert!(
