@@ -4,11 +4,12 @@ component TooltipButton inherits Rectangle {
     in property <string> text;
     in property <string> tooltip;
     in property <bool> primary: false;
+    in property <bool> enabled: true;
 
     callback clicked();
     callback hover-changed(hovered: bool, text: string, anchor-x: length, anchor-y: length, anchor-height: length);
 
-    min-width: max(140px, btn.min-width);
+    min-width: max(120px, btn.min-width);
     min-height: max(36px, btn.min-height);
     horizontal-stretch: 0;
     vertical-stretch: 0;
@@ -17,15 +18,25 @@ component TooltipButton inherits Rectangle {
     accessible-role: button;
     accessible-label: root.text;
     accessible-description: root.tooltip;
-    accessible-action-default => { root.clicked(); }
+    accessible-enabled: root.enabled;
+    accessible-action-default => {
+        if root.enabled {
+            root.clicked();
+        }
+    }
 
     btn := Button {
         width: 100%;
         height: 100%;
         text: root.text;
         primary: root.primary;
+        enabled: root.enabled;
         accessible-role: none;
-        clicked => { root.clicked(); }
+        clicked => {
+            if root.enabled {
+                root.clicked();
+            }
+        }
     }
 
     // Subtle visual feedback overlay while hover TouchArea intercepts pointer events.
@@ -33,12 +44,79 @@ component TooltipButton inherits Rectangle {
         width: 100%;
         height: 100%;
         border-radius: 4px;
-        background: hover.pressed
-            ? #00000024
-            : (hover.has-hover ? #ffffff18 : transparent);
+        background: !root.enabled
+            ? transparent
+            : (hover.pressed
+                ? #00000024
+                : (hover.has-hover ? #ffffff18 : transparent));
     }
 
     hover := TouchArea {
+        width: 100%;
+        height: 100%;
+        mouse-cursor: root.enabled ? pointer : default;
+
+        clicked => {
+            if root.enabled {
+                root.clicked();
+            }
+        }
+
+        changed has-hover => {
+            root.hover-changed(
+                self.has-hover,
+                root.tooltip,
+                root.absolute-position.x,
+                root.absolute-position.y,
+                root.height
+            );
+        }
+    }
+}
+
+component TabHeader inherits Rectangle {
+    in property <string> text;
+    in property <string> tooltip;
+    in property <bool> selected: false;
+
+    callback clicked();
+    callback hover-changed(hovered: bool, text: string, anchor-x: length, anchor-y: length, anchor-height: length);
+
+    min-width: max(120px, label-text.preferred-width + 32px);
+    min-height: 36px;
+    horizontal-stretch: 0;
+    background: root.selected ? Palette.background : Palette.alternate-background;
+    border-top-left-radius: 4px;
+    border-top-right-radius: 4px;
+    border-width: 1px;
+    border-color: Palette.border;
+
+    accessible-role: tab;
+    accessible-label: root.text;
+    accessible-description: root.tooltip;
+    accessible-action-default => { root.clicked(); }
+
+    label-text := Text {
+        x: 16px;
+        y: 0px;
+        width: parent.width - 32px;
+        height: parent.height - 3px;
+        text: root.text;
+        font-weight: root.selected ? 600 : 400;
+        color: Palette.foreground;
+        vertical-alignment: center;
+        horizontal-alignment: center;
+    }
+
+    // Active indicator bar along the bottom edge.
+    Rectangle {
+        y: parent.height - 3px;
+        width: parent.width;
+        height: 3px;
+        background: root.selected ? Palette.accent-background : transparent;
+    }
+
+    TouchArea {
         width: 100%;
         height: 100%;
         mouse-cursor: pointer;
@@ -57,16 +135,113 @@ component TooltipButton inherits Rectangle {
     }
 }
 
+component PriceField inherits HorizontalBox {
+    in property <string> label;
+    in property <length> label-width: 190px;
+    in-out property <string> text;
+    in property <bool> invalid: false;
+    in property <string> tooltip;
+
+    callback edited(value: string);
+    callback focus-lost();
+
+    padding: 0px;
+    spacing: 12px;
+    min-height: 32px;
+
+    Text {
+        text: root.label;
+        width: root.label-width;
+        vertical-alignment: center;
+        color: Palette.foreground;
+    }
+
+    input-box := Rectangle {
+        horizontal-stretch: 1;
+        min-width: 110px;
+        max-width: 180px;
+        height: 32px;
+        border-radius: 4px;
+        border-width: root.invalid ? 2px : 1px;
+        border-color: root.invalid ? #c0392b : Palette.border;
+        background: root.invalid ? #f8d7da : Palette.control-background;
+
+        HorizontalBox {
+            padding-left: 8px;
+            padding-right: 8px;
+            padding-top: 0px;
+            padding-bottom: 0px;
+            spacing: 4px;
+
+            Text {
+                text: "$";
+                vertical-alignment: center;
+                color: root.invalid ? #721c24 : Palette.foreground;
+                opacity: root.invalid ? 1.0 : 0.7;
+            }
+
+            field-input := TextInput {
+                text <=> root.text;
+                single-line: true;
+                horizontal-stretch: 1;
+                vertical-alignment: center;
+                color: root.invalid ? #721c24 : Palette.foreground;
+                accessible-role: text-input;
+                accessible-label: root.label;
+                accessible-description: root.tooltip;
+
+                edited => {
+                    root.edited(self.text);
+                }
+
+                changed has-focus => {
+                    if !self.has-focus {
+                        root.focus-lost();
+                    }
+                }
+            }
+        }
+    }
+}
+
 export component AppWindow inherits Window {
     title: "Car Show Register";
-    preferred-width: 600px;
-    preferred-height: 360px;
-    min-width: 480px;
-    min-height: 300px;
+    preferred-width: 720px;
+    preferred-height: 540px;
+    min-width: 640px;
+    min-height: 500px;
 
     out property <string> window-title: self.title;
     in-out property <string> active-view: "launch";
     in-out property <string> active-database-path: "";
+    in-out property <int> active-tab-index: 0;
+    in-out property <string> active-tab-label: "Configuration";
+    in-out property <bool> has-unsaved-changes: false;
+
+    in-out property <string> config-member-fee: "0.00";
+    in-out property <bool> config-member-fee-invalid: false;
+    in-out property <string> config-non-member-fee: "0.00";
+    in-out property <bool> config-non-member-fee-invalid: false;
+    in-out property <string> config-booth-fee: "0.00";
+    in-out property <bool> config-booth-fee-invalid: false;
+    in-out property <string> config-tshirt-s: "0.00";
+    in-out property <bool> config-tshirt-s-invalid: false;
+    in-out property <string> config-tshirt-m: "0.00";
+    in-out property <bool> config-tshirt-m-invalid: false;
+    in-out property <string> config-tshirt-l: "0.00";
+    in-out property <bool> config-tshirt-l-invalid: false;
+    in-out property <string> config-tshirt-xl: "0.00";
+    in-out property <bool> config-tshirt-xl-invalid: false;
+    in-out property <string> config-tshirt-xxl: "0.00";
+    in-out property <bool> config-tshirt-xxl-invalid: false;
+    in-out property <string> config-tshirt-xxxl: "0.00";
+    in-out property <bool> config-tshirt-xxxl-invalid: false;
+    in-out property <string> config-next-car-number: "1";
+
+    in-out property <bool> unsaved-modal-visible: false;
+    in-out property <bool> error-modal-visible: false;
+    in-out property <string> error-modal-message: "";
+
     in-out property <string> active-tooltip: "";
     in-out property <bool> tooltip-visible: false;
     private property <length> tooltip-anchor-x: 0px;
@@ -83,7 +258,16 @@ export component AppWindow inherits Window {
 
     in property <string> exit-button-label: "Exit";
     in property <string> exit-button-description: "Close Car Show Register.";
-    in property <string> exit-button-tooltip: "Exit Car Show Register without requiring an open database to be closed first.";
+    in property <string> exit-button-tooltip: "Exit Car Show Register.";
+
+    in property <string> config-tab-label: "Configuration";
+    in property <string> config-tab-tooltip: "View and update show-wide prices and settings.";
+
+    in property <string> save-button-label: "Save";
+    in property <string> save-button-tooltip: "Save buffered configuration changes to the show database.";
+
+    in property <string> reset-button-label: "Reset";
+    in property <string> reset-button-tooltip: "Revert configuration fields to the values currently stored in the database.";
 
     in property <string> close-button-label: "Close Database";
     in property <string> close-button-tooltip: "Close the active show database and return to the launch screen.";
@@ -92,6 +276,17 @@ export component AppWindow inherits Window {
     callback new-clicked();
     callback exit-clicked();
     callback close-database-clicked();
+    callback request-tab-switch(index: int);
+
+    callback config-field-edited(index: int, value: string);
+    callback config-field-blur(index: int);
+    callback config-save-clicked();
+    callback config-reset-clicked();
+
+    callback unsaved-cancel-clicked();
+    callback unsaved-save-clicked();
+    callback unsaved-discard-clicked();
+    callback error-modal-dismissed();
 
     function update-tooltip(hovered: bool, text: string, ax: length, ay: length, ah: length) {
         if hovered {
@@ -106,132 +301,598 @@ export component AppWindow inherits Window {
         }
     }
 
-    VerticalBox {
+    if root.active-view == "launch" : VerticalBox {
         padding: 24px;
         spacing: 16px;
+        vertical-stretch: 1;
 
-        if root.active-view == "launch" : VerticalBox {
+        Text {
+            text: "Car Show Register";
+            font-size: 24px;
+            font-weight: 600;
+        }
+
+        Text {
+            text: "Select an action to get started.";
+            color: Palette.foreground;
+            opacity: 0.8;
+        }
+
+        HorizontalBox {
             spacing: 16px;
-            vertical-stretch: 1;
+            alignment: start;
+
+            TooltipButton {
+                text: root.open-button-label;
+                tooltip: root.open-button-tooltip;
+                primary: true;
+                clicked => { root.open-clicked(); }
+                hover-changed(hovered, text, ax, ay, ah) => {
+                    root.update-tooltip(hovered, text, ax, ay, ah);
+                }
+            }
 
             Text {
-                text: "Car Show Register";
-                font-size: 24px;
-                font-weight: 600;
-            }
-
-            Text {
-                text: "Select an action to get started.";
-                color: Palette.foreground;
-                opacity: 0.8;
-            }
-
-            HorizontalBox {
-                spacing: 16px;
-                alignment: start;
-
-                TooltipButton {
-                    text: root.open-button-label;
-                    tooltip: root.open-button-tooltip;
-                    primary: true;
-                    clicked => { root.open-clicked(); }
-                    hover-changed(hovered, text, ax, ay, ah) => {
-                        root.update-tooltip(hovered, text, ax, ay, ah);
-                    }
-                }
-
-                Text {
-                    text: root.open-button-description;
-                    vertical-alignment: center;
-                    wrap: word-wrap;
-                    horizontal-stretch: 1;
-                    accessible-role: text;
-                    accessible-label: root.open-button-label + " description";
-                }
-            }
-
-            HorizontalBox {
-                spacing: 16px;
-                alignment: start;
-
-                TooltipButton {
-                    text: root.new-button-label;
-                    tooltip: root.new-button-tooltip;
-                    clicked => { root.new-clicked(); }
-                    hover-changed(hovered, text, ax, ay, ah) => {
-                        root.update-tooltip(hovered, text, ax, ay, ah);
-                    }
-                }
-
-                Text {
-                    text: root.new-button-description;
-                    vertical-alignment: center;
-                    wrap: word-wrap;
-                    horizontal-stretch: 1;
-                    accessible-role: text;
-                    accessible-label: root.new-button-label + " description";
-                }
-            }
-
-            HorizontalBox {
-                spacing: 16px;
-                alignment: start;
-
-                TooltipButton {
-                    text: root.exit-button-label;
-                    tooltip: root.exit-button-tooltip;
-                    clicked => { root.exit-clicked(); }
-                    hover-changed(hovered, text, ax, ay, ah) => {
-                        root.update-tooltip(hovered, text, ax, ay, ah);
-                    }
-                }
-
-                Text {
-                    text: root.exit-button-description;
-                    vertical-alignment: center;
-                    wrap: word-wrap;
-                    horizontal-stretch: 1;
-                    accessible-role: text;
-                    accessible-label: root.exit-button-label + " description";
-                }
-            }
-
-            Rectangle {
-                vertical-stretch: 1;
+                text: root.open-button-description;
+                vertical-alignment: center;
+                wrap: word-wrap;
+                horizontal-stretch: 1;
+                accessible-role: text;
+                accessible-label: root.open-button-label + " description";
             }
         }
 
-        if root.active-view == "main" : VerticalBox {
+        HorizontalBox {
             spacing: 16px;
-            vertical-stretch: 1;
+            alignment: start;
 
-            Text {
-                text: "Active Show Database";
-                font-size: 20px;
-                font-weight: 600;
+            TooltipButton {
+                text: root.new-button-label;
+                tooltip: root.new-button-tooltip;
+                clicked => { root.new-clicked(); }
+                hover-changed(hovered, text, ax, ay, ah) => {
+                    root.update-tooltip(hovered, text, ax, ay, ah);
+                }
             }
 
             Text {
-                text: root.active-database-path;
+                text: root.new-button-description;
+                vertical-alignment: center;
                 wrap: word-wrap;
-                accessible-label: root.active-database-path;
+                horizontal-stretch: 1;
+                accessible-role: text;
+                accessible-label: root.new-button-label + " description";
             }
+        }
+
+        HorizontalBox {
+            spacing: 16px;
+            alignment: start;
+
+            TooltipButton {
+                text: root.exit-button-label;
+                tooltip: root.exit-button-tooltip;
+                clicked => { root.exit-clicked(); }
+                hover-changed(hovered, text, ax, ay, ah) => {
+                    root.update-tooltip(hovered, text, ax, ay, ah);
+                }
+            }
+
+            Text {
+                text: root.exit-button-description;
+                vertical-alignment: center;
+                wrap: word-wrap;
+                horizontal-stretch: 1;
+                accessible-role: text;
+                accessible-label: root.exit-button-label + " description";
+            }
+        }
+
+        Rectangle {
+            vertical-stretch: 1;
+        }
+    }
+
+    if root.active-view == "main" : VerticalLayout {
+        spacing: 0px;
+
+        // Top tab bar
+        Rectangle {
+            height: 44px;
+            background: Palette.alternate-background;
+            border-width: 1px;
+            border-color: Palette.border;
 
             HorizontalBox {
+                padding-left: 12px;
+                padding-right: 12px;
+                padding-top: 8px;
+                padding-bottom: 0px;
+                spacing: 4px;
                 alignment: start;
 
-                TooltipButton {
-                    text: root.close-button-label;
-                    tooltip: root.close-button-tooltip;
-                    clicked => { root.close-database-clicked(); }
+                TabHeader {
+                    text: root.config-tab-label;
+                    tooltip: root.config-tab-tooltip;
+                    selected: root.active-tab-index == 0;
+                    clicked => { root.request-tab-switch(0); }
                     hover-changed(hovered, text, ax, ay, ah) => {
                         root.update-tooltip(hovered, text, ax, ay, ah);
                     }
                 }
             }
+        }
+
+        // Active tab body
+        if root.active-tab-index == 0 : VerticalLayout {
+            vertical-stretch: 1;
+            spacing: 0px;
+
+            VerticalBox {
+                vertical-stretch: 1;
+                padding: 14px;
+                spacing: 10px;
+                alignment: start;
+
+                Text {
+                    text: "Show Configuration";
+                    font-size: 20px;
+                    font-weight: 600;
+                }
+
+                // Show Fees
+                VerticalBox {
+                    padding: 0px;
+                    spacing: 6px;
+
+                    Text {
+                        text: "Registration & Booth Fees";
+                        font-size: 14px;
+                        font-weight: 600;
+                        color: Palette.foreground;
+                    }
+
+                    PriceField {
+                        label: "Member Vehicle Fee";
+                        text <=> root.config-member-fee;
+                        invalid: root.config-member-fee-invalid;
+                        tooltip: "Fee per vehicle for local club members (dollars and cents).";
+                        edited(value) => { root.config-field-edited(0, value); }
+                        focus-lost => { root.config-field-blur(0); }
+                    }
+
+                    PriceField {
+                        label: "Non-Member Vehicle Fee";
+                        text <=> root.config-non-member-fee;
+                        invalid: root.config-non-member-fee-invalid;
+                        tooltip: "Fee per vehicle for non-members (dollars and cents).";
+                        edited(value) => { root.config-field-edited(1, value); }
+                        focus-lost => { root.config-field-blur(1); }
+                    }
+
+                    PriceField {
+                        label: "Vendor Booth Space Fee";
+                        text <=> root.config-booth-fee;
+                        invalid: root.config-booth-fee-invalid;
+                        tooltip: "Fee per vendor booth space (dollars and cents).";
+                        edited(value) => { root.config-field-edited(2, value); }
+                        focus-lost => { root.config-field-blur(2); }
+                    }
+                }
+
+                // T-Shirt Prices (2 columns, increasing left-to-right then top-to-bottom)
+                VerticalBox {
+                    padding: 0px;
+                    spacing: 6px;
+
+                    Text {
+                        text: "T-Shirt Unit Prices";
+                        font-size: 14px;
+                        font-weight: 600;
+                        color: Palette.foreground;
+                    }
+
+                    HorizontalBox {
+                        padding: 0px;
+                        spacing: 24px;
+
+                        PriceField {
+                            label: "T-Shirt Price (S)";
+                            label-width: 155px;
+                            text <=> root.config-tshirt-s;
+                            invalid: root.config-tshirt-s-invalid;
+                            tooltip: "Unit price for size S t-shirts (dollars and cents).";
+                            edited(value) => { root.config-field-edited(3, value); }
+                            focus-lost => { root.config-field-blur(3); }
+                        }
+
+                        PriceField {
+                            label: "T-Shirt Price (M)";
+                            label-width: 155px;
+                            text <=> root.config-tshirt-m;
+                            invalid: root.config-tshirt-m-invalid;
+                            tooltip: "Unit price for size M t-shirts (dollars and cents).";
+                            edited(value) => { root.config-field-edited(4, value); }
+                            focus-lost => { root.config-field-blur(4); }
+                        }
+                    }
+
+                    HorizontalBox {
+                        padding: 0px;
+                        spacing: 24px;
+
+                        PriceField {
+                            label: "T-Shirt Price (L)";
+                            label-width: 155px;
+                            text <=> root.config-tshirt-l;
+                            invalid: root.config-tshirt-l-invalid;
+                            tooltip: "Unit price for size L t-shirts (dollars and cents).";
+                            edited(value) => { root.config-field-edited(5, value); }
+                            focus-lost => { root.config-field-blur(5); }
+                        }
+
+                        PriceField {
+                            label: "T-Shirt Price (XL)";
+                            label-width: 155px;
+                            text <=> root.config-tshirt-xl;
+                            invalid: root.config-tshirt-xl-invalid;
+                            tooltip: "Unit price for size XL t-shirts (dollars and cents).";
+                            edited(value) => { root.config-field-edited(6, value); }
+                            focus-lost => { root.config-field-blur(6); }
+                        }
+                    }
+
+                    HorizontalBox {
+                        padding: 0px;
+                        spacing: 24px;
+
+                        PriceField {
+                            label: "T-Shirt Price (XXL)";
+                            label-width: 155px;
+                            text <=> root.config-tshirt-xxl;
+                            invalid: root.config-tshirt-xxl-invalid;
+                            tooltip: "Unit price for size XXL t-shirts (dollars and cents).";
+                            edited(value) => { root.config-field-edited(7, value); }
+                            focus-lost => { root.config-field-blur(7); }
+                        }
+
+                        PriceField {
+                            label: "T-Shirt Price (XXXL)";
+                            label-width: 155px;
+                            text <=> root.config-tshirt-xxxl;
+                            invalid: root.config-tshirt-xxxl-invalid;
+                            tooltip: "Unit price for size XXXL t-shirts (dollars and cents).";
+                            edited(value) => { root.config-field-edited(8, value); }
+                            focus-lost => { root.config-field-blur(8); }
+                        }
+                    }
+                }
+
+                // Read-only Show Information
+                HorizontalBox {
+                    padding: 0px;
+                    spacing: 12px;
+                    min-height: 32px;
+
+                    Text {
+                        text: "Next Car Number";
+                        width: 190px;
+                        vertical-alignment: center;
+                        font-weight: 600;
+                        color: Palette.foreground;
+                    }
+
+                    Rectangle {
+                        horizontal-stretch: 1;
+                        min-width: 110px;
+                        max-width: 180px;
+                        height: 32px;
+                        border-radius: 4px;
+                        border-width: 1px;
+                        border-color: Palette.border;
+                        background: Palette.alternate-background;
+
+                        Text {
+                            x: 8px;
+                            width: parent.width - 16px;
+                            height: parent.height;
+                            text: root.config-next-car-number;
+                            vertical-alignment: center;
+                            color: Palette.foreground;
+                            opacity: 0.85;
+                            accessible-role: text;
+                            accessible-label: "Next Car Number";
+                        }
+                    }
+
+                    Text {
+                        text: "(read-only, auto-assigned sequentially)";
+                        vertical-alignment: center;
+                        font-size: 12px;
+                        wrap: word-wrap;
+                        horizontal-stretch: 1;
+                        color: Palette.foreground;
+                        opacity: 0.7;
+                    }
+                }
+
+                Rectangle {
+                    vertical-stretch: 1;
+                }
+            }
+
+            // Action bar at bottom of Configuration tab
+            Rectangle {
+                height: 56px;
+                background: Palette.background;
+                border-width: 1px;
+                border-color: Palette.border;
+
+                HorizontalBox {
+                    padding-left: 20px;
+                    padding-right: 20px;
+                    padding-top: 10px;
+                    padding-bottom: 10px;
+                    spacing: 12px;
+
+                    TooltipButton {
+                        text: root.save-button-label;
+                        tooltip: root.save-button-tooltip;
+                        primary: true;
+                        enabled: root.has-unsaved-changes;
+                        clicked => { root.config-save-clicked(); }
+                        hover-changed(hovered, text, ax, ay, ah) => {
+                            root.update-tooltip(hovered, text, ax, ay, ah);
+                        }
+                    }
+
+                    TooltipButton {
+                        text: root.reset-button-label;
+                        tooltip: root.reset-button-tooltip;
+                        enabled: root.has-unsaved-changes;
+                        clicked => { root.config-reset-clicked(); }
+                        hover-changed(hovered, text, ax, ay, ah) => {
+                            root.update-tooltip(hovered, text, ax, ay, ah);
+                        }
+                    }
+
+                    Rectangle {
+                        horizontal-stretch: 1;
+                    }
+
+                    TooltipButton {
+                        text: root.close-button-label;
+                        tooltip: root.close-button-tooltip;
+                        clicked => { root.close-database-clicked(); }
+                        hover-changed(hovered, text, ax, ay, ah) => {
+                            root.update-tooltip(hovered, text, ax, ay, ah);
+                        }
+                    }
+                }
+            }
+        }
+
+        // Bottom status bar displaying the active database path
+        Rectangle {
+            height: 28px;
+            background: Palette.alternate-background;
+            border-width: 1px;
+            border-color: Palette.border;
+            accessible-role: text;
+            accessible-label: "Status bar";
+
+            HorizontalBox {
+                padding-left: 12px;
+                padding-right: 12px;
+                padding-top: 0px;
+                padding-bottom: 0px;
+                spacing: 8px;
+
+                Text {
+                    text: "Database:";
+                    font-size: 12px;
+                    font-weight: 600;
+                    vertical-alignment: center;
+                    color: Palette.foreground;
+                    opacity: 0.75;
+                }
+
+                Text {
+                    text: root.active-database-path;
+                    font-size: 12px;
+                    vertical-alignment: center;
+                    overflow: elide;
+                    horizontal-stretch: 1;
+                    color: Palette.foreground;
+                    accessible-role: text;
+                    accessible-label: root.active-database-path;
+                }
+            }
+        }
+    }
+
+    // In-window unsaved-changes confirmation modal
+    if root.unsaved-modal-visible : Rectangle {
+        x: 0px;
+        y: 0px;
+        width: 100%;
+        height: 100%;
+        background: #00000066;
+
+        TouchArea {
+            width: 100%;
+            height: 100%;
+        }
+
+        unsaved-scope := FocusScope {
+            width: 100%;
+            height: 100%;
+
+            init => {
+                self.focus();
+            }
+
+            key-pressed(event) => {
+                if event.text == Key.Escape {
+                    root.unsaved-cancel-clicked();
+                    return accept;
+                }
+                if event.text == Key.Tab {
+                    return accept;
+                }
+                return reject;
+            }
 
             Rectangle {
-                vertical-stretch: 1;
+                width: min(460px, root.width - 48px);
+                height: unsaved-content.preferred-height;
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                background: Palette.background;
+                border-radius: 8px;
+                border-width: 1px;
+                border-color: Palette.border;
+                drop-shadow-blur: 16px;
+                drop-shadow-offset-y: 4px;
+                drop-shadow-color: #00000060;
+
+                unsaved-content := VerticalBox {
+                    padding: 20px;
+                    spacing: 16px;
+
+                    Text {
+                        text: "Unsaved Changes";
+                        font-size: 18px;
+                        font-weight: 600;
+                        color: Palette.foreground;
+                    }
+
+                    Text {
+                        text: "You have unsaved changes to the show configuration. Do you want to save your changes before leaving?";
+                        wrap: word-wrap;
+                        color: Palette.foreground;
+                    }
+
+                    HorizontalBox {
+                        padding: 0px;
+                        spacing: 10px;
+                        alignment: end;
+
+                        TooltipButton {
+                            text: "Cancel";
+                            tooltip: "Stay on the Configuration tab and keep your edits.";
+                            min-width: 96px;
+                            clicked => { root.unsaved-cancel-clicked(); }
+                            hover-changed(hovered, text, ax, ay, ah) => {
+                                root.update-tooltip(hovered, text, ax, ay, ah);
+                            }
+                        }
+
+                        TooltipButton {
+                            text: "Discard";
+                            tooltip: "Discard unsaved changes and continue.";
+                            min-width: 96px;
+                            clicked => { root.unsaved-discard-clicked(); }
+                            hover-changed(hovered, text, ax, ay, ah) => {
+                                root.update-tooltip(hovered, text, ax, ay, ah);
+                            }
+                        }
+
+                        TooltipButton {
+                            text: "Save";
+                            tooltip: "Save changes to the database and continue.";
+                            primary: true;
+                            min-width: 96px;
+                            clicked => { root.unsaved-save-clicked(); }
+                            hover-changed(hovered, text, ax, ay, ah) => {
+                                root.update-tooltip(hovered, text, ax, ay, ah);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // In-window error modal
+    if root.error-modal-visible : Rectangle {
+        x: 0px;
+        y: 0px;
+        width: 100%;
+        height: 100%;
+        background: #00000066;
+
+        TouchArea {
+            width: 100%;
+            height: 100%;
+        }
+
+        error-scope := FocusScope {
+            width: 100%;
+            height: 100%;
+
+            init => {
+                self.focus();
+            }
+
+            key-pressed(event) => {
+                if event.text == Key.Escape || event.text == Key.Return {
+                    root.error-modal-dismissed();
+                    return accept;
+                }
+                if event.text == Key.Tab {
+                    return accept;
+                }
+                return reject;
+            }
+
+            Rectangle {
+                width: min(460px, root.width - 48px);
+                height: error-content.preferred-height;
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                background: Palette.background;
+                border-radius: 8px;
+                border-width: 1px;
+                border-color: Palette.border;
+                drop-shadow-blur: 16px;
+                drop-shadow-offset-y: 4px;
+                drop-shadow-color: #00000060;
+
+                error-content := VerticalBox {
+                    padding: 20px;
+                    spacing: 16px;
+
+                    Text {
+                        text: "Configuration Error";
+                        font-size: 18px;
+                        font-weight: 600;
+                        color: Palette.foreground;
+                    }
+
+                    Text {
+                        text: root.error-modal-message;
+                        wrap: word-wrap;
+                        color: Palette.foreground;
+                    }
+
+                    HorizontalBox {
+                        padding: 0px;
+                        spacing: 10px;
+                        alignment: end;
+
+                        TooltipButton {
+                            text: "OK";
+                            tooltip: "Dismiss this error message.";
+                            primary: true;
+                            min-width: 96px;
+                            clicked => { root.error-modal-dismissed(); }
+                            hover-changed(hovered, text, ax, ay, ah) => {
+                                root.update-tooltip(hovered, text, ax, ay, ah);
+                            }
+                        }
+                    }
+                }
             }
         }
     }

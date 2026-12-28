@@ -3,58 +3,93 @@
 Car Show Register is a standalone cross-platform desktop application written in
 Rust with the Slint GUI framework and a statically bundled SQLite engine. Its
 primary target is one portable single-file Windows executable (`.exe`). It also
-supports Linux and macOS. One car club organizer uses it to manage advance
-registrations for people, vehicles, vendor booths, and t-shirts at a car show.
-Each car show uses one local SQLite file, called a show database. Car Show
-Register creates printable PDF reports for the car show.
+supports Linux and macOS. Its target user is one car club organizer who
+manages advance registrations for people, vehicles, vendor booths, and
+t-shirts. Each car show uses one local SQLite file, called a show database.
+Printable PDF reports and graphical registration forms are planned
+capabilities.
 
 This repository contains authoritative documentation, infrastructure
-specifications, and the initial Car Show Register application. It includes a
-Cargo workspace with the `check-path-lengths` utility
-([`tools/check-path-lengths/`](tools/check-path-lengths/)), the `rstest-bdd`
-test harness ([`tests/bdd.rs`](tests/bdd.rs)) and step definitions
-([`features/steps/`](features/steps/)), and the pointer interaction tests
-([`tests/ui_pointer.rs`](tests/ui_pointer.rs)).
+specifications, and the initial Car Show Register application. It includes:
+
+- The `check-path-lengths` utility
+  ([`tools/check-path-lengths/`](tools/check-path-lengths/)) in the Cargo
+  workspace.
+- The `rstest-bdd` test harness ([`tests/bdd.rs`](tests/bdd.rs)) and step
+  definitions ([`features/steps/`](features/steps/)).
+- The pointer interaction tests ([`tests/ui_pointer.rs`](tests/ui_pointer.rs)).
 
 ## Initial Application
 
-The initial application implements launch, database open, create, and close,
-and a placeholder main screen. `show-storage` initializes the schema version 1 tables in
-[`SCHEMA.md`](SCHEMA.md), enables `PRAGMA foreign_keys = ON`, upgrades
-supported lower schema versions (`0` to `1`), rejects negative
-`PRAGMA user_version` values, and rejects higher schema versions.
-`registration-core` implements the data model rules and dynamic fee
-calculation. Graphical registration forms and PDF reports are planned
-capabilities described in [`Vision.md`](Vision.md).
+The initial application implements the launch window, database
+open/create/close, and a tabbed main screen with the `Configuration` tab.
+`show-storage` initializes the schema version 1 tables in
+[`SCHEMA.md`](SCHEMA.md) and enables `PRAGMA foreign_keys = ON`. It upgrades
+version `0` databases to version `1`, rejects negative `PRAGMA user_version`
+values, and rejects higher schema versions. `registration-core` implements the
+data model rules and dynamic fee calculation. Graphical registration forms and
+PDF reports are planned capabilities described in [`Vision.md`](Vision.md).
 
 The application starts on a launch window titled `Car Show Register`. It uses
 Slint's `native` style without Qt to match the host platform while keeping one
 standalone executable.
 
 - **`Open...`**: Opens a native file-open dialog filtered to `.sqlite` files
-  (with an `All Files` fallback). It validates the selected SQLite database
-  without modifying its bytes.
+  (with an `All Files` fallback). It validates the selected SQLite database.
+  It does not modify files that are already at schema version `1` or files that
+  fail validation. It upgrades valid version `0` databases atomically to
+  version `1`.
 - **`New...`**: Opens a native file-save dialog filtered to `.sqlite` files
   (with an `All Files` fallback). It adds `.sqlite` when the path has no
   extension. It refuses to overwrite any existing file.
-- **`Exit`**: Exits the application cleanly from the launch window. If the
-  application closes while a database is open (for example, through the window
-  close control or exit callback), it does not require closing the database
-  first.
+- **`Exit`**: Closes the application from the launch window. When the
+  `Configuration` tab has no unsaved changes, closing the application window
+  with an open database does not require clicking `Close Database` first.
 
-Each launch window button shows a description next to the button. Each
-interactive control (`Open...`, `New...`, `Exit`, and `Close Database`) shows
-a floating tooltip near the control on hover. Canceling a file dialog
-returns quietly to the launch window. Open or create errors show a native error
-alert from the operating system and keep the launch window open.
+Each launch window button shows a description next to the button. The
+`Open...`, `New...`, `Exit`, `Configuration`, `Save`, `Reset`, and
+`Close Database` controls show a floating tooltip near the control on hover.
+The modal buttons (`Cancel`, `Discard`, `Save`, and `OK`) also show floating
+hover tooltips. The nine price input fields expose tooltip text only as
+accessibility descriptions. Canceling a file dialog returns quietly to the
+launch window. Open or create errors show a native error alert from the
+operating system and keep the launch window open.
 
-After opening or creating a valid show database, the window switches to a
-placeholder main screen. That screen shows the active database path and a
-`Close Database` button to return to the launch window. Newly created show
-databases use `journal_mode = DELETE` and `synchronous = FULL`. Opened existing
-databases set connection-local `synchronous = FULL` and keep their existing
-`journal_mode` so opening does not modify file bytes. Standalone statements
-persist immediately to the SQLite file on disk.
+After you open or create a valid show database, the window switches to a tabbed
+interface with `Configuration` selected first. A status bar at the bottom
+displays the active database path. The `Configuration` tab shows the read-only
+next car number and all nine per-show unit prices:
+
+- Member vehicle fee
+- Non-member vehicle fee
+- Vendor booth space fee
+- T-shirt unit prices for `S`, `M`, `L`, `XL`, `XXL`, and `XXXL`
+
+The `Configuration` tab applies these rules:
+
+- Monetary fields accept non-negative dollars and cents with up to 2 decimal
+  places and normalize to 2 decimal places when focus leaves a valid field.
+- The application shades invalid monetary fields red.
+- The `Configuration` tab buffers edits until you select `Save`. `Reset`
+  reverts all fields to the values stored in the database and clears invalid
+  highlights.
+- The application disables `Save` and `Reset` when all fields are valid and
+  match the database. This includes after you manually undo an edit.
+- `Save` stays enabled when an edit is invalid. If you select `Save` with
+  invalid fields or a storage write error occurs, the application shows an
+  in-window error modal naming the problem. It stays on the `Configuration` tab
+  and preserves buffered edits.
+- When `Configuration` has unsaved changes, selecting `Close Database`,
+  requesting a tab switch, or closing the application window shows an in-window
+  modal with `Cancel`, `Discard`, and `Save`. Only the `Configuration` tab
+  appears in the current interface.
+
+Newly created show databases use `journal_mode = DELETE` and
+`synchronous = FULL`. When `show-storage` opens an existing database, it sets
+connection-local `synchronous = FULL` and keeps the existing `journal_mode`.
+Opening a database that is already at schema version `1` does not modify file
+bytes. Opening a valid version `0` database upgrades it to version `1` on disk.
+Standalone statements persist immediately to the SQLite file on disk.
 
 ## Authoritative Specifications
 
@@ -162,8 +197,9 @@ The [`.cargo/config.toml`](.cargo/config.toml) file enforces a 10-day minimum
 publish age (`global-min-publish-age`) for Cargo registry dependencies. This
 10-day cooldown matches the global minimum release age in
 [`.github/renovate.json5`](.github/renovate.json5) and requires Cargo `1.100`
-or later. Rust `1.89` remains the MSRV checked by CI with `--locked`, while
-`rust-toolchain.toml` pins `1.100.1` so lockfile updates enforce the cooldown.
+or later. Rust `1.92` remains the minimum supported Rust version (MSRV) checked by CI
+with `--locked`. `rust-toolchain.toml` pins `1.100.1` so lockfile updates
+enforce the cooldown.
 Builds using an existing `Cargo.lock` (`--locked`) still pass if a security
 patch is newer than 10 days. For an urgent security update in PowerShell,
 override the policy for one command:
@@ -176,7 +212,7 @@ Remove-Item Env:CARGO_RESOLVER_INCOMPATIBLE_PUBLISH_AGE
 
 Renovate handles `vulnerabilityAlerts` with `minimumReleaseAge: "0 days"`.
 If an automated security PR fails Cargo resolution under `deny`, run the
-override command above on the PR branch to update `Cargo.lock`.
+PowerShell override commands above on the PR branch to update `Cargo.lock`.
 
 ## Verification
 

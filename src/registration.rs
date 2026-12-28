@@ -637,6 +637,16 @@ pub fn get_show_prices(db: &ShowDatabase) -> Result<ShowPrices, RegistrationErro
     read_show_prices_conn(db.connection())
 }
 
+/// Reads the next sequential car registration number to assign.
+pub fn get_next_car_number(db: &ShowDatabase) -> Result<i64, RegistrationError> {
+    let next: i64 = db.connection().query_row(
+        "SELECT next_car_number FROM show_settings WHERE id = 1;",
+        [],
+        |row| row.get(0),
+    )?;
+    Ok(next)
+}
+
 fn read_person_registration_conn(
     conn: &Connection,
     person_id: i64,
