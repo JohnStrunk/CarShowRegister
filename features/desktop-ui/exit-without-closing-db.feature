@@ -1,13 +1,13 @@
-@ears:ubiquitous
+@ears:state-driven
 @component:desktop-ui
 @interface:desktop-gui
-Feature: The desktop-ui shall allow exiting the application while a show database is open without requiring the organizer to close the database first
+Feature: While the Configuration form has no unsaved changes, the desktop-ui shall allow exiting the application while a show database is open without prompting or requiring the organizer to close the database first
 
   As a car club organizer
-  I want to exit directly even when a show database is open
-  So that closing the application is never blocked by an open database
+  I want to exit directly when a show database is open and has no unsaved edits
+  So that closing the application is never blocked when no edits are at risk
 
-  Scenario: Exiting with an active database succeeds without closing first
+  Scenario: Exiting with a clean active database succeeds without closing first
     Given a valid existing SQLite show database file exists
     And the Car Show Register application is initialized
     When the organizer selects "Open..." and confirms that database file

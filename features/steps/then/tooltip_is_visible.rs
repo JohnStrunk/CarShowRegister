@@ -15,6 +15,9 @@ fn tooltip_is_visible(app: &AppWorld) {
         "New..." => window.get_new_button_tooltip().to_string(),
         "Exit" => window.get_exit_button_tooltip().to_string(),
         "Close Database" => window.get_close_button_tooltip().to_string(),
+        "Configuration" => window.get_config_tab_tooltip().to_string(),
+        "Save" => window.get_save_button_tooltip().to_string(),
+        "Reset" => window.get_reset_button_tooltip().to_string(),
         other => panic!("unexpected hovered button label '{other}'"),
     };
     assert!(

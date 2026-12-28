@@ -7,6 +7,7 @@ pub mod all_configured_automated_test_jobs_have_completed_with_conclusion_succes
 pub mod all_configured_lint_check_jobs_have_completed_with_conclusion_success;
 pub mod an_authorized_maintainer_triggers_a_manual_workflow_dispatch_event;
 pub mod app_initialized;
+pub mod custom_cfg_db;
 pub mod higher_ver_exists;
 pub mod n_lint_jobs_have_completed_with_conclusion_success;
 pub mod n_test_jobs_have_completed_with_conclusion_success;
