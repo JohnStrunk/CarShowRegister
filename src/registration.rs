@@ -257,6 +257,20 @@ pub struct InitialItems {
     pub tshirt_orders: Vec<TShirtOrderInput>,
 }
 
+/// Vehicle entry submitted when synchronizing an existing person's registration.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct VehicleSyncInput {
+    pub id: Option<i64>,
+    pub input: VehicleInput,
+}
+
+/// Vendor booth entry submitted when synchronizing an existing person's registration.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct VendorBoothSyncInput {
+    pub id: Option<i64>,
+    pub input: VendorBoothInput,
+}
+
 /// Full registration snapshot for one person, including dynamically calculated fees.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PersonRegistration {
@@ -723,12 +737,23 @@ pub fn update_show_prices(
     Ok(())
 }
 
-/// Creates a new person and at least one item in a single transaction.
+/// Creates a new person and at least one item in a single transaction with `fees_paid_cents = 0`.
 pub fn create_person(
     db: &mut ShowDatabase,
     input: &PersonInput,
     items: &InitialItems,
 ) -> Result<PersonRegistration, RegistrationError> {
+    create_person_with_paid(db, input, items, 0)
+}
+
+/// Creates a new person, initial items, and initial `fees_paid_cents` in a single transaction.
+pub fn create_person_with_paid(
+    db: &mut ShowDatabase,
+    input: &PersonInput,
+    items: &InitialItems,
+    fees_paid_cents: i64,
+) -> Result<PersonRegistration, RegistrationError> {
+    let paid_cents = validate_non_negative_cents("fees_paid_cents", fees_paid_cents)?;
     let person = normalize_person(input)?;
     if items.vehicles.is_empty() && items.vendor_booths.is_empty() && items.tshirt_orders.is_empty()
     {
@@ -758,7 +783,7 @@ pub fn create_person(
         "INSERT INTO people (
             first_name, last_name, street_address, city, state, zip, phone, email,
             is_club_member, fees_paid_cents
-         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, 0);",
+         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10);",
         params![
             person.first_name,
             person.last_name,
@@ -769,6 +794,7 @@ pub fn create_person(
             person.phone,
             person.email,
             i64::from(person.is_club_member),
+            paid_cents,
         ],
     )?;
     let person_id = tx.last_insert_rowid();
@@ -812,6 +838,222 @@ pub fn create_person(
     let reg = read_person_registration_conn(&tx, person_id)?;
     tx.commit()?;
     Ok(reg)
+}
+
+/// Atomically updates a person, `fees_paid_cents`, and all owned items.
+///
+/// Removes the person and returns `Ok(None)` when no vehicles, booths, or t-shirts remain.
+pub fn save_person_registration(
+    db: &mut ShowDatabase,
+    person_id: i64,
+    input: &PersonInput,
+    fees_paid_cents: i64,
+    vehicles: &[VehicleSyncInput],
+    booths: &[VendorBoothSyncInput],
+    tshirts: &[TShirtOrderInput],
+) -> Result<Option<PersonRegistration>, RegistrationError> {
+    let paid_cents = validate_non_negative_cents("fees_paid_cents", fees_paid_cents)?;
+    let person = normalize_person(input)?;
+
+    let mut norm_vehicles = Vec::with_capacity(vehicles.len());
+    let mut keep_vehicle_ids = BTreeSet::new();
+    for entry in vehicles {
+        if let Some(id) = entry.id
+            && !keep_vehicle_ids.insert(id)
+        {
+            return Err(RegistrationError::VehicleNotFound(id));
+        }
+        norm_vehicles.push((entry.id, normalize_vehicle(&entry.input)?));
+    }
+
+    let mut norm_booths = Vec::with_capacity(booths.len());
+    let mut keep_booth_ids = BTreeSet::new();
+    for entry in booths {
+        if let Some(id) = entry.id
+            && !keep_booth_ids.insert(id)
+        {
+            return Err(RegistrationError::VendorBoothNotFound(id));
+        }
+        norm_booths.push((entry.id, normalize_booth(&entry.input)?));
+    }
+
+    let mut seen_sizes = BTreeSet::new();
+    let mut norm_shirts = Vec::with_capacity(tshirts.len());
+    for shirt in tshirts {
+        let qty = validate_quantity(shirt.quantity)?;
+        if !seen_sizes.insert(shirt.size) {
+            return Err(RegistrationError::DuplicateTShirtSize(
+                person_id, shirt.size,
+            ));
+        }
+        norm_shirts.push((shirt.size, qty));
+    }
+
+    let tx = db.connection_mut().transaction()?;
+    ensure_person_exists(&tx, person_id)?;
+
+    tx.execute(
+        "UPDATE people
+         SET first_name = ?1,
+             last_name = ?2,
+             street_address = ?3,
+             city = ?4,
+             state = ?5,
+             zip = ?6,
+             phone = ?7,
+             email = ?8,
+             is_club_member = ?9,
+             fees_paid_cents = ?10
+         WHERE id = ?11;",
+        params![
+            person.first_name,
+            person.last_name,
+            person.street_address,
+            person.city,
+            person.state,
+            person.zip,
+            person.phone,
+            person.email,
+            i64::from(person.is_club_member),
+            paid_cents,
+            person_id,
+        ],
+    )?;
+
+    // Reconcile vehicles: delete removed, update kept (preserving car_number), insert new.
+    let existing_vehicle_ids: Vec<i64> = {
+        let mut stmt = tx.prepare("SELECT id FROM vehicles WHERE person_id = ?1;")?;
+        stmt.query_map([person_id], |row| row.get(0))?
+            .collect::<Result<Vec<_>, _>>()?
+    };
+    for id in existing_vehicle_ids {
+        if !keep_vehicle_ids.contains(&id) {
+            tx.execute(
+                "DELETE FROM vehicles WHERE id = ?1 AND person_id = ?2;",
+                params![id, person_id],
+            )?;
+        }
+    }
+    for (id_opt, vehicle) in norm_vehicles {
+        match id_opt {
+            Some(id) => {
+                let changed = tx.execute(
+                    "UPDATE vehicles
+                     SET year = ?1, make = ?2, model = ?3, is_featured = ?4
+                     WHERE id = ?5 AND person_id = ?6;",
+                    params![
+                        vehicle.year,
+                        vehicle.make,
+                        vehicle.model,
+                        i64::from(vehicle.is_featured),
+                        id,
+                        person_id,
+                    ],
+                )?;
+                if changed == 0 {
+                    return Err(RegistrationError::VehicleNotFound(id));
+                }
+            }
+            None => {
+                let car_number = allocate_car_number(&tx)?;
+                tx.execute(
+                    "INSERT INTO vehicles (person_id, car_number, year, make, model, is_featured)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6);",
+                    params![
+                        person_id,
+                        car_number,
+                        vehicle.year,
+                        vehicle.make,
+                        vehicle.model,
+                        i64::from(vehicle.is_featured),
+                    ],
+                )?;
+            }
+        }
+    }
+
+    // Reconcile vendor booths: delete removed, update kept, insert new.
+    let existing_booth_ids: Vec<i64> = {
+        let mut stmt = tx.prepare("SELECT id FROM vendor_booths WHERE person_id = ?1;")?;
+        stmt.query_map([person_id], |row| row.get(0))?
+            .collect::<Result<Vec<_>, _>>()?
+    };
+    for id in existing_booth_ids {
+        if !keep_booth_ids.contains(&id) {
+            tx.execute(
+                "DELETE FROM vendor_booths WHERE id = ?1 AND person_id = ?2;",
+                params![id, person_id],
+            )?;
+        }
+    }
+    for (id_opt, booth) in norm_booths {
+        match id_opt {
+            Some(id) => {
+                let changed = tx.execute(
+                    "UPDATE vendor_booths
+                     SET quantity = ?1, company_name = ?2, description = ?3
+                     WHERE id = ?4 AND person_id = ?5;",
+                    params![
+                        booth.quantity,
+                        booth.company_name,
+                        booth.description,
+                        id,
+                        person_id,
+                    ],
+                )?;
+                if changed == 0 {
+                    return Err(RegistrationError::VendorBoothNotFound(id));
+                }
+            }
+            None => {
+                tx.execute(
+                    "INSERT INTO vendor_booths (person_id, quantity, company_name, description)
+                     VALUES (?1, ?2, ?3, ?4);",
+                    params![
+                        person_id,
+                        booth.quantity,
+                        booth.company_name,
+                        booth.description,
+                    ],
+                )?;
+            }
+        }
+    }
+
+    // Reconcile t-shirt orders: delete omitted sizes, upsert kept/new sizes.
+    let existing_sizes: Vec<String> = {
+        let mut stmt = tx.prepare("SELECT size FROM tshirt_orders WHERE person_id = ?1;")?;
+        stmt.query_map([person_id], |row| row.get(0))?
+            .collect::<Result<Vec<_>, _>>()?
+    };
+    for size_str in existing_sizes {
+        let size = TShirtSize::from_str(&size_str)?;
+        if !seen_sizes.contains(&size) {
+            tx.execute(
+                "DELETE FROM tshirt_orders WHERE person_id = ?1 AND size = ?2;",
+                params![person_id, size_str],
+            )?;
+        }
+    }
+    for (size, qty) in norm_shirts {
+        tx.execute(
+            "INSERT INTO tshirt_orders (person_id, size, quantity) VALUES (?1, ?2, ?3)
+             ON CONFLICT(person_id, size) DO UPDATE SET quantity = excluded.quantity;",
+            params![person_id, size.as_str(), qty],
+        )?;
+    }
+
+    match cleanup_person_if_empty(&tx, person_id)? {
+        RemoveOutcome::ItemAndPersonRemoved => {
+            tx.commit()?;
+            Ok(None)
+        }
+        RemoveOutcome::ItemRemoved => {
+            let reg = read_person_registration_conn(&tx, person_id)?;
+            tx.commit()?;
+            Ok(Some(reg))
+        }
+    }
 }
 
 /// Reads a full person registration including dynamically calculated fees due and refund due.
@@ -1343,5 +1585,235 @@ mod tests {
             list_people(&db).expect("db stays readable").is_empty(),
             "overflow must roll back transaction"
         );
+    }
+
+    #[test]
+    fn create_with_paid_and_save_registration_reconcile_items_and_preserve_car_numbers() {
+        let dir = TempDir::new().expect("temp dir");
+        let mut db = ShowDatabase::create_new(&dir.path().join("sync.sqlite")).expect("db");
+        let mut prices = ShowPrices {
+            member_vehicle_fee_cents: 1000,
+            non_member_vehicle_fee_cents: 2500,
+            booth_space_fee_cents: 5000,
+            ..ShowPrices::default()
+        };
+        prices.tshirt_prices.insert(TShirtSize::M, 2000);
+        prices.tshirt_prices.insert(TShirtSize::L, 2200);
+        update_show_prices(&mut db, &prices).expect("set prices");
+
+        let created = create_person_with_paid(
+            &mut db,
+            &sample_person(false),
+            &InitialItems {
+                vehicles: vec![
+                    VehicleInput {
+                        year: 1967,
+                        make: "Ford".to_string(),
+                        model: "Mustang".to_string(),
+                        is_featured: false,
+                    },
+                    VehicleInput {
+                        year: 1969,
+                        make: "Chevy".to_string(),
+                        model: "Camaro".to_string(),
+                        is_featured: true,
+                    },
+                ],
+                vendor_booths: vec![VendorBoothInput {
+                    quantity: 1,
+                    company_name: Some("Parts Co".to_string()),
+                    description: "Chrome".to_string(),
+                }],
+                tshirt_orders: vec![TShirtOrderInput {
+                    size: TShirtSize::M,
+                    quantity: 2,
+                }],
+            },
+            15000,
+        )
+        .expect("create with paid");
+        assert_eq!(created.person.fees_paid_cents, 15000);
+        assert_eq!(created.vehicles[0].car_number, 1);
+        assert_eq!(created.vehicles[1].car_number, 2);
+        assert_eq!(get_next_car_number(&db).expect("next car"), 3);
+
+        // Update first vehicle (keeps car #1), remove second vehicle (retires #2),
+        // add a third vehicle (gets #3), toggle membership, update booth & shirts, overpay.
+        let mut updated_input = sample_person(true);
+        updated_input.state = "FL".to_string();
+        let saved = save_person_registration(
+            &mut db,
+            created.person.id,
+            &updated_input,
+            20000,
+            &[
+                VehicleSyncInput {
+                    id: Some(created.vehicles[0].id),
+                    input: VehicleInput {
+                        year: 1968,
+                        make: "Ford".to_string(),
+                        model: "Mustang GT".to_string(),
+                        is_featured: true,
+                    },
+                },
+                VehicleSyncInput {
+                    id: None,
+                    input: VehicleInput {
+                        year: 1970,
+                        make: "Dodge".to_string(),
+                        model: "Challenger".to_string(),
+                        is_featured: false,
+                    },
+                },
+            ],
+            &[VendorBoothSyncInput {
+                id: Some(created.vendor_booths[0].id),
+                input: VendorBoothInput {
+                    quantity: 2,
+                    company_name: Some("  ".to_string()),
+                    description: "Tools".to_string(),
+                },
+            }],
+            &[TShirtOrderInput {
+                size: TShirtSize::L,
+                quantity: 1,
+            }],
+        )
+        .expect("save registration")
+        .expect("person still has items");
+
+        assert_eq!(saved.person.state, "FL");
+        assert!(saved.person.is_club_member);
+        assert_eq!(saved.person.fees_paid_cents, 20000);
+        assert_eq!(saved.vehicles.len(), 2);
+        assert_eq!(saved.vehicles[0].car_number, 1);
+        assert_eq!(saved.vehicles[0].model, "Mustang GT");
+        assert_eq!(saved.vehicles[1].car_number, 3);
+        assert_eq!(saved.vendor_booths[0].quantity, 2);
+        assert_eq!(saved.vendor_booths[0].company_name, None);
+        assert_eq!(saved.tshirt_orders.len(), 1);
+        assert_eq!(saved.tshirt_orders[0].size, TShirtSize::L);
+        assert_eq!(saved.fees_due_cents, 2 * 1000 + 2 * 5000 + 2200);
+        assert_eq!(saved.refund_due_cents, 20000 - saved.fees_due_cents);
+        assert_eq!(get_next_car_number(&db).expect("next car"), 4);
+
+        // Saving with a bad new vehicle rolls back without consuming car #4.
+        let err = save_person_registration(
+            &mut db,
+            created.person.id,
+            &updated_input,
+            0,
+            &[
+                VehicleSyncInput {
+                    id: None,
+                    input: VehicleInput {
+                        year: 1971,
+                        make: "Pontiac".to_string(),
+                        model: "GTO".to_string(),
+                        is_featured: false,
+                    },
+                },
+                VehicleSyncInput {
+                    id: None,
+                    input: VehicleInput {
+                        year: 99,
+                        make: "Bad".to_string(),
+                        model: "Car".to_string(),
+                        is_featured: false,
+                    },
+                },
+            ],
+            &[],
+            &[],
+        )
+        .expect_err("bad year must fail");
+        assert!(matches!(err, RegistrationError::InvalidYear(99)));
+        assert_eq!(get_next_car_number(&db).expect("car #4 unconsumed"), 4);
+        assert_eq!(
+            get_person(&db, created.person.id)
+                .expect("still intact")
+                .person
+                .fees_paid_cents,
+            20000
+        );
+
+        // Removing all items deletes the person and returns Ok(None).
+        let deleted =
+            save_person_registration(&mut db, created.person.id, &updated_input, 0, &[], &[], &[])
+                .expect("empty save deletes");
+        assert!(deleted.is_none());
+        assert!(list_people(&db).expect("empty list").is_empty());
+        assert_eq!(get_next_car_number(&db).expect("never reused"), 4);
+    }
+
+    #[test]
+    fn save_registration_rejects_foreign_item_ids_and_negative_paid() {
+        let dir = TempDir::new().expect("temp dir");
+        let mut db = ShowDatabase::create_new(&dir.path().join("foreign.sqlite")).expect("db");
+        let p1 = create_person(
+            &mut db,
+            &sample_person(false),
+            &InitialItems {
+                vehicles: vec![VehicleInput {
+                    year: 1965,
+                    make: "Ford".to_string(),
+                    model: "Mustang".to_string(),
+                    is_featured: false,
+                }],
+                ..InitialItems::default()
+            },
+        )
+        .expect("p1");
+        let p2 = create_person(
+            &mut db,
+            &sample_person(true),
+            &InitialItems {
+                vendor_booths: vec![VendorBoothInput {
+                    quantity: 1,
+                    company_name: None,
+                    description: "Parts".to_string(),
+                }],
+                ..InitialItems::default()
+            },
+        )
+        .expect("p2");
+
+        let err = save_person_registration(
+            &mut db,
+            p2.person.id,
+            &sample_person(true),
+            0,
+            &[VehicleSyncInput {
+                id: Some(p1.vehicles[0].id),
+                input: VehicleInput {
+                    year: 1966,
+                    make: "Ford".to_string(),
+                    model: "Hijack".to_string(),
+                    is_featured: false,
+                },
+            }],
+            &[],
+            &[],
+        )
+        .expect_err("must reject foreign vehicle id");
+        assert!(matches!(err, RegistrationError::VehicleNotFound(_)));
+
+        let err = create_person_with_paid(
+            &mut db,
+            &sample_person(false),
+            &InitialItems {
+                tshirt_orders: vec![TShirtOrderInput {
+                    size: TShirtSize::S,
+                    quantity: 1,
+                }],
+                ..InitialItems::default()
+            },
+            -1,
+        )
+        .expect_err("negative paid must fail");
+        assert!(matches!(
+            err,
+            RegistrationError::NegativeAmount("fees_paid_cents", -1)
+        ));
     }
 }

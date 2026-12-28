@@ -1,4 +1,4 @@
-import { Button, HorizontalBox, ListView, Palette, VerticalBox } from "std-widgets.slint";
+import { Button, CheckBox, ComboBox, HorizontalBox, ListView, Palette, ScrollView, VerticalBox } from "std-widgets.slint";
 
 export struct PeopleTableRow {
     id: string,
@@ -11,6 +11,77 @@ export struct PeopleTableRow {
     paid: string,
     due: string,
     due-overpaid: bool,
+}
+
+export struct PersonVehicleRow {
+    car-number-label: string,
+    year: string,
+    year-invalid: bool,
+    make: string,
+    make-invalid: bool,
+    model: string,
+    model-invalid: bool,
+    is-featured: bool,
+}
+
+export struct PersonBoothRow {
+    quantity: string,
+    quantity-invalid: bool,
+    company-name: string,
+    description: string,
+    description-invalid: bool,
+}
+
+component FormTextInput inherits Rectangle {
+    in-out property <string> text;
+    in property <string> label;
+    in property <bool> invalid: false;
+    in property <string> placeholder: "";
+    in property <TextHorizontalAlignment> horizontal-alignment: left;
+
+    callback edited(value: string);
+    callback focus-lost();
+
+    height: 30px;
+    border-radius: 4px;
+    border-width: root.invalid ? 2px : 1px;
+    border-color: root.invalid ? #c0392b : Palette.border;
+    background: root.invalid ? #f8d7da : Palette.control-background;
+
+    if root.text == "" && root.placeholder != "" : Text {
+        x: 8px;
+        width: parent.width - 16px;
+        height: parent.height;
+        text: root.placeholder;
+        horizontal-alignment: root.horizontal-alignment;
+        vertical-alignment: center;
+        color: root.invalid ? #721c24 : Palette.foreground;
+        opacity: 0.45;
+        overflow: elide;
+    }
+
+    TextInput {
+        x: 8px;
+        width: parent.width - 16px;
+        height: parent.height;
+        text <=> root.text;
+        single-line: true;
+        horizontal-alignment: root.horizontal-alignment;
+        vertical-alignment: center;
+        color: root.invalid ? #721c24 : Palette.foreground;
+        accessible-role: text-input;
+        accessible-label: root.label;
+
+        edited => {
+            root.edited(self.text);
+        }
+
+        changed has-focus => {
+            if !self.has-focus {
+                root.focus-lost();
+            }
+        }
+    }
 }
 
 component TooltipButton inherits Rectangle {
@@ -151,6 +222,8 @@ component TabHeader inherits Rectangle {
 component PriceField inherits HorizontalBox {
     in property <string> label;
     in property <length> label-width: 190px;
+    in property <length> input-max-width: 180px;
+    in property <TextHorizontalAlignment> horizontal-alignment: right;
     in-out property <string> text;
     in property <bool> invalid: false;
     in property <string> tooltip;
@@ -159,7 +232,7 @@ component PriceField inherits HorizontalBox {
     callback focus-lost();
 
     padding: 0px;
-    spacing: 12px;
+    spacing: root.label-width > 0px ? 12px : 0px;
     min-height: 32px;
 
     Text {
@@ -172,7 +245,7 @@ component PriceField inherits HorizontalBox {
     input-box := Rectangle {
         horizontal-stretch: 1;
         min-width: 110px;
-        max-width: 180px;
+        max-width: root.input-max-width;
         height: 32px;
         border-radius: 4px;
         border-width: root.invalid ? 2px : 1px;
@@ -197,6 +270,7 @@ component PriceField inherits HorizontalBox {
                 text <=> root.text;
                 single-line: true;
                 horizontal-stretch: 1;
+                horizontal-alignment: root.horizontal-alignment;
                 vertical-alignment: center;
                 color: root.invalid ? #721c24 : Palette.foreground;
                 accessible-role: text-input;
@@ -295,15 +369,18 @@ component ReadOnlyCheckbox inherits Rectangle {
     accessible-checked: root.checked;
     accessible-enabled: false;
 
-    if root.checked : Text {
+    if root.checked : Path {
         width: 100%;
         height: 100%;
-        text: "✓";
-        font-size: 11px;
-        font-weight: 700;
-        color: #ffffff;
-        horizontal-alignment: center;
-        vertical-alignment: center;
+        viewbox-width: 16;
+        viewbox-height: 16;
+        stroke: #ffffff;
+        stroke-width: 2px;
+        fill: transparent;
+
+        MoveTo { x: 3; y: 8.5; }
+        LineTo { x: 6.5; y: 12; }
+        LineTo { x: 13; y: 4.5; }
     }
 }
 
@@ -343,7 +420,49 @@ export component AppWindow inherits Window {
 
     in-out property <bool> unsaved-modal-visible: false;
     in-out property <bool> error-modal-visible: false;
+    in-out property <string> error-modal-title: "Error";
     in-out property <string> error-modal-message: "";
+
+    in-out property <bool> person-dialog-visible: false;
+    in-out property <string> person-dialog-title: "Add Person";
+    in-out property <bool> person-dialog-dirty: false;
+    in-out property <[string]> person-state-options: [];
+    in-out property <int> person-state-index: 9;
+    in-out property <string> person-first-name: "";
+    in-out property <bool> person-first-name-invalid: false;
+    in-out property <string> person-last-name: "";
+    in-out property <bool> person-last-name-invalid: false;
+    in-out property <string> person-street-address: "";
+    in-out property <bool> person-street-address-invalid: false;
+    in-out property <string> person-city: "";
+    in-out property <bool> person-city-invalid: false;
+    in-out property <string> person-zip: "";
+    in-out property <bool> person-zip-invalid: false;
+    in-out property <string> person-phone: "";
+    in-out property <bool> person-phone-invalid: false;
+    in-out property <string> person-email: "";
+    in-out property <bool> person-email-invalid: false;
+    in-out property <bool> person-is-club-member: false;
+    in-out property <string> person-paid: "0.00";
+    in-out property <bool> person-paid-invalid: false;
+    in-out property <string> person-owed-text: "$0.00";
+    in-out property <string> person-due-text: "$0.00";
+    in-out property <bool> person-due-overpaid: false;
+    in-out property <[PersonVehicleRow]> person-vehicles: [];
+    in-out property <[PersonBoothRow]> person-booths: [];
+    in-out property <string> person-tshirt-s: "0";
+    in-out property <bool> person-tshirt-s-invalid: false;
+    in-out property <string> person-tshirt-m: "0";
+    in-out property <bool> person-tshirt-m-invalid: false;
+    in-out property <string> person-tshirt-l: "0";
+    in-out property <bool> person-tshirt-l-invalid: false;
+    in-out property <string> person-tshirt-xl: "0";
+    in-out property <bool> person-tshirt-xl-invalid: false;
+    in-out property <string> person-tshirt-xxl: "0";
+    in-out property <bool> person-tshirt-xxl-invalid: false;
+    in-out property <string> person-tshirt-xxxl: "0";
+    in-out property <bool> person-tshirt-xxxl-invalid: false;
+    in-out property <bool> person-delete-confirm-visible: false;
 
     in-out property <string> active-tooltip: "";
     in-out property <bool> tooltip-visible: false;
@@ -370,7 +489,7 @@ export component AppWindow inherits Window {
     in property <string> people-tab-tooltip: "View registered people, item counts, and payment balances.";
 
     in property <string> add-person-button-label: "Add Person...";
-    in property <string> add-person-button-tooltip: "Add a new person registration (coming soon).";
+    in property <string> add-person-button-tooltip: "Add a new person registration.";
 
     in-out property <[PeopleTableRow]> people-rows: [];
     in-out property <int> people-sort-column: 0;
@@ -398,7 +517,27 @@ export component AppWindow inherits Window {
     callback config-reset-clicked();
 
     callback people-header-clicked(column: int);
+    callback people-row-clicked(id: string);
     callback add-person-clicked();
+
+    callback person-text-edited(field: int, value: string);
+    callback person-phone-blur();
+    callback person-paid-blur();
+    callback person-state-selected(index: int);
+    callback person-member-toggled(checked: bool);
+    callback person-add-vehicle();
+    callback person-remove-vehicle(index: int);
+    callback person-vehicle-edited(index: int, field: int, value: string);
+    callback person-vehicle-featured-toggled(index: int, checked: bool);
+    callback person-add-booth();
+    callback person-remove-booth(index: int);
+    callback person-booth-edited(index: int, field: int, value: string);
+    callback person-tshirt-edited(size-index: int, value: string);
+    callback person-save-clicked();
+    callback person-reset-clicked();
+    callback person-cancel-clicked();
+    callback person-delete-confirm-cancel();
+    callback person-delete-confirm-delete();
 
     callback unsaved-cancel-clicked();
     callback unsaved-save-clicked();
@@ -724,6 +863,7 @@ export component AppWindow inherits Window {
                             width: parent.width - 16px;
                             height: parent.height;
                             text: root.config-next-car-number;
+                            horizontal-alignment: right;
                             vertical-alignment: center;
                             color: Palette.foreground;
                             opacity: 0.85;
@@ -821,7 +961,7 @@ export component AppWindow inherits Window {
                 TooltipButton {
                     text: root.add-person-button-label;
                     tooltip: root.add-person-button-tooltip;
-                    enabled: false;
+                    enabled: true;
                     clicked => { root.add-person-clicked(); }
                     hover-changed(hovered, text, ax, ay, ah) => {
                         root.update-tooltip(hovered, text, ax, ay, ah);
@@ -1003,9 +1143,26 @@ export component AppWindow inherits Window {
 
                             for row[idx] in root.people-rows : Rectangle {
                                 height: 34px;
-                                background: Math.mod(idx, 2) == 1
-                                    ? Palette.alternate-background
-                                    : Palette.control-background;
+                                background: row-touch.has-hover
+                                    ? #00000012
+                                    : (Math.mod(idx, 2) == 1
+                                        ? Palette.alternate-background
+                                        : Palette.control-background);
+
+                                row-touch := TouchArea {
+                                    width: 100%;
+                                    height: 100%;
+                                    mouse-cursor: pointer;
+                                    accessible-role: button;
+                                    accessible-label: "People row " + idx;
+                                    accessible-description: "Edit " + row.name;
+                                    accessible-action-default => {
+                                        root.people-row-clicked(row.id);
+                                    }
+                                    clicked => {
+                                        root.people-row-clicked(row.id);
+                                    }
+                                }
 
                                 HorizontalLayout {
                                     padding-left: 8px;
@@ -1169,6 +1326,817 @@ export component AppWindow inherits Window {
         }
     }
 
+    // In-window Add/Edit Person dialog modal
+    if root.person-dialog-visible : Rectangle {
+        x: 0px;
+        y: 0px;
+        width: 100%;
+        height: 100%;
+        background: #00000066;
+
+        TouchArea {
+            width: 100%;
+            height: 100%;
+        }
+
+        person-scope := FocusScope {
+            width: 100%;
+            height: 100%;
+
+            init => {
+                self.focus();
+            }
+
+            key-pressed(event) => {
+                if event.text == Key.Escape
+                    && !root.person-delete-confirm-visible
+                    && !root.error-modal-visible
+                {
+                    root.person-cancel-clicked();
+                    return accept;
+                }
+                return reject;
+            }
+
+            Rectangle {
+                width: min(780px, root.width - 36px);
+                height: min(640px, root.height - 32px);
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                background: Palette.background;
+                border-radius: 8px;
+                border-width: 1px;
+                border-color: Palette.border;
+                drop-shadow-blur: 16px;
+                drop-shadow-offset-y: 4px;
+                drop-shadow-color: #00000060;
+                clip: true;
+
+                VerticalLayout {
+                    spacing: 0px;
+
+                    // Dialog Header
+                    Rectangle {
+                        height: 46px;
+                        background: Palette.alternate-background;
+                        border-width: 1px;
+                        border-color: Palette.border;
+
+                        HorizontalBox {
+                            padding-left: 16px;
+                            padding-right: 16px;
+                            padding-top: 0px;
+                            padding-bottom: 0px;
+
+                            Text {
+                                text: root.person-dialog-title;
+                                font-size: 18px;
+                                font-weight: 600;
+                                vertical-alignment: center;
+                                color: Palette.foreground;
+                            }
+                        }
+                    }
+
+                    // Scrollable Form Body
+                    ScrollView {
+                        vertical-stretch: 1;
+                        horizontal-stretch: 1;
+
+                        VerticalBox {
+                            padding: 16px;
+                            spacing: 14px;
+                            alignment: start;
+
+                            // Contact Information
+                            Text {
+                                text: "Contact Information";
+                                font-size: 14px;
+                                font-weight: 600;
+                                color: Palette.foreground;
+                            }
+
+                            HorizontalLayout {
+                                spacing: 12px;
+
+                                VerticalLayout {
+                                    horizontal-stretch: 1;
+                                    spacing: 4px;
+                                    Text { text: "First Name *"; font-size: 12px; color: Palette.foreground; }
+                                    FormTextInput {
+                                        label: "First Name";
+                                        text <=> root.person-first-name;
+                                        invalid: root.person-first-name-invalid;
+                                        edited(v) => { root.person-text-edited(0, v); }
+                                    }
+                                }
+
+                                VerticalLayout {
+                                    horizontal-stretch: 1;
+                                    spacing: 4px;
+                                    Text { text: "Last Name *"; font-size: 12px; color: Palette.foreground; }
+                                    FormTextInput {
+                                        label: "Last Name";
+                                        text <=> root.person-last-name;
+                                        invalid: root.person-last-name-invalid;
+                                        edited(v) => { root.person-text-edited(1, v); }
+                                    }
+                                }
+                            }
+
+                            VerticalLayout {
+                                spacing: 4px;
+                                Text { text: "Street Address *"; font-size: 12px; color: Palette.foreground; }
+                                FormTextInput {
+                                    label: "Street Address";
+                                    text <=> root.person-street-address;
+                                    invalid: root.person-street-address-invalid;
+                                    edited(v) => { root.person-text-edited(2, v); }
+                                }
+                            }
+
+                            HorizontalLayout {
+                                spacing: 12px;
+
+                                VerticalLayout {
+                                    horizontal-stretch: 2;
+                                    spacing: 4px;
+                                    Text { text: "City *"; font-size: 12px; color: Palette.foreground; }
+                                    FormTextInput {
+                                        label: "City";
+                                        text <=> root.person-city;
+                                        invalid: root.person-city-invalid;
+                                        edited(v) => { root.person-text-edited(3, v); }
+                                    }
+                                }
+
+                                VerticalLayout {
+                                    horizontal-stretch: 2;
+                                    spacing: 4px;
+                                    Text { text: "State *"; font-size: 12px; color: Palette.foreground; }
+                                    ComboBox {
+                                        height: 30px;
+                                        model: root.person-state-options;
+                                        current-index <=> root.person-state-index;
+                                        accessible-label: "State";
+                                        selected => {
+                                            root.person-state-selected(self.current-index);
+                                        }
+                                    }
+                                }
+
+                                VerticalLayout {
+                                    horizontal-stretch: 1;
+                                    spacing: 4px;
+                                    Text { text: "ZIP *"; font-size: 12px; color: Palette.foreground; }
+                                    FormTextInput {
+                                        label: "ZIP";
+                                        placeholder: "32801";
+                                        text <=> root.person-zip;
+                                        invalid: root.person-zip-invalid;
+                                        edited(v) => { root.person-text-edited(4, v); }
+                                    }
+                                }
+                            }
+
+                            HorizontalLayout {
+                                spacing: 12px;
+
+                                VerticalLayout {
+                                    horizontal-stretch: 1;
+                                    spacing: 4px;
+                                    Text { text: "Phone *"; font-size: 12px; color: Palette.foreground; }
+                                    FormTextInput {
+                                        label: "Phone";
+                                        placeholder: "555-123-4567";
+                                        text <=> root.person-phone;
+                                        invalid: root.person-phone-invalid;
+                                        edited(v) => { root.person-text-edited(5, v); }
+                                        focus-lost => { root.person-phone-blur(); }
+                                    }
+                                }
+
+                                VerticalLayout {
+                                    horizontal-stretch: 2;
+                                    spacing: 4px;
+                                    Text { text: "Email *"; font-size: 12px; color: Palette.foreground; }
+                                    FormTextInput {
+                                        label: "Email";
+                                        placeholder: "name@example.com";
+                                        text <=> root.person-email;
+                                        invalid: root.person-email-invalid;
+                                        edited(v) => { root.person-text-edited(6, v); }
+                                    }
+                                }
+                            }
+
+                            CheckBox {
+                                text: "Local Club Member";
+                                checked <=> root.person-is-club-member;
+                                accessible-label: "Local Club Member";
+                                toggled => {
+                                    root.person-member-toggled(self.checked);
+                                }
+                            }
+
+                            // Divider
+                            Rectangle { height: 1px; background: Palette.border; opacity: 0.6; }
+
+                            // Vehicles
+                            HorizontalLayout {
+                                spacing: 12px;
+                                Text {
+                                    text: "Vehicles";
+                                    font-size: 14px;
+                                    font-weight: 600;
+                                    vertical-alignment: center;
+                                    color: Palette.foreground;
+                                }
+                                Rectangle { horizontal-stretch: 1; }
+                                Button {
+                                    text: "+ Add Vehicle";
+                                    clicked => { root.person-add-vehicle(); }
+                                }
+                            }
+
+                            if root.person-vehicles.length == 0 : Text {
+                                text: "No vehicles added.";
+                                font-size: 12px;
+                                color: Palette.foreground;
+                                opacity: 0.65;
+                            }
+
+                            if root.person-vehicles.length > 0 : HorizontalLayout {
+                                spacing: 8px;
+                                Text {
+                                    width: 64px;
+                                    text: "Car #";
+                                    font-size: 12px;
+                                    font-weight: 600;
+                                    horizontal-alignment: right;
+                                    color: Palette.foreground;
+                                    opacity: 0.8;
+                                }
+                                Text {
+                                    width: 72px;
+                                    text: "Year *";
+                                    font-size: 12px;
+                                    font-weight: 600;
+                                    horizontal-alignment: right;
+                                    color: Palette.foreground;
+                                    opacity: 0.8;
+                                }
+                                Text {
+                                    min-width: 0px;
+                                    preferred-width: 0px;
+                                    horizontal-stretch: 1;
+                                    text: "Make *";
+                                    font-size: 12px;
+                                    font-weight: 600;
+                                    horizontal-alignment: left;
+                                    color: Palette.foreground;
+                                    opacity: 0.8;
+                                }
+                                Text {
+                                    min-width: 0px;
+                                    preferred-width: 0px;
+                                    horizontal-stretch: 1;
+                                    text: "Model *";
+                                    font-size: 12px;
+                                    font-weight: 600;
+                                    horizontal-alignment: left;
+                                    color: Palette.foreground;
+                                    opacity: 0.8;
+                                }
+                                Text {
+                                    width: 84px;
+                                    text: "Featured";
+                                    font-size: 12px;
+                                    font-weight: 600;
+                                    horizontal-alignment: left;
+                                    color: Palette.foreground;
+                                    opacity: 0.8;
+                                }
+                                Rectangle { width: 72px; }
+                            }
+
+                            for veh[vi] in root.person-vehicles : HorizontalLayout {
+                                spacing: 8px;
+
+                                Rectangle {
+                                    width: 64px;
+                                    height: 30px;
+                                    border-radius: 4px;
+                                    border-width: 1px;
+                                    border-color: Palette.border;
+                                    background: Palette.alternate-background;
+                                    Text {
+                                        x: 6px;
+                                        width: parent.width - 12px;
+                                        height: parent.height;
+                                        text: veh.car-number-label;
+                                        font-size: 12px;
+                                        horizontal-alignment: right;
+                                        vertical-alignment: center;
+                                        color: Palette.foreground;
+                                    }
+                                }
+
+                                FormTextInput {
+                                    width: 72px;
+                                    label: "Vehicle Year";
+                                    placeholder: "Year";
+                                    horizontal-alignment: right;
+                                    text: veh.year;
+                                    invalid: veh.year-invalid;
+                                    edited(v) => { root.person-vehicle-edited(vi, 0, v); }
+                                }
+
+                                FormTextInput {
+                                    min-width: 0px;
+                                    preferred-width: 0px;
+                                    horizontal-stretch: 1;
+                                    label: "Vehicle Make";
+                                    placeholder: "Make";
+                                    text: veh.make;
+                                    invalid: veh.make-invalid;
+                                    edited(v) => { root.person-vehicle-edited(vi, 1, v); }
+                                }
+
+                                FormTextInput {
+                                    min-width: 0px;
+                                    preferred-width: 0px;
+                                    horizontal-stretch: 1;
+                                    label: "Vehicle Model";
+                                    placeholder: "Model";
+                                    text: veh.model;
+                                    invalid: veh.model-invalid;
+                                    edited(v) => { root.person-vehicle-edited(vi, 2, v); }
+                                }
+
+                                CheckBox {
+                                    width: 84px;
+                                    text: "Featured";
+                                    checked: veh.is-featured;
+                                    toggled => { root.person-vehicle-featured-toggled(vi, self.checked); }
+                                }
+
+                                Button {
+                                    width: 72px;
+                                    text: "Remove";
+                                    clicked => { root.person-remove-vehicle(vi); }
+                                }
+                            }
+
+                            // Divider
+                            Rectangle { height: 1px; background: Palette.border; opacity: 0.6; }
+
+                            // Vendor Booths
+                            HorizontalLayout {
+                                spacing: 12px;
+                                Text {
+                                    text: "Vendor Booths";
+                                    font-size: 14px;
+                                    font-weight: 600;
+                                    vertical-alignment: center;
+                                    color: Palette.foreground;
+                                }
+                                Rectangle { horizontal-stretch: 1; }
+                                Button {
+                                    text: "+ Add Booth";
+                                    clicked => { root.person-add-booth(); }
+                                }
+                            }
+
+                            if root.person-booths.length == 0 : Text {
+                                text: "No vendor booths added.";
+                                font-size: 12px;
+                                color: Palette.foreground;
+                                opacity: 0.65;
+                            }
+
+                            if root.person-booths.length > 0 : HorizontalLayout {
+                                spacing: 8px;
+                                Text {
+                                    width: 60px;
+                                    text: "Qty *";
+                                    font-size: 12px;
+                                    font-weight: 600;
+                                    horizontal-alignment: right;
+                                    color: Palette.foreground;
+                                    opacity: 0.8;
+                                }
+                                Text {
+                                    min-width: 0px;
+                                    preferred-width: 0px;
+                                    horizontal-stretch: 1;
+                                    text: "Company (optional)";
+                                    font-size: 12px;
+                                    font-weight: 600;
+                                    horizontal-alignment: left;
+                                    color: Palette.foreground;
+                                    opacity: 0.8;
+                                }
+                                Text {
+                                    min-width: 0px;
+                                    preferred-width: 0px;
+                                    horizontal-stretch: 2;
+                                    text: "Description *";
+                                    font-size: 12px;
+                                    font-weight: 600;
+                                    horizontal-alignment: left;
+                                    color: Palette.foreground;
+                                    opacity: 0.8;
+                                }
+                                Rectangle { width: 72px; }
+                            }
+
+                            for booth[bi] in root.person-booths : HorizontalLayout {
+                                spacing: 8px;
+
+                                FormTextInput {
+                                    width: 60px;
+                                    label: "Booth Quantity";
+                                    placeholder: "Qty";
+                                    horizontal-alignment: right;
+                                    text: booth.quantity;
+                                    invalid: booth.quantity-invalid;
+                                    edited(v) => { root.person-booth-edited(bi, 0, v); }
+                                }
+
+                                FormTextInput {
+                                    min-width: 0px;
+                                    preferred-width: 0px;
+                                    horizontal-stretch: 1;
+                                    label: "Company Name";
+                                    placeholder: "Company (optional)";
+                                    text: booth.company-name;
+                                    edited(v) => { root.person-booth-edited(bi, 1, v); }
+                                }
+
+                                FormTextInput {
+                                    min-width: 0px;
+                                    preferred-width: 0px;
+                                    horizontal-stretch: 2;
+                                    label: "Booth Description";
+                                    placeholder: "Description *";
+                                    text: booth.description;
+                                    invalid: booth.description-invalid;
+                                    edited(v) => { root.person-booth-edited(bi, 2, v); }
+                                }
+
+                                Button {
+                                    width: 72px;
+                                    text: "Remove";
+                                    clicked => { root.person-remove-booth(bi); }
+                                }
+                            }
+
+                            // Divider
+                            Rectangle { height: 1px; background: Palette.border; opacity: 0.6; }
+
+                            // T-Shirt Orders (Fixed 6-size grid)
+                            Text {
+                                text: "T-Shirt Orders (0 = none)";
+                                font-size: 14px;
+                                font-weight: 600;
+                                color: Palette.foreground;
+                            }
+
+                            HorizontalLayout {
+                                spacing: 16px;
+                                HorizontalLayout {
+                                    horizontal-stretch: 1;
+                                    spacing: 8px;
+                                    Text { text: "S"; width: 42px; vertical-alignment: center; color: Palette.foreground; }
+                                    FormTextInput {
+                                        horizontal-stretch: 1;
+                                        label: "T-Shirt S Quantity";
+                                        horizontal-alignment: right;
+                                        text <=> root.person-tshirt-s;
+                                        invalid: root.person-tshirt-s-invalid;
+                                        edited(v) => { root.person-tshirt-edited(0, v); }
+                                    }
+                                }
+                                HorizontalLayout {
+                                    horizontal-stretch: 1;
+                                    spacing: 8px;
+                                    Text { text: "M"; width: 42px; vertical-alignment: center; color: Palette.foreground; }
+                                    FormTextInput {
+                                        horizontal-stretch: 1;
+                                        label: "T-Shirt M Quantity";
+                                        horizontal-alignment: right;
+                                        text <=> root.person-tshirt-m;
+                                        invalid: root.person-tshirt-m-invalid;
+                                        edited(v) => { root.person-tshirt-edited(1, v); }
+                                    }
+                                }
+                                HorizontalLayout {
+                                    horizontal-stretch: 1;
+                                    spacing: 8px;
+                                    Text { text: "L"; width: 42px; vertical-alignment: center; color: Palette.foreground; }
+                                    FormTextInput {
+                                        horizontal-stretch: 1;
+                                        label: "T-Shirt L Quantity";
+                                        horizontal-alignment: right;
+                                        text <=> root.person-tshirt-l;
+                                        invalid: root.person-tshirt-l-invalid;
+                                        edited(v) => { root.person-tshirt-edited(2, v); }
+                                    }
+                                }
+                            }
+
+                            HorizontalLayout {
+                                spacing: 16px;
+                                HorizontalLayout {
+                                    horizontal-stretch: 1;
+                                    spacing: 8px;
+                                    Text { text: "XL"; width: 42px; vertical-alignment: center; color: Palette.foreground; }
+                                    FormTextInput {
+                                        horizontal-stretch: 1;
+                                        label: "T-Shirt XL Quantity";
+                                        horizontal-alignment: right;
+                                        text <=> root.person-tshirt-xl;
+                                        invalid: root.person-tshirt-xl-invalid;
+                                        edited(v) => { root.person-tshirt-edited(3, v); }
+                                    }
+                                }
+                                HorizontalLayout {
+                                    horizontal-stretch: 1;
+                                    spacing: 8px;
+                                    Text { text: "XXL"; width: 42px; vertical-alignment: center; color: Palette.foreground; }
+                                    FormTextInput {
+                                        horizontal-stretch: 1;
+                                        label: "T-Shirt XXL Quantity";
+                                        horizontal-alignment: right;
+                                        text <=> root.person-tshirt-xxl;
+                                        invalid: root.person-tshirt-xxl-invalid;
+                                        edited(v) => { root.person-tshirt-edited(4, v); }
+                                    }
+                                }
+                                HorizontalLayout {
+                                    horizontal-stretch: 1;
+                                    spacing: 8px;
+                                    Text { text: "XXXL"; width: 42px; vertical-alignment: center; color: Palette.foreground; }
+                                    FormTextInput {
+                                        horizontal-stretch: 1;
+                                        label: "T-Shirt XXXL Quantity";
+                                        horizontal-alignment: right;
+                                        text <=> root.person-tshirt-xxxl;
+                                        invalid: root.person-tshirt-xxxl-invalid;
+                                        edited(v) => { root.person-tshirt-edited(5, v); }
+                                    }
+                                }
+                            }
+
+                            // Divider
+                            Rectangle { height: 1px; background: Palette.border; opacity: 0.6; }
+
+                            // Payment Summary
+                            Text {
+                                text: "Payment Summary";
+                                font-size: 14px;
+                                font-weight: 600;
+                                color: Palette.foreground;
+                            }
+
+                            HorizontalLayout {
+                                spacing: 20px;
+
+                                VerticalLayout {
+                                    horizontal-stretch: 1;
+                                    spacing: 4px;
+                                    Text {
+                                        text: "Amount Paid";
+                                        font-size: 12px;
+                                        horizontal-alignment: right;
+                                        color: Palette.foreground;
+                                    }
+                                    PriceField {
+                                        label: "";
+                                        label-width: 0px;
+                                        input-max-width: 1000px;
+                                        horizontal-alignment: right;
+                                        text <=> root.person-paid;
+                                        invalid: root.person-paid-invalid;
+                                        tooltip: "Total amount paid by this person (dollars and cents).";
+                                        edited(v) => { root.person-text-edited(7, v); }
+                                        focus-lost => { root.person-paid-blur(); }
+                                    }
+                                }
+
+                                VerticalLayout {
+                                    horizontal-stretch: 1;
+                                    spacing: 4px;
+                                    Text {
+                                        text: "Amount Owed (read-only)";
+                                        font-size: 12px;
+                                        horizontal-alignment: right;
+                                        color: Palette.foreground;
+                                    }
+                                    Rectangle {
+                                        height: 32px;
+                                        border-radius: 4px;
+                                        border-width: 1px;
+                                        border-color: Palette.border;
+                                        background: Palette.alternate-background;
+                                        Text {
+                                            x: 8px;
+                                            width: parent.width - 16px;
+                                            height: parent.height;
+                                            text: root.person-owed-text;
+                                            horizontal-alignment: right;
+                                            vertical-alignment: center;
+                                            color: Palette.foreground;
+                                            accessible-role: text;
+                                            accessible-label: "Amount Owed";
+                                        }
+                                    }
+                                }
+
+                                VerticalLayout {
+                                    horizontal-stretch: 1;
+                                    spacing: 4px;
+                                    Text {
+                                        text: "Amount Due (read-only)";
+                                        font-size: 12px;
+                                        horizontal-alignment: right;
+                                        color: Palette.foreground;
+                                    }
+                                    Rectangle {
+                                        height: 32px;
+                                        border-radius: 4px;
+                                        border-width: 1px;
+                                        border-color: Palette.border;
+                                        background: Palette.alternate-background;
+                                        Text {
+                                            x: 8px;
+                                            width: parent.width - 16px;
+                                            height: parent.height;
+                                            text: root.person-due-text;
+                                            horizontal-alignment: right;
+                                            font-weight: root.person-due-overpaid ? 700 : 400;
+                                            color: root.person-due-overpaid ? #c0392b : Palette.foreground;
+                                            vertical-alignment: center;
+                                            accessible-role: text;
+                                            accessible-label: "Amount Due";
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Dialog Footer Action Bar
+                    Rectangle {
+                        height: 56px;
+                        background: Palette.alternate-background;
+                        border-width: 1px;
+                        border-color: Palette.border;
+
+                        HorizontalBox {
+                            padding-left: 16px;
+                            padding-right: 16px;
+                            padding-top: 10px;
+                            padding-bottom: 10px;
+                            spacing: 12px;
+
+                            TooltipButton {
+                                text: "Save";
+                                tooltip: "Save this person registration to the show database.";
+                                primary: true;
+                                enabled: root.person-dialog-dirty;
+                                min-width: 96px;
+                                clicked => { root.person-save-clicked(); }
+                                hover-changed(hovered, text, ax, ay, ah) => {
+                                    root.update-tooltip(hovered, text, ax, ay, ah);
+                                }
+                            }
+
+                            TooltipButton {
+                                text: "Reset";
+                                tooltip: "Revert all fields in this dialog to their initial values.";
+                                enabled: root.person-dialog-dirty;
+                                min-width: 96px;
+                                clicked => { root.person-reset-clicked(); }
+                                hover-changed(hovered, text, ax, ay, ah) => {
+                                    root.update-tooltip(hovered, text, ax, ay, ah);
+                                }
+                            }
+
+                            Rectangle {
+                                horizontal-stretch: 1;
+                            }
+
+                            TooltipButton {
+                                text: "Cancel";
+                                tooltip: "Close this dialog without saving changes.";
+                                min-width: 96px;
+                                clicked => { root.person-cancel-clicked(); }
+                                hover-changed(hovered, text, ax, ay, ah) => {
+                                    root.update-tooltip(hovered, text, ax, ay, ah);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // In-window confirmation modal for deleting a person whose items were all removed
+    if root.person-delete-confirm-visible : Rectangle {
+        x: 0px;
+        y: 0px;
+        width: 100%;
+        height: 100%;
+        background: #00000066;
+
+        TouchArea {
+            width: 100%;
+            height: 100%;
+        }
+
+        delete-scope := FocusScope {
+            width: 100%;
+            height: 100%;
+
+            init => {
+                self.focus();
+            }
+
+            key-pressed(event) => {
+                if event.text == Key.Escape {
+                    root.person-delete-confirm-cancel();
+                    return accept;
+                }
+                if event.text == Key.Tab {
+                    return accept;
+                }
+                return reject;
+            }
+
+            Rectangle {
+                width: min(460px, root.width - 48px);
+                height: delete-content.preferred-height;
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                background: Palette.background;
+                border-radius: 8px;
+                border-width: 1px;
+                border-color: Palette.border;
+                drop-shadow-blur: 16px;
+                drop-shadow-offset-y: 4px;
+                drop-shadow-color: #00000060;
+
+                delete-content := VerticalBox {
+                    padding: 20px;
+                    spacing: 16px;
+
+                    Text {
+                        text: "Delete Person?";
+                        font-size: 18px;
+                        font-weight: 600;
+                        color: Palette.foreground;
+                    }
+
+                    Text {
+                        text: "Removing all items will delete this person. Continue?";
+                        wrap: word-wrap;
+                        color: Palette.foreground;
+                    }
+
+                    HorizontalBox {
+                        padding: 0px;
+                        spacing: 10px;
+                        alignment: end;
+
+                        TooltipButton {
+                            text: "Keep Editing";
+                            tooltip: "Return to the person dialog without deleting this person.";
+                            min-width: 112px;
+                            clicked => { root.person-delete-confirm-cancel(); }
+                            hover-changed(hovered, text, ax, ay, ah) => {
+                                root.update-tooltip(hovered, text, ax, ay, ah);
+                            }
+                        }
+
+                        TooltipButton {
+                            text: "Delete";
+                            tooltip: "Delete this person from the show database.";
+                            primary: true;
+                            min-width: 96px;
+                            clicked => { root.person-delete-confirm-delete(); }
+                            hover-changed(hovered, text, ax, ay, ah) => {
+                                root.update-tooltip(hovered, text, ax, ay, ah);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     // In-window unsaved-changes confirmation modal
     if root.unsaved-modal-visible : Rectangle {
         x: 0px;
@@ -1322,7 +2290,7 @@ export component AppWindow inherits Window {
                     spacing: 16px;
 
                     Text {
-                        text: "Configuration Error";
+                        text: root.error-modal-title;
                         font-size: 18px;
                         font-weight: 600;
                         color: Palette.foreground;

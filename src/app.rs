@@ -6,9 +6,12 @@ use slint::{ComponentHandle, ModelRc, VecModel};
 use crate::config_form::{ConfigField, ConfigFormState};
 use crate::dialogs::{SystemDialogs, database_file_filters};
 use crate::people_table::{PeopleSortColumn, PeopleTableState, PersonRowData};
+use crate::person_form::{
+    BoothField, PersonFormState, PersonTextField, ValidatedPersonSave, VehicleField, state_names,
+};
 use crate::registration::{
-    RegistrationError, ShowPrices, get_next_car_number, get_show_prices, list_people,
-    update_show_prices,
+    RegistrationError, ShowPrices, create_person_with_paid, delete_person, get_next_car_number,
+    get_person, get_show_prices, list_people, save_person_registration, update_show_prices,
 };
 use crate::storage::{ShowDatabase, StorageError};
 
@@ -68,10 +71,126 @@ fn clear_tooltip(window: &AppWindow) {
     window.set_active_tooltip("".into());
 }
 
-fn show_error_modal(window: &AppWindow, message: String) {
+fn show_error_modal_titled(window: &AppWindow, title: &str, message: String) {
     clear_tooltip(window);
+    window.set_error_modal_title(title.into());
     window.set_error_modal_message(message.into());
     window.set_error_modal_visible(true);
+}
+
+fn show_error_modal(window: &AppWindow, message: String) {
+    show_error_modal_titled(window, "Configuration Error", message);
+}
+
+fn sync_person_vehicles(window: &AppWindow, form: &PersonFormState) {
+    let rows: Vec<PersonVehicleRow> = form
+        .vehicles
+        .iter()
+        .map(|v| PersonVehicleRow {
+            car_number_label: v.car_number_label().into(),
+            year: v.year.clone().into(),
+            year_invalid: v.year_invalid,
+            make: v.make.clone().into(),
+            make_invalid: v.make_invalid,
+            model: v.model.clone().into(),
+            model_invalid: v.model_invalid,
+            is_featured: v.is_featured,
+        })
+        .collect();
+    window.set_person_vehicles(ModelRc::new(VecModel::from(rows)));
+}
+
+fn sync_person_booths(window: &AppWindow, form: &PersonFormState) {
+    let rows: Vec<PersonBoothRow> = form
+        .booths
+        .iter()
+        .map(|b| PersonBoothRow {
+            quantity: b.quantity.clone().into(),
+            quantity_invalid: b.quantity_invalid,
+            company_name: b.company_name.clone().into(),
+            description: b.description.clone().into(),
+            description_invalid: b.description_invalid,
+        })
+        .collect();
+    window.set_person_booths(ModelRc::new(VecModel::from(rows)));
+}
+
+fn sync_person_fees_and_dirty(window: &AppWindow, form: &PersonFormState) {
+    window.set_person_owed_text(form.owed_text.clone().into());
+    window.set_person_due_text(form.due_text.clone().into());
+    window.set_person_due_overpaid(form.is_overpaid);
+    window.set_person_dialog_dirty(form.is_dirty());
+}
+
+fn sync_person_invalid_flags(window: &AppWindow, form: &PersonFormState) {
+    window.set_person_first_name_invalid(form.first_name_invalid);
+    window.set_person_last_name_invalid(form.last_name_invalid);
+    window.set_person_street_address_invalid(form.street_address_invalid);
+    window.set_person_city_invalid(form.city_invalid);
+    window.set_person_zip_invalid(form.zip_invalid);
+    window.set_person_phone_invalid(form.phone_invalid);
+    window.set_person_email_invalid(form.email_invalid);
+    window.set_person_paid_invalid(form.fees_paid_invalid);
+    window.set_person_tshirt_s_invalid(form.tshirt_invalid[0]);
+    window.set_person_tshirt_m_invalid(form.tshirt_invalid[1]);
+    window.set_person_tshirt_l_invalid(form.tshirt_invalid[2]);
+    window.set_person_tshirt_xl_invalid(form.tshirt_invalid[3]);
+    window.set_person_tshirt_xxl_invalid(form.tshirt_invalid[4]);
+    window.set_person_tshirt_xxxl_invalid(form.tshirt_invalid[5]);
+}
+
+fn sync_person_form_to_window(window: &AppWindow, form: &PersonFormState) {
+    window.set_person_dialog_title(form.title().into());
+    window.set_person_state_index(form.state_index as i32);
+    window.set_person_first_name(form.first_name.clone().into());
+    window.set_person_last_name(form.last_name.clone().into());
+    window.set_person_street_address(form.street_address.clone().into());
+    window.set_person_city(form.city.clone().into());
+    window.set_person_zip(form.zip.clone().into());
+    window.set_person_phone(form.phone.clone().into());
+    window.set_person_email(form.email.clone().into());
+    window.set_person_is_club_member(form.is_club_member);
+    window.set_person_paid(form.fees_paid.clone().into());
+    window.set_person_tshirt_s(form.tshirt_qtys[0].clone().into());
+    window.set_person_tshirt_m(form.tshirt_qtys[1].clone().into());
+    window.set_person_tshirt_l(form.tshirt_qtys[2].clone().into());
+    window.set_person_tshirt_xl(form.tshirt_qtys[3].clone().into());
+    window.set_person_tshirt_xxl(form.tshirt_qtys[4].clone().into());
+    window.set_person_tshirt_xxxl(form.tshirt_qtys[5].clone().into());
+    sync_person_invalid_flags(window, form);
+    sync_person_vehicles(window, form);
+    sync_person_booths(window, form);
+    sync_person_fees_and_dirty(window, form);
+}
+
+fn refresh_next_car_number(
+    window: &AppWindow,
+    active_db: &Rc<RefCell<Option<ShowDatabase>>>,
+    form_state: &Rc<RefCell<ConfigFormState>>,
+) {
+    let next_result = {
+        let borrow = active_db.borrow();
+        let Some(db) = borrow.as_ref() else {
+            return;
+        };
+        get_next_car_number(db)
+    };
+    if let Ok(next) = next_result {
+        form_state.borrow_mut().set_next_car_number(next);
+        window.set_config_next_car_number(next.to_string().into());
+    }
+}
+
+fn close_person_dialog(
+    window: &AppWindow,
+    person_form: &Rc<RefCell<Option<PersonFormState>>>,
+    pending_delete: &Rc<RefCell<Option<i64>>>,
+) {
+    *person_form.borrow_mut() = None;
+    *pending_delete.borrow_mut() = None;
+    window.set_person_delete_confirm_visible(false);
+    window.set_person_dialog_visible(false);
+    clear_tooltip(window);
 }
 
 fn tab_label(index: i32) -> Option<&'static str> {
@@ -274,12 +393,15 @@ fn reset_to_launch(
     active_db: &Rc<RefCell<Option<ShowDatabase>>>,
     form_state: &Rc<RefCell<ConfigFormState>>,
     people_state: &Rc<RefCell<PeopleTableState>>,
+    person_form: &Rc<RefCell<Option<PersonFormState>>>,
+    pending_delete: &Rc<RefCell<Option<i64>>>,
     pending_action: &Rc<RefCell<Option<PendingLeaveAction>>>,
 ) {
     if let Some(db) = active_db.borrow_mut().take() {
         let _ = db.close();
     }
     *pending_action.borrow_mut() = None;
+    close_person_dialog(window, person_form, pending_delete);
     let form = ConfigFormState::default();
     sync_form_to_window(window, &form);
     *form_state.borrow_mut() = form;
@@ -342,18 +464,29 @@ fn try_save_config(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn execute_leave_action(
     window: &AppWindow,
     active_db: &Rc<RefCell<Option<ShowDatabase>>>,
     form_state: &Rc<RefCell<ConfigFormState>>,
     people_state: &Rc<RefCell<PeopleTableState>>,
+    person_form: &Rc<RefCell<Option<PersonFormState>>>,
+    pending_delete: &Rc<RefCell<Option<i64>>>,
     pending_action: &Rc<RefCell<Option<PendingLeaveAction>>>,
     on_exit: &Rc<dyn Fn()>,
     action: PendingLeaveAction,
 ) {
     match action {
         PendingLeaveAction::CloseDatabase => {
-            reset_to_launch(window, active_db, form_state, people_state, pending_action);
+            reset_to_launch(
+                window,
+                active_db,
+                form_state,
+                people_state,
+                person_form,
+                pending_delete,
+                pending_action,
+            );
         }
         PendingLeaveAction::SwitchTab(index) => {
             apply_tab_switch(window, active_db, people_state, index, true);
@@ -374,7 +507,13 @@ pub fn wire_app(
     let active_db = Rc::new(RefCell::new(None));
     let form_state = Rc::new(RefCell::new(ConfigFormState::default()));
     let people_state = Rc::new(RefCell::new(PeopleTableState::default()));
+    let person_form: Rc<RefCell<Option<PersonFormState>>> = Rc::new(RefCell::new(None));
+    let pending_delete: Rc<RefCell<Option<i64>>> = Rc::new(RefCell::new(None));
     let pending_action = Rc::new(RefCell::new(None));
+
+    let state_options: Vec<slint::SharedString> =
+        state_names().into_iter().map(Into::into).collect();
+    window.set_person_state_options(ModelRc::new(VecModel::from(state_options)));
 
     {
         let window_weak = window.as_weak();
@@ -504,9 +643,556 @@ pub fn wire_app(
         });
     }
 
-    window.on_add_person_clicked(|| {
-        // Inactive placeholder button; adding people is not enabled yet.
-    });
+    {
+        let window_weak = window.as_weak();
+        let active_db = active_db.clone();
+        let person_form = person_form.clone();
+        let pending_delete = pending_delete.clone();
+        window.on_add_person_clicked(move || {
+            let Some(window) = window_weak.upgrade() else {
+                return;
+            };
+            let prices_result = {
+                let borrow = active_db.borrow();
+                let Some(db) = borrow.as_ref() else {
+                    return;
+                };
+                get_show_prices(db)
+            };
+            match prices_result {
+                Ok(prices) => {
+                    let form = PersonFormState::new_add(prices);
+                    sync_person_form_to_window(&window, &form);
+                    *person_form.borrow_mut() = Some(form);
+                    *pending_delete.borrow_mut() = None;
+                    window.set_person_delete_confirm_visible(false);
+                    window.set_person_dialog_visible(true);
+                    clear_tooltip(&window);
+                }
+                Err(err) => {
+                    show_error_modal_titled(&window, "Person Error", err.to_string());
+                }
+            }
+        });
+    }
+
+    {
+        let window_weak = window.as_weak();
+        let active_db = active_db.clone();
+        let person_form = person_form.clone();
+        let pending_delete = pending_delete.clone();
+        window.on_people_row_clicked(move |id_str| {
+            let Some(window) = window_weak.upgrade() else {
+                return;
+            };
+            let Ok(person_id) = id_str.parse::<i64>() else {
+                return;
+            };
+            let load_result = {
+                let borrow = active_db.borrow();
+                let Some(db) = borrow.as_ref() else {
+                    return;
+                };
+                get_show_prices(db)
+                    .and_then(|prices| get_person(db, person_id).map(|r| (r, prices)))
+            };
+            match load_result {
+                Ok((reg, prices)) => {
+                    let form = PersonFormState::from_registration(&reg, prices);
+                    sync_person_form_to_window(&window, &form);
+                    *person_form.borrow_mut() = Some(form);
+                    *pending_delete.borrow_mut() = None;
+                    window.set_person_delete_confirm_visible(false);
+                    window.set_person_dialog_visible(true);
+                    clear_tooltip(&window);
+                }
+                Err(err) => {
+                    show_error_modal_titled(&window, "Person Error", err.to_string());
+                }
+            }
+        });
+    }
+
+    {
+        let window_weak = window.as_weak();
+        let person_form = person_form.clone();
+        window.on_person_text_edited(move |field_idx, value| {
+            let Some(field) = PersonTextField::from_index(field_idx) else {
+                return;
+            };
+            let mut pf = person_form.borrow_mut();
+            let Some(form) = pf.as_mut() else {
+                return;
+            };
+            let text = value.to_string();
+            form.set_text_field(field, text.clone());
+            if let Some(window) = window_weak.upgrade() {
+                match field {
+                    PersonTextField::FirstName => {
+                        if window.get_person_first_name().as_str() != text {
+                            window.set_person_first_name(text.into());
+                        }
+                    }
+                    PersonTextField::LastName => {
+                        if window.get_person_last_name().as_str() != text {
+                            window.set_person_last_name(text.into());
+                        }
+                    }
+                    PersonTextField::StreetAddress => {
+                        if window.get_person_street_address().as_str() != text {
+                            window.set_person_street_address(text.into());
+                        }
+                    }
+                    PersonTextField::City => {
+                        if window.get_person_city().as_str() != text {
+                            window.set_person_city(text.into());
+                        }
+                    }
+                    PersonTextField::Zip => {
+                        if window.get_person_zip().as_str() != text {
+                            window.set_person_zip(text.into());
+                        }
+                    }
+                    PersonTextField::Phone => {
+                        if window.get_person_phone().as_str() != text {
+                            window.set_person_phone(text.into());
+                        }
+                    }
+                    PersonTextField::Email => {
+                        if window.get_person_email().as_str() != text {
+                            window.set_person_email(text.into());
+                        }
+                    }
+                    PersonTextField::FeesPaid => {
+                        if window.get_person_paid().as_str() != text {
+                            window.set_person_paid(text.into());
+                        }
+                    }
+                }
+                sync_person_invalid_flags(&window, form);
+                sync_person_fees_and_dirty(&window, form);
+            }
+        });
+    }
+
+    {
+        let window_weak = window.as_weak();
+        let person_form = person_form.clone();
+        window.on_person_phone_blur(move || {
+            let mut pf = person_form.borrow_mut();
+            let Some(form) = pf.as_mut() else {
+                return;
+            };
+            form.blur_phone();
+            if let Some(window) = window_weak.upgrade() {
+                window.set_person_phone(form.phone.clone().into());
+                window.set_person_phone_invalid(form.phone_invalid);
+                sync_person_fees_and_dirty(&window, form);
+            }
+        });
+    }
+
+    {
+        let window_weak = window.as_weak();
+        let person_form = person_form.clone();
+        window.on_person_paid_blur(move || {
+            let mut pf = person_form.borrow_mut();
+            let Some(form) = pf.as_mut() else {
+                return;
+            };
+            form.blur_fees_paid();
+            if let Some(window) = window_weak.upgrade() {
+                window.set_person_paid(form.fees_paid.clone().into());
+                window.set_person_paid_invalid(form.fees_paid_invalid);
+                sync_person_fees_and_dirty(&window, form);
+            }
+        });
+    }
+
+    {
+        let window_weak = window.as_weak();
+        let person_form = person_form.clone();
+        window.on_person_state_selected(move |index| {
+            if index < 0 {
+                return;
+            }
+            let mut pf = person_form.borrow_mut();
+            let Some(form) = pf.as_mut() else {
+                return;
+            };
+            form.set_state_index(index as usize);
+            if let Some(window) = window_weak.upgrade() {
+                window.set_person_state_index(form.state_index as i32);
+                sync_person_fees_and_dirty(&window, form);
+            }
+        });
+    }
+
+    {
+        let window_weak = window.as_weak();
+        let person_form = person_form.clone();
+        window.on_person_member_toggled(move |checked| {
+            let mut pf = person_form.borrow_mut();
+            let Some(form) = pf.as_mut() else {
+                return;
+            };
+            form.set_club_member(checked);
+            if let Some(window) = window_weak.upgrade() {
+                window.set_person_is_club_member(form.is_club_member);
+                sync_person_fees_and_dirty(&window, form);
+            }
+        });
+    }
+
+    {
+        let window_weak = window.as_weak();
+        let person_form = person_form.clone();
+        window.on_person_add_vehicle(move || {
+            let mut pf = person_form.borrow_mut();
+            let Some(form) = pf.as_mut() else {
+                return;
+            };
+            form.add_vehicle();
+            if let Some(window) = window_weak.upgrade() {
+                sync_person_vehicles(&window, form);
+                sync_person_fees_and_dirty(&window, form);
+            }
+        });
+    }
+
+    {
+        let window_weak = window.as_weak();
+        let person_form = person_form.clone();
+        window.on_person_remove_vehicle(move |index| {
+            if index < 0 {
+                return;
+            }
+            let mut pf = person_form.borrow_mut();
+            let Some(form) = pf.as_mut() else {
+                return;
+            };
+            form.remove_vehicle(index as usize);
+            if let Some(window) = window_weak.upgrade() {
+                sync_person_vehicles(&window, form);
+                sync_person_fees_and_dirty(&window, form);
+            }
+        });
+    }
+
+    {
+        let window_weak = window.as_weak();
+        let person_form = person_form.clone();
+        window.on_person_vehicle_edited(move |index, field_idx, value| {
+            if index < 0 {
+                return;
+            }
+            let Some(field) = VehicleField::from_index(field_idx) else {
+                return;
+            };
+            let mut pf = person_form.borrow_mut();
+            let Some(form) = pf.as_mut() else {
+                return;
+            };
+            form.set_vehicle_field(index as usize, field, value.to_string());
+            if let Some(window) = window_weak.upgrade() {
+                sync_person_fees_and_dirty(&window, form);
+            }
+        });
+    }
+
+    {
+        let window_weak = window.as_weak();
+        let person_form = person_form.clone();
+        window.on_person_vehicle_featured_toggled(move |index, checked| {
+            if index < 0 {
+                return;
+            }
+            let mut pf = person_form.borrow_mut();
+            let Some(form) = pf.as_mut() else {
+                return;
+            };
+            form.set_vehicle_featured(index as usize, checked);
+            if let Some(window) = window_weak.upgrade() {
+                sync_person_fees_and_dirty(&window, form);
+            }
+        });
+    }
+
+    {
+        let window_weak = window.as_weak();
+        let person_form = person_form.clone();
+        window.on_person_add_booth(move || {
+            let mut pf = person_form.borrow_mut();
+            let Some(form) = pf.as_mut() else {
+                return;
+            };
+            form.add_booth();
+            if let Some(window) = window_weak.upgrade() {
+                sync_person_booths(&window, form);
+                sync_person_fees_and_dirty(&window, form);
+            }
+        });
+    }
+
+    {
+        let window_weak = window.as_weak();
+        let person_form = person_form.clone();
+        window.on_person_remove_booth(move |index| {
+            if index < 0 {
+                return;
+            }
+            let mut pf = person_form.borrow_mut();
+            let Some(form) = pf.as_mut() else {
+                return;
+            };
+            form.remove_booth(index as usize);
+            if let Some(window) = window_weak.upgrade() {
+                sync_person_booths(&window, form);
+                sync_person_fees_and_dirty(&window, form);
+            }
+        });
+    }
+
+    {
+        let window_weak = window.as_weak();
+        let person_form = person_form.clone();
+        window.on_person_booth_edited(move |index, field_idx, value| {
+            if index < 0 {
+                return;
+            }
+            let Some(field) = BoothField::from_index(field_idx) else {
+                return;
+            };
+            let mut pf = person_form.borrow_mut();
+            let Some(form) = pf.as_mut() else {
+                return;
+            };
+            form.set_booth_field(index as usize, field, value.to_string());
+            if let Some(window) = window_weak.upgrade() {
+                sync_person_fees_and_dirty(&window, form);
+            }
+        });
+    }
+
+    {
+        let window_weak = window.as_weak();
+        let person_form = person_form.clone();
+        window.on_person_tshirt_edited(move |size_index, value| {
+            if !(0..6).contains(&size_index) {
+                return;
+            }
+            let mut pf = person_form.borrow_mut();
+            let Some(form) = pf.as_mut() else {
+                return;
+            };
+            let text = value.to_string();
+            form.set_tshirt_qty(size_index as usize, text.clone());
+            if let Some(window) = window_weak.upgrade() {
+                match size_index {
+                    0 => {
+                        if window.get_person_tshirt_s().as_str() != text {
+                            window.set_person_tshirt_s(text.into());
+                        }
+                    }
+                    1 => {
+                        if window.get_person_tshirt_m().as_str() != text {
+                            window.set_person_tshirt_m(text.into());
+                        }
+                    }
+                    2 => {
+                        if window.get_person_tshirt_l().as_str() != text {
+                            window.set_person_tshirt_l(text.into());
+                        }
+                    }
+                    3 => {
+                        if window.get_person_tshirt_xl().as_str() != text {
+                            window.set_person_tshirt_xl(text.into());
+                        }
+                    }
+                    4 => {
+                        if window.get_person_tshirt_xxl().as_str() != text {
+                            window.set_person_tshirt_xxl(text.into());
+                        }
+                    }
+                    5 if window.get_person_tshirt_xxxl().as_str() != text => {
+                        window.set_person_tshirt_xxxl(text.into());
+                    }
+                    _ => {}
+                }
+                sync_person_invalid_flags(&window, form);
+                sync_person_fees_and_dirty(&window, form);
+            }
+        });
+    }
+
+    {
+        let window_weak = window.as_weak();
+        let active_db = active_db.clone();
+        let form_state = form_state.clone();
+        let people_state = people_state.clone();
+        let person_form = person_form.clone();
+        let pending_delete = pending_delete.clone();
+        window.on_person_save_clicked(move || {
+            let Some(window) = window_weak.upgrade() else {
+                return;
+            };
+            let validated = {
+                let mut pf = person_form.borrow_mut();
+                let Some(form) = pf.as_mut() else {
+                    return;
+                };
+                let res = form.validate_all();
+                sync_person_form_to_window(&window, form);
+                res
+            };
+            let payload = match validated {
+                Ok(payload) => payload,
+                Err(errors) => {
+                    let msg = PersonFormState::format_validation_error(&errors);
+                    show_error_modal_titled(&window, "Person Validation Error", msg);
+                    return;
+                }
+            };
+            match payload {
+                ValidatedPersonSave::DeletePerson(person_id) => {
+                    *pending_delete.borrow_mut() = Some(person_id);
+                    clear_tooltip(&window);
+                    window.set_person_delete_confirm_visible(true);
+                }
+                ValidatedPersonSave::Create {
+                    person,
+                    items,
+                    fees_paid_cents,
+                } => {
+                    let save_res = {
+                        let mut db_borrow = active_db.borrow_mut();
+                        match db_borrow.as_mut() {
+                            Some(db) => {
+                                create_person_with_paid(db, &person, &items, fees_paid_cents)
+                            }
+                            None => Err(RegistrationError::Storage(StorageError::NoActiveDatabase)),
+                        }
+                    };
+                    match save_res {
+                        Ok(_) => {
+                            close_person_dialog(&window, &person_form, &pending_delete);
+                            reload_people_from_db(&window, &active_db, &people_state);
+                            refresh_next_car_number(&window, &active_db, &form_state);
+                        }
+                        Err(err) => {
+                            show_error_modal_titled(&window, "Person Save Error", err.to_string());
+                        }
+                    }
+                }
+                ValidatedPersonSave::Update {
+                    person_id,
+                    person,
+                    fees_paid_cents,
+                    vehicles,
+                    booths,
+                    tshirts,
+                } => {
+                    let save_res = {
+                        let mut db_borrow = active_db.borrow_mut();
+                        match db_borrow.as_mut() {
+                            Some(db) => save_person_registration(
+                                db,
+                                person_id,
+                                &person,
+                                fees_paid_cents,
+                                &vehicles,
+                                &booths,
+                                &tshirts,
+                            ),
+                            None => Err(RegistrationError::Storage(StorageError::NoActiveDatabase)),
+                        }
+                    };
+                    match save_res {
+                        Ok(_) => {
+                            close_person_dialog(&window, &person_form, &pending_delete);
+                            reload_people_from_db(&window, &active_db, &people_state);
+                            refresh_next_car_number(&window, &active_db, &form_state);
+                        }
+                        Err(err) => {
+                            show_error_modal_titled(&window, "Person Save Error", err.to_string());
+                        }
+                    }
+                }
+            }
+        });
+    }
+
+    {
+        let window_weak = window.as_weak();
+        let person_form = person_form.clone();
+        window.on_person_reset_clicked(move || {
+            let mut pf = person_form.borrow_mut();
+            let Some(form) = pf.as_mut() else {
+                return;
+            };
+            form.reset();
+            if let Some(window) = window_weak.upgrade() {
+                sync_person_form_to_window(&window, form);
+            }
+        });
+    }
+
+    {
+        let window_weak = window.as_weak();
+        let person_form = person_form.clone();
+        let pending_delete = pending_delete.clone();
+        window.on_person_cancel_clicked(move || {
+            if let Some(window) = window_weak.upgrade() {
+                close_person_dialog(&window, &person_form, &pending_delete);
+            }
+        });
+    }
+
+    {
+        let window_weak = window.as_weak();
+        let pending_delete = pending_delete.clone();
+        window.on_person_delete_confirm_cancel(move || {
+            *pending_delete.borrow_mut() = None;
+            if let Some(window) = window_weak.upgrade() {
+                window.set_person_delete_confirm_visible(false);
+                clear_tooltip(&window);
+            }
+        });
+    }
+
+    {
+        let window_weak = window.as_weak();
+        let active_db = active_db.clone();
+        let people_state = people_state.clone();
+        let person_form = person_form.clone();
+        let pending_delete = pending_delete.clone();
+        window.on_person_delete_confirm_delete(move || {
+            let Some(window) = window_weak.upgrade() else {
+                return;
+            };
+            let Some(person_id) = pending_delete.borrow_mut().take() else {
+                window.set_person_delete_confirm_visible(false);
+                return;
+            };
+            let del_res = {
+                let mut db_borrow = active_db.borrow_mut();
+                match db_borrow.as_mut() {
+                    Some(db) => delete_person(db, person_id),
+                    None => Err(RegistrationError::Storage(StorageError::NoActiveDatabase)),
+                }
+            };
+            match del_res {
+                Ok(()) => {
+                    close_person_dialog(&window, &person_form, &pending_delete);
+                    reload_people_from_db(&window, &active_db, &people_state);
+                }
+                Err(err) => {
+                    window.set_person_delete_confirm_visible(false);
+                    show_error_modal_titled(&window, "Delete Error", err.to_string());
+                }
+            }
+        });
+    }
 
     {
         let window_weak = window.as_weak();
@@ -525,6 +1211,8 @@ pub fn wire_app(
         let active_db = active_db.clone();
         let form_state = form_state.clone();
         let people_state = people_state.clone();
+        let person_form = person_form.clone();
+        let pending_delete = pending_delete.clone();
         let pending_action = pending_action.clone();
         window.on_close_database_clicked(move || {
             let Some(window) = window_weak.upgrade() else {
@@ -540,6 +1228,8 @@ pub fn wire_app(
                     &active_db,
                     &form_state,
                     &people_state,
+                    &person_form,
+                    &pending_delete,
                     &pending_action,
                 );
             }
@@ -586,6 +1276,8 @@ pub fn wire_app(
         let active_db = active_db.clone();
         let form_state = form_state.clone();
         let people_state = people_state.clone();
+        let person_form = person_form.clone();
+        let pending_delete = pending_delete.clone();
         let pending_action = pending_action.clone();
         let on_exit = on_exit.clone();
         window.on_unsaved_discard_clicked(move || {
@@ -606,6 +1298,8 @@ pub fn wire_app(
                     &active_db,
                     &form_state,
                     &people_state,
+                    &person_form,
+                    &pending_delete,
                     &pending_action,
                     &on_exit,
                     action,
@@ -619,6 +1313,8 @@ pub fn wire_app(
         let active_db = active_db.clone();
         let form_state = form_state.clone();
         let people_state = people_state.clone();
+        let person_form = person_form.clone();
+        let pending_delete = pending_delete.clone();
         let pending_action = pending_action.clone();
         let on_exit = on_exit.clone();
         window.on_unsaved_save_clicked(move || {
@@ -640,6 +1336,8 @@ pub fn wire_app(
                         &active_db,
                         &form_state,
                         &people_state,
+                        &person_form,
+                        &pending_delete,
                         &pending_action,
                         &on_exit,
                         action,
@@ -675,7 +1373,10 @@ pub fn wire_app(
         let on_exit = on_exit.clone();
         window.window().on_close_requested(move || {
             if let Some(window) = window_weak.upgrade()
-                && (window.get_error_modal_visible() || window.get_unsaved_modal_visible())
+                && (window.get_error_modal_visible()
+                    || window.get_unsaved_modal_visible()
+                    || window.get_person_dialog_visible()
+                    || window.get_person_delete_confirm_visible())
             {
                 return slint::CloseRequestResponse::KeepWindowShown;
             }

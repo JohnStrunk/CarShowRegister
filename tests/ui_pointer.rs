@@ -435,7 +435,7 @@ fn run_people_tab_pointer_checks() {
         "expected empty-state message"
     );
 
-    // Add Person... is disabled, positioned top-right above table, shows tooltip, ignores clicks.
+    // Add Person... is enabled, positioned top-right above table, shows tooltip, and opens Add dialog.
     assert_hover_tooltip(
         &window,
         "Add Person...",
@@ -444,7 +444,7 @@ fn run_people_tab_pointer_checks() {
     let add_btn = ElementHandle::find_by_accessible_label(&window, "Add Person...")
         .next()
         .expect("Add Person... button");
-    assert_eq!(add_btn.accessible_enabled(), Some(false));
+    assert_eq!(add_btn.accessible_enabled(), Some(true));
     let name_header = ElementHandle::find_by_accessible_label(&window, "Name")
         .next()
         .expect("Name header");
@@ -459,6 +459,25 @@ fn run_people_tab_pointer_checks() {
         add_btn.absolute_position().x + add_btn.size().width >= due_header.absolute_position().x
     );
     pointer_click(&window, "Add Person...");
+    assert!(window.get_person_dialog_visible());
+    assert_eq!(window.get_person_dialog_title().as_str(), "Add Person");
+    assert_eq!(
+        window.get_person_state_index(),
+        car_show_register::person_form::DEFAULT_STATE_INDEX as i32
+    );
+    assert_eq!(window.get_person_owed_text().as_str(), "$0.00");
+    assert_eq!(window.get_person_due_text().as_str(), "$0.00");
+    assert!(!window.get_person_dialog_dirty());
+    let dlg_save = ElementHandle::find_by_accessible_label(&window, "Save")
+        .next()
+        .expect("dialog Save button");
+    let dlg_reset = ElementHandle::find_by_accessible_label(&window, "Reset")
+        .next()
+        .expect("dialog Reset button");
+    assert_eq!(dlg_save.accessible_enabled(), Some(false));
+    assert_eq!(dlg_reset.accessible_enabled(), Some(false));
+    pointer_click(&window, "Cancel");
+    assert!(!window.get_person_dialog_visible());
     assert_eq!(window.get_active_tab_index(), 1);
 
     // All 8 column headers expose tooltips.
@@ -517,6 +536,19 @@ fn run_people_tab_pointer_checks() {
     assert_eq!(r0.owed.as_str(), "$20.00");
     assert_eq!(r0.due.as_str(), "($10.00)");
     assert!(r0.due_overpaid);
+
+    // Click row 0 via pointer to open Edit Person dialog with overpaid formatting.
+    pointer_click(&window, "People row 0");
+    assert!(window.get_person_dialog_visible());
+    assert_eq!(window.get_person_dialog_title().as_str(), "Edit Person");
+    assert_eq!(window.get_person_first_name().as_str(), "Alice");
+    assert_eq!(window.get_person_last_name().as_str(), "smith");
+    assert_eq!(window.get_person_phone().as_str(), "555-123-4567");
+    assert_eq!(window.get_person_owed_text().as_str(), "$20.00");
+    assert_eq!(window.get_person_due_text().as_str(), "($10.00)");
+    assert!(window.get_person_due_overpaid());
+    pointer_click(&window, "Cancel");
+    assert!(!window.get_person_dialog_visible());
 
     // Close and reopen -> sort resets to Name ascending.
     pointer_click(&window, "Configuration");
