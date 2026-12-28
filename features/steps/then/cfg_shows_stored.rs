@@ -4,7 +4,9 @@ use rstest_bdd_macros::then;
 use crate::steps::app_world::AppWorld;
 use crate::steps::cfg_helper::{get_field_text, price_for_field};
 
-#[then("the Configuration form shall display all nine stored unit prices to two decimal places")]
+#[then(
+    "the Configuration form shall display all nine stored unit prices formatted as whole dollars or cents"
+)]
 fn cfg_shows_stored(app: &AppWorld) {
     let window = app.window();
     let expected = app

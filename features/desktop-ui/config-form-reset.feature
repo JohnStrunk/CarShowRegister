@@ -15,7 +15,7 @@ Feature: When the organizer selects Reset on the Configuration tab, the desktop-
     And the organizer edits "Member Vehicle Fee" to "77.00"
     And the organizer edits "T-Shirt Price (L)" to "bad"
     And the organizer selects "Reset" on the Configuration tab
-    Then the Configuration form shall display all nine stored unit prices to two decimal places
+    Then the Configuration form shall display all nine stored unit prices formatted as whole dollars or cents
     And the Configuration field "T-Shirt Price (L)" shall not be marked invalid
     And the "Save" button shall be disabled
     And the "Reset" button shall be disabled

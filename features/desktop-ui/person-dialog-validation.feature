@@ -16,10 +16,10 @@ Feature: While the person dialog is open, the desktop-ui shall validate all pers
     And the organizer sets person phone to "(305) 555.1234" and blurs
     Then the person dialog phone shall be "305-555-1234"
     When the organizer toggles person club member to false
-    Then the person dialog fees shall show owed "$45.00", due "($5.00)", overpaid true
-    When the organizer sets person paid to "20" and blurs
-    Then the person dialog paid shall be "20.00"
-    And the person dialog fees shall show owed "$45.00", due "$25.00", overpaid false
+    Then the person dialog fees shall show owed "$45", due "($5)", overpaid true
+    When the organizer sets person paid to "20.00" and blurs
+    Then the person dialog paid shall be "20"
+    And the person dialog fees shall show owed "$45", due "$25", overpaid false
 
   Scenario: Property checks validate phone, email, ZIP, state mapping, and fee invariants
     When random person form inputs are validated and calculated

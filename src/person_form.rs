@@ -1,6 +1,6 @@
 //! Pure view-model state, validation, phone formatting, and state lookup for the Person dialog.
 
-use crate::config_form::{format_cents, parse_dollars_to_cents};
+use crate::config_form::{capitalize_words, format_cents, parse_dollars_to_cents};
 use crate::people_table::{format_due_usd, format_usd};
 use crate::registration::{
     InitialItems, PersonInput, PersonRegistration, RegistrationError, ShowPrices, TShirtOrderInput,
@@ -84,6 +84,20 @@ pub fn state_index_for_stored(stored: &str) -> Option<usize> {
     })
 }
 
+/// Returns the dropdown index of the first state whose name begins with `ch`
+/// (ASCII case-insensitive), or `None` if no state matches.
+pub fn state_index_for_first_letter(ch: char) -> Option<usize> {
+    if !ch.is_ascii_alphabetic() {
+        return None;
+    }
+    let target = ch.to_ascii_lowercase();
+    US_STATES.iter().position(|(name, _)| {
+        name.chars()
+            .next()
+            .is_some_and(|first| first.to_ascii_lowercase() == target)
+    })
+}
+
 /// Formats a standardized 10-digit ASCII phone string as `XXX-XXX-XXXX`.
 pub fn format_phone_dashes(ten_digits: &str) -> String {
     if ten_digits.len() == 10 && ten_digits.bytes().all(|b| b.is_ascii_digit()) {
@@ -164,7 +178,10 @@ fn parse_positive_int(raw: &str) -> Option<i64> {
 
 fn parse_non_negative_int(raw: &str) -> Option<i64> {
     let trimmed = raw.trim();
-    if trimmed.is_empty() || !trimmed.bytes().all(|b| b.is_ascii_digit()) {
+    if trimmed.is_empty() {
+        return Some(0);
+    }
+    if !trimmed.bytes().all(|b| b.is_ascii_digit()) {
         return None;
     }
     trimmed.parse().ok()
@@ -394,7 +411,7 @@ pub struct PersonFormState {
 }
 
 impl PersonFormState {
-    /// Initializes a blank Add Person dialog defaulting to Florida and `$0.00` fees.
+    /// Initializes a blank Add Person dialog defaulting to Florida and `$0` fees.
     pub fn new_add(prices: ShowPrices) -> Self {
         let baseline = PersonSnapshot {
             first_name: String::new(),
@@ -406,10 +423,10 @@ impl PersonFormState {
             phone_text: String::new(),
             email: String::new(),
             is_club_member: false,
-            fees_paid_text: "0.00".to_string(),
+            fees_paid_text: "0".to_string(),
             vehicles: Vec::new(),
             booths: Vec::new(),
-            tshirt_qtys: std::array::from_fn(|_| "0".to_string()),
+            tshirt_qtys: std::array::from_fn(|_| String::new()),
         };
         let mut state = Self {
             mode: PersonDialogMode::Add,
@@ -431,16 +448,16 @@ impl PersonFormState {
             email: String::new(),
             email_invalid: false,
             is_club_member: false,
-            fees_paid: "0.00".to_string(),
+            fees_paid: "0".to_string(),
             fees_paid_invalid: false,
             vehicles: Vec::new(),
             booths: Vec::new(),
-            tshirt_qtys: std::array::from_fn(|_| "0".to_string()),
+            tshirt_qtys: std::array::from_fn(|_| String::new()),
             tshirt_invalid: [false; 6],
             owed_cents: 0,
             due_cents: 0,
-            owed_text: "$0.00".to_string(),
-            due_text: "$0.00".to_string(),
+            owed_text: "$0".to_string(),
+            due_text: "$0".to_string(),
             is_overpaid: false,
         };
         state.recalculate_fees();
@@ -488,9 +505,11 @@ impl PersonFormState {
             })
             .collect();
 
-        let mut tshirt_qtys: [String; 6] = std::array::from_fn(|_| "0".to_string());
+        let mut tshirt_qtys: [String; 6] = std::array::from_fn(|_| String::new());
         for order in &reg.tshirt_orders {
-            if let Some(idx) = TShirtSize::ALL.iter().position(|&s| s == order.size) {
+            if order.quantity > 0
+                && let Some(idx) = TShirtSize::ALL.iter().position(|&s| s == order.size)
+            {
                 tshirt_qtys[idx] = order.quantity.to_string();
             }
         }
@@ -559,8 +578,8 @@ impl PersonFormState {
             tshirt_invalid: [false; 6],
             owed_cents: 0,
             due_cents: 0,
-            owed_text: "$0.00".to_string(),
-            due_text: "$0.00".to_string(),
+            owed_text: "$0".to_string(),
+            due_text: "$0".to_string(),
             is_overpaid: false,
         };
         state.recalculate_fees();
@@ -631,6 +650,32 @@ impl PersonFormState {
         }
     }
 
+    /// Applies field-specific normalization on blur (word capitalization for name,
+    /// address, and city fields; phone formatting; currency formatting).
+    pub fn blur_text_field(&mut self, field: PersonTextField) {
+        match field {
+            PersonTextField::FirstName => {
+                self.first_name = capitalize_words(&self.first_name);
+                self.first_name_invalid = self.first_name.trim().is_empty();
+            }
+            PersonTextField::LastName => {
+                self.last_name = capitalize_words(&self.last_name);
+                self.last_name_invalid = self.last_name.trim().is_empty();
+            }
+            PersonTextField::StreetAddress => {
+                self.street_address = capitalize_words(&self.street_address);
+                self.street_address_invalid = self.street_address.trim().is_empty();
+            }
+            PersonTextField::City => {
+                self.city = capitalize_words(&self.city);
+                self.city_invalid = self.city.trim().is_empty();
+            }
+            PersonTextField::Phone => self.blur_phone(),
+            PersonTextField::FeesPaid => self.blur_fees_paid(),
+            PersonTextField::Zip | PersonTextField::Email => {}
+        }
+    }
+
     /// Normalizes the phone number to `XXX-XXX-XXXX` when valid on blur.
     pub fn blur_phone(&mut self) {
         if self.phone.trim().is_empty() {
@@ -641,7 +686,8 @@ impl PersonFormState {
         self.refresh_contact_validity();
     }
 
-    /// Normalizes the amount paid to two decimal places when valid on blur.
+    /// Normalizes the amount paid to whole dollars (or two decimal places for non-zero cents)
+    /// when valid on blur.
     pub fn blur_fees_paid(&mut self) {
         match parse_dollars_to_cents(&self.fees_paid) {
             Ok(cents) => {
@@ -703,6 +749,24 @@ impl PersonFormState {
         }
     }
 
+    /// Capitalizes the first letter of each word for vehicle Make and Model on blur.
+    pub fn blur_vehicle_field(&mut self, index: usize, field: VehicleField) {
+        let Some(row) = self.vehicles.get_mut(index) else {
+            return;
+        };
+        match field {
+            VehicleField::Make => {
+                row.make = capitalize_words(&row.make);
+                row.make_invalid = row.make.trim().is_empty();
+            }
+            VehicleField::Model => {
+                row.model = capitalize_words(&row.model);
+                row.model_invalid = row.model.trim().is_empty();
+            }
+            VehicleField::Year => {}
+        }
+    }
+
     /// Toggles the featured flag on a vehicle row.
     pub fn set_vehicle_featured(&mut self, index: usize, is_featured: bool) {
         if let Some(row) = self.vehicles.get_mut(index) {
@@ -745,6 +809,16 @@ impl PersonFormState {
         }
     }
 
+    /// Capitalizes the first letter of each word for vendor booth Company Name on blur.
+    pub fn blur_booth_field(&mut self, index: usize, field: BoothField) {
+        let Some(row) = self.booths.get_mut(index) else {
+            return;
+        };
+        if field == BoothField::CompanyName {
+            row.company_name = capitalize_words(&row.company_name);
+        }
+    }
+
     /// Updates the quantity text for a t-shirt size index (`0..=5`) and recalculates fees.
     pub fn set_tshirt_qty(&mut self, size_index: usize, value: String) {
         if size_index < 6 {
@@ -752,6 +826,28 @@ impl PersonFormState {
             self.tshirt_qtys[size_index] = value;
             self.recalculate_fees();
         }
+    }
+
+    /// Normalizes a t-shirt quantity on blur: zero and blank become `""`, positive
+    /// integers are formatted canonically, and invalid values remain flagged.
+    pub fn blur_tshirt_qty(&mut self, size_index: usize) {
+        if size_index >= 6 {
+            return;
+        }
+        match parse_non_negative_int(&self.tshirt_qtys[size_index]) {
+            Some(0) => {
+                self.tshirt_qtys[size_index].clear();
+                self.tshirt_invalid[size_index] = false;
+            }
+            Some(qty) => {
+                self.tshirt_qtys[size_index] = qty.to_string();
+                self.tshirt_invalid[size_index] = false;
+            }
+            None => {
+                self.tshirt_invalid[size_index] = true;
+            }
+        }
+        self.recalculate_fees();
     }
 
     /// Recalculates live read-only `owed_text`, `due_text`, and `is_overpaid`.
@@ -863,7 +959,15 @@ impl PersonFormState {
             return true;
         }
 
-        self.tshirt_qtys != self.baseline.tshirt_qtys
+        self.tshirt_qtys
+            .iter()
+            .zip(&self.baseline.tshirt_qtys)
+            .any(
+                |(cur, base)| match (parse_non_negative_int(cur), parse_non_negative_int(base)) {
+                    (Some(c), Some(b)) => c != b,
+                    _ => cur != base,
+                },
+            )
     }
 
     /// Reverts all buffered fields and invalid flags back to the baseline snapshot.
@@ -1088,7 +1192,10 @@ impl PersonFormState {
             match parse_non_negative_int(&self.tshirt_qtys[i]) {
                 Some(qty) => {
                     self.tshirt_invalid[i] = false;
-                    if qty > 0 {
+                    if qty == 0 {
+                        self.tshirt_qtys[i].clear();
+                    } else {
+                        self.tshirt_qtys[i] = qty.to_string();
                         tshirts.push(TShirtOrderInput {
                             size: *size,
                             quantity: qty,
@@ -1207,6 +1314,14 @@ mod tests {
         assert_eq!(state_index_for_stored("Florida"), Some(DEFAULT_STATE_INDEX));
         assert_eq!(state_index_for_stored("DC"), Some(8));
         assert_eq!(state_index_for_stored("XX"), None);
+
+        assert_eq!(state_index_for_first_letter('A'), Some(0)); // Alabama
+        assert_eq!(state_index_for_first_letter('a'), Some(0)); // Alabama
+        assert_eq!(state_index_for_first_letter('V'), Some(45)); // Vermont
+        assert_eq!(state_index_for_first_letter('v'), Some(45)); // Vermont
+        assert_eq!(state_index_for_first_letter('W'), Some(47)); // Washington
+        assert_eq!(state_index_for_first_letter('Z'), None);
+        assert_eq!(state_index_for_first_letter('1'), None);
     }
 
     #[test]
@@ -1248,9 +1363,10 @@ mod tests {
         let mut form = PersonFormState::new_add(sample_prices());
         assert_eq!(form.mode(), PersonDialogMode::Add);
         assert_eq!(form.state_index, DEFAULT_STATE_INDEX);
-        assert_eq!(form.fees_paid, "0.00");
-        assert_eq!(form.owed_text, "$0.00");
-        assert_eq!(form.due_text, "$0.00");
+        assert_eq!(form.fees_paid, "0");
+        assert_eq!(form.owed_text, "$0");
+        assert_eq!(form.due_text, "$0");
+        assert!(form.tshirt_qtys.iter().all(String::is_empty));
         assert!(!form.is_overpaid);
         assert!(!form.is_dirty());
 
@@ -1278,17 +1394,17 @@ mod tests {
         form.set_vehicle_field(0, VehicleField::Year, "1968".to_string());
         form.set_vehicle_field(0, VehicleField::Make, "Ford".to_string());
         form.set_vehicle_field(0, VehicleField::Model, "Mustang".to_string());
-        assert_eq!(form.owed_text, "$25.00");
-        assert_eq!(form.due_text, "$25.00");
+        assert_eq!(form.owed_text, "$25");
+        assert_eq!(form.due_text, "$25");
 
         form.set_club_member(true);
-        assert_eq!(form.owed_text, "$15.00");
-        assert_eq!(form.due_text, "$15.00");
+        assert_eq!(form.owed_text, "$15");
+        assert_eq!(form.due_text, "$15");
 
         form.set_text_field(PersonTextField::FeesPaid, "30".to_string());
         form.blur_fees_paid();
-        assert_eq!(form.fees_paid, "30.00");
-        assert_eq!(form.due_text, "($15.00)");
+        assert_eq!(form.fees_paid, "30");
+        assert_eq!(form.due_text, "($15)");
         assert!(form.is_overpaid);
         assert!(form.is_dirty());
 
@@ -1312,8 +1428,8 @@ mod tests {
         assert!(!form.is_dirty());
         assert_eq!(form.first_name, "");
         assert_eq!(form.state_index, DEFAULT_STATE_INDEX);
-        assert_eq!(form.owed_text, "$0.00");
-        assert_eq!(form.due_text, "$0.00");
+        assert_eq!(form.owed_text, "$0");
+        assert_eq!(form.due_text, "$0");
         assert!(!form.is_overpaid);
     }
 
@@ -1362,8 +1478,8 @@ mod tests {
         assert_eq!(form.vehicles[0].car_number_label(), "#4");
         assert_eq!(form.phone, "555-111-2222");
         assert_eq!(state_code_for_index(form.state_index), Some("VA"));
-        assert_eq!(form.owed_text, "$85.00");
-        assert_eq!(form.due_text, "$35.00");
+        assert_eq!(form.owed_text, "$85");
+        assert_eq!(form.due_text, "$35");
         assert!(!form.is_dirty());
 
         // Semantic equality: unformatted phone and equivalent paid text keep clean state.
@@ -1375,9 +1491,11 @@ mod tests {
         form.remove_vehicle(0);
         form.remove_booth(0);
         form.set_tshirt_qty(1, "0".to_string()); // M
+        form.blur_tshirt_qty(1);
+        assert_eq!(form.tshirt_qtys[1], "");
         assert!(form.is_dirty());
-        assert_eq!(form.owed_text, "$0.00");
-        assert_eq!(form.due_text, "($50.00)");
+        assert_eq!(form.owed_text, "$0");
+        assert_eq!(form.due_text, "($50)");
         assert!(form.is_overpaid);
         assert_eq!(
             form.validate_all().expect("delete confirmation"),
@@ -1437,5 +1555,51 @@ mod tests {
         assert!(form.phone_invalid);
         assert!(!form.email_invalid);
         assert!(form.validate_all().is_err());
+    }
+
+    #[test]
+    fn capitalization_and_tshirt_blank_zero_normalization() {
+        let mut form = PersonFormState::new_add(sample_prices());
+        form.set_text_field(PersonTextField::FirstName, "mary jane".to_string());
+        form.set_text_field(PersonTextField::LastName, "van der berg".to_string());
+        form.set_text_field(
+            PersonTextField::StreetAddress,
+            "123 oak ridge rd".to_string(),
+        );
+        form.set_text_field(PersonTextField::City, "palm springs".to_string());
+        form.blur_text_field(PersonTextField::FirstName);
+        form.blur_text_field(PersonTextField::LastName);
+        form.blur_text_field(PersonTextField::StreetAddress);
+        form.blur_text_field(PersonTextField::City);
+        assert_eq!(form.first_name, "Mary Jane");
+        assert_eq!(form.last_name, "Van Der Berg");
+        assert_eq!(form.street_address, "123 Oak Ridge Rd");
+        assert_eq!(form.city, "Palm Springs");
+
+        form.add_vehicle();
+        form.set_vehicle_field(0, VehicleField::Make, "ford".to_string());
+        form.set_vehicle_field(0, VehicleField::Model, "bel air".to_string());
+        form.blur_vehicle_field(0, VehicleField::Make);
+        form.blur_vehicle_field(0, VehicleField::Model);
+        assert_eq!(form.vehicles[0].make, "Ford");
+        assert_eq!(form.vehicles[0].model, "Bel Air");
+
+        form.add_booth();
+        form.set_booth_field(0, BoothField::CompanyName, "acme parts llc".to_string());
+        form.blur_booth_field(0, BoothField::CompanyName);
+        assert_eq!(form.booths[0].company_name, "Acme Parts Llc");
+
+        // Entering "0" normalizes to blank on blur and is semantically clean vs blank.
+        let mut tshirt_form = PersonFormState::new_add(sample_prices());
+        tshirt_form.set_tshirt_qty(0, "0".to_string());
+        assert!(!tshirt_form.is_dirty());
+        tshirt_form.blur_tshirt_qty(0);
+        assert_eq!(tshirt_form.tshirt_qtys[0], "");
+        assert!(!tshirt_form.tshirt_invalid[0]);
+
+        tshirt_form.set_tshirt_qty(1, "03".to_string());
+        assert!(tshirt_form.is_dirty());
+        tshirt_form.blur_tshirt_qty(1);
+        assert_eq!(tshirt_form.tshirt_qtys[1], "3");
     }
 }

@@ -10,8 +10,8 @@ fn pf_add_opened(app: &AppWorld) {
     assert!(window.get_person_dialog_visible());
     assert_eq!(window.get_person_dialog_title().as_str(), "Add Person");
     assert_eq!(window.get_person_state_index(), DEFAULT_STATE_INDEX as i32);
-    assert_eq!(window.get_person_paid().as_str(), "0.00");
-    assert_eq!(window.get_person_owed_text().as_str(), "$0.00");
-    assert_eq!(window.get_person_due_text().as_str(), "$0.00");
+    assert_eq!(window.get_person_paid().as_str(), "0");
+    assert_eq!(window.get_person_owed_text().as_str(), "$0");
+    assert_eq!(window.get_person_due_text().as_str(), "$0");
     assert!(!window.get_person_due_overpaid());
 }

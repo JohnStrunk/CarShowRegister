@@ -1,4 +1,4 @@
-import { Button, CheckBox, ComboBox, HorizontalBox, ListView, Palette, ScrollView, VerticalBox } from "std-widgets.slint";
+import { Button, CheckBox, HorizontalBox, ListView, Palette, ScrollView, VerticalBox } from "std-widgets.slint";
 
 export struct PeopleTableRow {
     id: string,
@@ -91,15 +91,28 @@ component FormTextInput inherits Rectangle {
     in property <bool> invalid: false;
     in property <string> placeholder: "";
     in property <TextHorizontalAlignment> horizontal-alignment: left;
+    in property <bool> auto-focus-once: false;
 
     callback edited(value: string);
     callback focus-lost();
+
+    private property <bool> auto-focus-pending: root.auto-focus-once;
+
+    Timer {
+        interval: 1ms;
+        running: root.auto-focus-pending;
+        triggered => {
+            root.auto-focus-pending = false;
+            field-input.focus();
+        }
+    }
 
     height: 30px;
     border-radius: 4px;
     border-width: root.invalid ? 2px : 1px;
     border-color: root.invalid ? #c0392b : Palette.border;
     background: root.invalid ? #f8d7da : Palette.control-background;
+    forward-focus: field-input;
 
     if root.text == "" && root.placeholder != "" : Text {
         x: 8px;
@@ -113,25 +126,249 @@ component FormTextInput inherits Rectangle {
         overflow: elide;
     }
 
-    TextInput {
+    clip-container := Rectangle {
         x: 8px;
-        width: parent.width - 16px;
+        width: max(0px, parent.width - 16px);
         height: parent.height;
-        text <=> root.text;
-        single-line: true;
-        horizontal-alignment: root.horizontal-alignment;
-        vertical-alignment: center;
-        color: root.invalid ? #721c24 : Palette.foreground;
-        accessible-role: text-input;
-        accessible-label: root.label;
+        clip: true;
 
-        edited => {
-            root.edited(self.text);
+        private property <length> scroll-x: 0px;
+
+        field-input := TextInput {
+            x: -clip-container.scroll-x;
+            y: 0px;
+            width: max(clip-container.width, self.preferred-width + 4px);
+            height: parent.height;
+            text <=> root.text;
+            single-line: true;
+            horizontal-alignment: root.horizontal-alignment;
+            vertical-alignment: center;
+            color: root.invalid ? #721c24 : Palette.foreground;
+            accessible-role: text-input;
+            accessible-label: root.label;
+
+            cursor-position-changed(cursor-pos) => {
+                if self.preferred-width + 4px <= clip-container.width {
+                    clip-container.scroll-x = 0px;
+                } else {
+                    if cursor-pos.x - clip-container.scroll-x > clip-container.width - 2px {
+                        clip-container.scroll-x = cursor-pos.x - clip-container.width + 2px;
+                    }
+                    if cursor-pos.x - clip-container.scroll-x < 0px {
+                        clip-container.scroll-x = cursor-pos.x;
+                    }
+                    if clip-container.scroll-x > (self.preferred-width + 4px) - clip-container.width {
+                        clip-container.scroll-x = (self.preferred-width + 4px) - clip-container.width;
+                    }
+                    if clip-container.scroll-x < 0px {
+                        clip-container.scroll-x = 0px;
+                    }
+                }
+            }
+
+            edited => {
+                root.edited(self.text);
+                if self.preferred-width + 4px <= clip-container.width {
+                    clip-container.scroll-x = 0px;
+                }
+            }
+
+            changed has-focus => {
+                if !self.has-focus {
+                    clip-container.scroll-x = 0px;
+                    root.focus-lost();
+                }
+            }
+        }
+    }
+}
+
+component StateDropdown inherits Rectangle {
+    in property <[string]> model;
+    in-out property <int> current-index: 0;
+    in property <string> label: "State";
+
+    callback selected(index: int);
+    callback jump-letter(key: string) -> bool;
+
+    private property <length> item-height: 28px;
+    private property <length> popup-padding: 4px;
+    private property <int> visible-items: min(6, root.model.length);
+
+    height: 30px;
+    border-radius: 4px;
+    border-width: main-fs.has-focus ? 2px : 1px;
+    border-color: main-fs.has-focus ? Palette.accent-background : Palette.border;
+    background: Palette.control-background;
+    forward-focus: main-fs;
+
+    accessible-role: combobox;
+    accessible-label: root.label;
+    accessible-expandable: true;
+    accessible-value: root.current-index >= 0 && root.current-index < root.model.length
+        ? root.model[root.current-index]
+        : "";
+    accessible-action-expand => { popup.show(); }
+
+    main-fs := FocusScope {
+        width: 100%;
+        height: 100%;
+
+        key-pressed(event) => {
+            if event.text == Key.UpArrow {
+                if root.current-index > 0 {
+                    root.current-index -= 1;
+                    root.selected(root.current-index);
+                }
+                return accept;
+            }
+            if event.text == Key.DownArrow {
+                if root.current-index + 1 < root.model.length {
+                    root.current-index += 1;
+                    root.selected(root.current-index);
+                }
+                return accept;
+            }
+            if event.text == Key.Return || event.text == " " {
+                popup.show();
+                return accept;
+            }
+            if !event.modifiers.control && !event.modifiers.alt && !event.modifiers.meta {
+                if root.jump-letter(event.text) {
+                    return accept;
+                }
+            }
+            return reject;
         }
 
-        changed has-focus => {
-            if !self.has-focus {
-                root.focus-lost();
+        TouchArea {
+            width: 100%;
+            height: 100%;
+            mouse-cursor: pointer;
+
+            clicked => {
+                main-fs.focus();
+                popup.show();
+            }
+        }
+    }
+
+    HorizontalLayout {
+        padding-left: 8px;
+        padding-right: 8px;
+        spacing: 6px;
+
+        Text {
+            horizontal-stretch: 1;
+            text: root.current-index >= 0 && root.current-index < root.model.length
+                ? root.model[root.current-index]
+                : "";
+            color: Palette.foreground;
+            vertical-alignment: center;
+            overflow: elide;
+            accessible-role: none;
+        }
+
+        Text {
+            text: "▾";
+            font-size: 11px;
+            color: Palette.foreground;
+            opacity: 0.7;
+            vertical-alignment: center;
+            accessible-role: none;
+        }
+    }
+
+    popup := PopupWindow {
+        x: 0px;
+        y: root.height + 2px;
+        width: root.width;
+        height: root.visible-items * root.item-height + 2 * root.popup-padding;
+        close-policy: close-on-click-outside;
+        forward-focus: popup-fs;
+
+        popup-fs := FocusScope {
+            width: 100%;
+            height: 100%;
+
+            key-pressed(event) => {
+                if event.text == Key.UpArrow {
+                    if root.current-index > 0 {
+                        root.current-index -= 1;
+                        root.selected(root.current-index);
+                    }
+                    return accept;
+                }
+                if event.text == Key.DownArrow {
+                    if root.current-index + 1 < root.model.length {
+                        root.current-index += 1;
+                        root.selected(root.current-index);
+                    }
+                    return accept;
+                }
+                if event.text == Key.Return || event.text == Key.Escape {
+                    popup.close();
+                    main-fs.focus();
+                    return accept;
+                }
+                if !event.modifiers.control && !event.modifiers.alt && !event.modifiers.meta {
+                    if root.jump-letter(event.text) {
+                        return accept;
+                    }
+                }
+                return reject;
+            }
+
+            Rectangle {
+                width: 100%;
+                height: 100%;
+                border-radius: 4px;
+                border-width: 1px;
+                border-color: Palette.border;
+                background: Palette.control-background;
+                clip: true;
+
+                ScrollView {
+                    width: 100%;
+                    height: 100%;
+                    viewport-y: -max(0, root.current-index - 5) * root.item-height;
+
+                    VerticalLayout {
+                        padding: root.popup-padding;
+                        alignment: start;
+
+                        for value[index] in root.model : Rectangle {
+                            height: root.item-height;
+                            border-radius: 3px;
+                            background: index == root.current-index
+                                ? Palette.accent-background
+                                : (item-touch.has-hover ? Palette.alternate-background : transparent);
+
+                            Text {
+                                x: 8px;
+                                width: parent.width - 16px;
+                                height: parent.height;
+                                text: value;
+                                color: index == root.current-index ? #ffffff : Palette.foreground;
+                                vertical-alignment: center;
+                                overflow: elide;
+                                accessible-role: none;
+                            }
+
+                            item-touch := TouchArea {
+                                width: 100%;
+                                height: 100%;
+                                mouse-cursor: pointer;
+                                clicked => {
+                                    root.current-index = index;
+                                    root.selected(index);
+                                    popup.close();
+                                    main-fs.focus();
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
     }
@@ -319,24 +556,57 @@ component PriceField inherits HorizontalBox {
                 opacity: root.invalid ? 1.0 : 0.7;
             }
 
-            field-input := TextInput {
-                text <=> root.text;
-                single-line: true;
+            price-clip := Rectangle {
                 horizontal-stretch: 1;
-                horizontal-alignment: root.horizontal-alignment;
-                vertical-alignment: center;
-                color: root.invalid ? #721c24 : Palette.foreground;
-                accessible-role: text-input;
-                accessible-label: root.label;
-                accessible-description: root.tooltip;
+                clip: true;
 
-                edited => {
-                    root.edited(self.text);
-                }
+                private property <length> scroll-x: 0px;
 
-                changed has-focus => {
-                    if !self.has-focus {
-                        root.focus-lost();
+                field-input := TextInput {
+                    x: -price-clip.scroll-x;
+                    y: 0px;
+                    width: max(price-clip.width, self.preferred-width + 4px);
+                    height: parent.height;
+                    text <=> root.text;
+                    single-line: true;
+                    horizontal-alignment: root.horizontal-alignment;
+                    vertical-alignment: center;
+                    color: root.invalid ? #721c24 : Palette.foreground;
+                    accessible-role: text-input;
+                    accessible-label: root.label;
+                    accessible-description: root.tooltip;
+
+                    cursor-position-changed(cursor-pos) => {
+                        if self.preferred-width + 4px <= price-clip.width {
+                            price-clip.scroll-x = 0px;
+                        } else {
+                            if cursor-pos.x - price-clip.scroll-x > price-clip.width - 2px {
+                                price-clip.scroll-x = cursor-pos.x - price-clip.width + 2px;
+                            }
+                            if cursor-pos.x - price-clip.scroll-x < 0px {
+                                price-clip.scroll-x = cursor-pos.x;
+                            }
+                            if price-clip.scroll-x > (self.preferred-width + 4px) - price-clip.width {
+                                price-clip.scroll-x = (self.preferred-width + 4px) - price-clip.width;
+                            }
+                            if price-clip.scroll-x < 0px {
+                                price-clip.scroll-x = 0px;
+                            }
+                        }
+                    }
+
+                    edited => {
+                        root.edited(self.text);
+                        if self.preferred-width + 4px <= price-clip.width {
+                            price-clip.scroll-x = 0px;
+                        }
+                    }
+
+                    changed has-focus => {
+                        if !self.has-focus {
+                            price-clip.scroll-x = 0px;
+                            root.focus-lost();
+                        }
                     }
                 }
             }
@@ -554,23 +824,23 @@ export component AppWindow inherits Window {
     in-out property <string> date-picker-month-label: "";
     in-out property <[CalendarDayCell]> date-picker-days: [];
 
-    in-out property <string> config-member-fee: "0.00";
+    in-out property <string> config-member-fee: "0";
     in-out property <bool> config-member-fee-invalid: false;
-    in-out property <string> config-non-member-fee: "0.00";
+    in-out property <string> config-non-member-fee: "0";
     in-out property <bool> config-non-member-fee-invalid: false;
-    in-out property <string> config-booth-fee: "0.00";
+    in-out property <string> config-booth-fee: "0";
     in-out property <bool> config-booth-fee-invalid: false;
-    in-out property <string> config-tshirt-s: "0.00";
+    in-out property <string> config-tshirt-s: "0";
     in-out property <bool> config-tshirt-s-invalid: false;
-    in-out property <string> config-tshirt-m: "0.00";
+    in-out property <string> config-tshirt-m: "0";
     in-out property <bool> config-tshirt-m-invalid: false;
-    in-out property <string> config-tshirt-l: "0.00";
+    in-out property <string> config-tshirt-l: "0";
     in-out property <bool> config-tshirt-l-invalid: false;
-    in-out property <string> config-tshirt-xl: "0.00";
+    in-out property <string> config-tshirt-xl: "0";
     in-out property <bool> config-tshirt-xl-invalid: false;
-    in-out property <string> config-tshirt-xxl: "0.00";
+    in-out property <string> config-tshirt-xxl: "0";
     in-out property <bool> config-tshirt-xxl-invalid: false;
-    in-out property <string> config-tshirt-xxxl: "0.00";
+    in-out property <string> config-tshirt-xxxl: "0";
     in-out property <bool> config-tshirt-xxxl-invalid: false;
     in-out property <string> config-next-car-number: "1";
 
@@ -599,24 +869,26 @@ export component AppWindow inherits Window {
     in-out property <string> person-email: "";
     in-out property <bool> person-email-invalid: false;
     in-out property <bool> person-is-club-member: false;
-    in-out property <string> person-paid: "0.00";
+    in-out property <string> person-paid: "0";
     in-out property <bool> person-paid-invalid: false;
-    in-out property <string> person-owed-text: "$0.00";
-    in-out property <string> person-due-text: "$0.00";
+    in-out property <string> person-owed-text: "$0";
+    in-out property <string> person-due-text: "$0";
     in-out property <bool> person-due-overpaid: false;
     in-out property <[PersonVehicleRow]> person-vehicles: [];
     in-out property <[PersonBoothRow]> person-booths: [];
-    in-out property <string> person-tshirt-s: "0";
+    in-out property <int> pending-focus-vehicle-index: -1;
+    in-out property <int> pending-focus-booth-index: -1;
+    in-out property <string> person-tshirt-s: "";
     in-out property <bool> person-tshirt-s-invalid: false;
-    in-out property <string> person-tshirt-m: "0";
+    in-out property <string> person-tshirt-m: "";
     in-out property <bool> person-tshirt-m-invalid: false;
-    in-out property <string> person-tshirt-l: "0";
+    in-out property <string> person-tshirt-l: "";
     in-out property <bool> person-tshirt-l-invalid: false;
-    in-out property <string> person-tshirt-xl: "0";
+    in-out property <string> person-tshirt-xl: "";
     in-out property <bool> person-tshirt-xl-invalid: false;
-    in-out property <string> person-tshirt-xxl: "0";
+    in-out property <string> person-tshirt-xxl: "";
     in-out property <bool> person-tshirt-xxl-invalid: false;
-    in-out property <string> person-tshirt-xxxl: "0";
+    in-out property <string> person-tshirt-xxxl: "";
     in-out property <bool> person-tshirt-xxxl-invalid: false;
     in-out property <bool> person-delete-confirm-visible: false;
 
@@ -700,6 +972,7 @@ export component AppWindow inherits Window {
     callback request-tab-switch(index: int);
 
     callback config-show-name-edited(value: string);
+    callback config-show-name-blur();
     callback config-start-date-edited(value: string);
     callback config-start-date-blur();
     callback config-end-date-edited(value: string);
@@ -731,18 +1004,23 @@ export component AppWindow inherits Window {
     callback add-person-clicked();
 
     callback person-text-edited(field: int, value: string);
+    callback person-text-blur(field: int);
     callback person-phone-blur();
     callback person-paid-blur();
     callback person-state-selected(index: int);
+    callback person-state-jump-letter(key: string) -> bool;
     callback person-member-toggled(checked: bool);
     callback person-add-vehicle();
     callback person-remove-vehicle(index: int);
     callback person-vehicle-edited(index: int, field: int, value: string);
+    callback person-vehicle-blur(index: int, field: int);
     callback person-vehicle-featured-toggled(index: int, checked: bool);
     callback person-add-booth();
     callback person-remove-booth(index: int);
     callback person-booth-edited(index: int, field: int, value: string);
+    callback person-booth-blur(index: int, field: int);
     callback person-tshirt-edited(size-index: int, value: string);
+    callback person-tshirt-blur(size-index: int);
     callback person-save-clicked();
     callback person-reset-clicked();
     callback person-cancel-clicked();
@@ -990,6 +1268,7 @@ export component AppWindow inherits Window {
                                 placeholder: "Optional show name";
                                 text <=> root.config-show-name;
                                 edited(value) => { root.config-show-name-edited(value); }
+                                focus-lost => { root.config-show-name-blur(); }
                             }
                         }
 
@@ -1938,30 +2217,14 @@ export component AppWindow inherits Window {
                             SortableHeaderCell {
                                 min-width: 0px;
                                 preferred-width: 0px;
-                                horizontal-stretch: 9;
-                                label: "Featured";
-                                tooltip: "Sort by featured vehicle status.";
-                                column-index: 1;
-                                sort-column: root.vehicles-sort-column;
-                                sort-ascending: root.vehicles-sort-ascending;
-                                align: center;
-                                clicked => { root.vehicles-header-clicked(1); }
-                                hover-changed(hovered, text, ax, ay, ah) => {
-                                    root.update-tooltip(hovered, text, ax, ay, ah);
-                                }
-                            }
-
-                            SortableHeaderCell {
-                                min-width: 0px;
-                                preferred-width: 0px;
                                 horizontal-stretch: 8;
                                 label: "Year";
                                 tooltip: "Sort by vehicle year.";
-                                column-index: 2;
+                                column-index: 1;
                                 sort-column: root.vehicles-sort-column;
                                 sort-ascending: root.vehicles-sort-ascending;
                                 align: right;
-                                clicked => { root.vehicles-header-clicked(2); }
+                                clicked => { root.vehicles-header-clicked(1); }
                                 hover-changed(hovered, text, ax, ay, ah) => {
                                     root.update-tooltip(hovered, text, ax, ay, ah);
                                 }
@@ -1973,6 +2236,22 @@ export component AppWindow inherits Window {
                                 horizontal-stretch: 16;
                                 label: "Make";
                                 tooltip: "Sort by vehicle make.";
+                                column-index: 2;
+                                sort-column: root.vehicles-sort-column;
+                                sort-ascending: root.vehicles-sort-ascending;
+                                align: left;
+                                clicked => { root.vehicles-header-clicked(2); }
+                                hover-changed(hovered, text, ax, ay, ah) => {
+                                    root.update-tooltip(hovered, text, ax, ay, ah);
+                                }
+                            }
+
+                            SortableHeaderCell {
+                                min-width: 0px;
+                                preferred-width: 0px;
+                                horizontal-stretch: 18;
+                                label: "Model";
+                                tooltip: "Sort by vehicle model.";
                                 column-index: 3;
                                 sort-column: root.vehicles-sort-column;
                                 sort-ascending: root.vehicles-sort-ascending;
@@ -1986,9 +2265,9 @@ export component AppWindow inherits Window {
                             SortableHeaderCell {
                                 min-width: 0px;
                                 preferred-width: 0px;
-                                horizontal-stretch: 18;
-                                label: "Model";
-                                tooltip: "Sort by vehicle model.";
+                                horizontal-stretch: 27;
+                                label: "Name";
+                                tooltip: "Sort by owner name (Last, First).";
                                 column-index: 4;
                                 sort-column: root.vehicles-sort-column;
                                 sort-ascending: root.vehicles-sort-ascending;
@@ -2002,13 +2281,13 @@ export component AppWindow inherits Window {
                             SortableHeaderCell {
                                 min-width: 0px;
                                 preferred-width: 0px;
-                                horizontal-stretch: 27;
-                                label: "Name";
-                                tooltip: "Sort by owner name (Last, First).";
+                                horizontal-stretch: 9;
+                                label: "Featured";
+                                tooltip: "Sort by featured vehicle status.";
                                 column-index: 5;
                                 sort-column: root.vehicles-sort-column;
                                 sort-ascending: root.vehicles-sort-ascending;
-                                align: left;
+                                align: center;
                                 clicked => { root.vehicles-header-clicked(5); }
                                 hover-changed(hovered, text, ax, ay, ah) => {
                                     root.update-tooltip(hovered, text, ax, ay, ah);
@@ -2091,19 +2370,6 @@ export component AppWindow inherits Window {
                                         color: #1a1a1a;
                                     }
 
-                                    Rectangle {
-                                        min-width: 0px;
-                                        preferred-width: 0px;
-                                        horizontal-stretch: 9;
-
-                                        ReadOnlyCheckbox {
-                                            x: (parent.width - self.width) / 2;
-                                            y: (parent.height - self.height) / 2;
-                                            checked: row.is-featured;
-                                            label: "Featured";
-                                        }
-                                    }
-
                                     Text {
                                         min-width: 0px;
                                         preferred-width: 0px;
@@ -2146,6 +2412,19 @@ export component AppWindow inherits Window {
                                         horizontal-alignment: left;
                                         overflow: elide;
                                         color: #1a1a1a;
+                                    }
+
+                                    Rectangle {
+                                        min-width: 0px;
+                                        preferred-width: 0px;
+                                        horizontal-stretch: 9;
+
+                                        ReadOnlyCheckbox {
+                                            x: (parent.width - self.width) / 2;
+                                            y: (parent.height - self.height) / 2;
+                                            checked: row.is-featured;
+                                            label: "Featured";
+                                        }
                                     }
 
                                     Rectangle {
@@ -2785,7 +3064,7 @@ export component AppWindow inherits Window {
             height: 100%;
 
             init => {
-                self.focus();
+                person-first-name-input.focus();
             }
 
             key-pressed(event) => {
@@ -2864,11 +3143,12 @@ export component AppWindow inherits Window {
                                     horizontal-stretch: 1;
                                     spacing: 4px;
                                     Text { text: "First Name *"; font-size: 12px; color: Palette.foreground; }
-                                    FormTextInput {
+                                    person-first-name-input := FormTextInput {
                                         label: "First Name";
                                         text <=> root.person-first-name;
                                         invalid: root.person-first-name-invalid;
                                         edited(v) => { root.person-text-edited(0, v); }
+                                        focus-lost => { root.person-text-blur(0); }
                                     }
                                 }
 
@@ -2881,6 +3161,7 @@ export component AppWindow inherits Window {
                                         text <=> root.person-last-name;
                                         invalid: root.person-last-name-invalid;
                                         edited(v) => { root.person-text-edited(1, v); }
+                                        focus-lost => { root.person-text-blur(1); }
                                     }
                                 }
                             }
@@ -2893,6 +3174,7 @@ export component AppWindow inherits Window {
                                     text <=> root.person-street-address;
                                     invalid: root.person-street-address-invalid;
                                     edited(v) => { root.person-text-edited(2, v); }
+                                    focus-lost => { root.person-text-blur(2); }
                                 }
                             }
 
@@ -2908,6 +3190,7 @@ export component AppWindow inherits Window {
                                         text <=> root.person-city;
                                         invalid: root.person-city-invalid;
                                         edited(v) => { root.person-text-edited(3, v); }
+                                        focus-lost => { root.person-text-blur(3); }
                                     }
                                 }
 
@@ -2915,13 +3198,15 @@ export component AppWindow inherits Window {
                                     horizontal-stretch: 2;
                                     spacing: 4px;
                                     Text { text: "State *"; font-size: 12px; color: Palette.foreground; }
-                                    ComboBox {
-                                        height: 30px;
+                                    StateDropdown {
                                         model: root.person-state-options;
                                         current-index <=> root.person-state-index;
-                                        accessible-label: "State";
-                                        selected => {
-                                            root.person-state-selected(self.current-index);
+                                        label: "State";
+                                        selected(idx) => {
+                                            root.person-state-selected(idx);
+                                        }
+                                        jump-letter(key) => {
+                                            return root.person-state-jump-letter(key);
                                         }
                                     }
                                 }
@@ -3102,6 +3387,7 @@ export component AppWindow inherits Window {
                                         horizontal-alignment: right;
                                         text: veh.year;
                                         invalid: veh.year-invalid;
+                                        auto-focus-once: vi == root.pending-focus-vehicle-index;
                                         edited(v) => { root.person-vehicle-edited(vi, 0, v); }
                                     }
 
@@ -3114,6 +3400,7 @@ export component AppWindow inherits Window {
                                         text: veh.make;
                                         invalid: veh.make-invalid;
                                         edited(v) => { root.person-vehicle-edited(vi, 1, v); }
+                                        focus-lost => { root.person-vehicle-blur(vi, 1); }
                                     }
 
                                     FormTextInput {
@@ -3125,6 +3412,7 @@ export component AppWindow inherits Window {
                                         text: veh.model;
                                         invalid: veh.model-invalid;
                                         edited(v) => { root.person-vehicle-edited(vi, 2, v); }
+                                        focus-lost => { root.person-vehicle-blur(vi, 2); }
                                     }
 
                                     CheckBox {
@@ -3220,6 +3508,7 @@ export component AppWindow inherits Window {
                                         horizontal-alignment: right;
                                         text: booth.quantity;
                                         invalid: booth.quantity-invalid;
+                                        auto-focus-once: bi == root.pending-focus-booth-index;
                                         edited(v) => { root.person-booth-edited(bi, 0, v); }
                                     }
 
@@ -3231,6 +3520,7 @@ export component AppWindow inherits Window {
                                         placeholder: "Company (optional)";
                                         text: booth.company-name;
                                         edited(v) => { root.person-booth-edited(bi, 1, v); }
+                                        focus-lost => { root.person-booth-blur(bi, 1); }
                                     }
 
                                     FormTextInput {
@@ -3255,96 +3545,92 @@ export component AppWindow inherits Window {
                             // Divider
                             Rectangle { height: 1px; background: Palette.border; opacity: 0.6; }
 
-                            // T-Shirt Orders (Fixed 6-size grid)
+                            // T-Shirt Orders (single row of 6 sizes)
                             Text {
-                                text: "T-Shirt Orders (0 = none)";
+                                text: "T-Shirt Orders";
                                 font-size: 14px;
                                 font-weight: 600;
                                 color: Palette.foreground;
                             }
 
                             HorizontalLayout {
-                                spacing: 16px;
-                                HorizontalLayout {
+                                spacing: 10px;
+                                VerticalLayout {
                                     horizontal-stretch: 1;
-                                    spacing: 8px;
-                                    Text { text: "S"; width: 42px; vertical-alignment: center; color: Palette.foreground; }
+                                    spacing: 4px;
+                                    Text { text: "S"; font-size: 12px; horizontal-alignment: center; color: Palette.foreground; }
                                     FormTextInput {
-                                        horizontal-stretch: 1;
                                         label: "T-Shirt S Quantity";
                                         horizontal-alignment: right;
                                         text <=> root.person-tshirt-s;
                                         invalid: root.person-tshirt-s-invalid;
                                         edited(v) => { root.person-tshirt-edited(0, v); }
+                                        focus-lost => { root.person-tshirt-blur(0); }
                                     }
                                 }
-                                HorizontalLayout {
+                                VerticalLayout {
                                     horizontal-stretch: 1;
-                                    spacing: 8px;
-                                    Text { text: "M"; width: 42px; vertical-alignment: center; color: Palette.foreground; }
+                                    spacing: 4px;
+                                    Text { text: "M"; font-size: 12px; horizontal-alignment: center; color: Palette.foreground; }
                                     FormTextInput {
-                                        horizontal-stretch: 1;
                                         label: "T-Shirt M Quantity";
                                         horizontal-alignment: right;
                                         text <=> root.person-tshirt-m;
                                         invalid: root.person-tshirt-m-invalid;
                                         edited(v) => { root.person-tshirt-edited(1, v); }
+                                        focus-lost => { root.person-tshirt-blur(1); }
                                     }
                                 }
-                                HorizontalLayout {
+                                VerticalLayout {
                                     horizontal-stretch: 1;
-                                    spacing: 8px;
-                                    Text { text: "L"; width: 42px; vertical-alignment: center; color: Palette.foreground; }
+                                    spacing: 4px;
+                                    Text { text: "L"; font-size: 12px; horizontal-alignment: center; color: Palette.foreground; }
                                     FormTextInput {
-                                        horizontal-stretch: 1;
                                         label: "T-Shirt L Quantity";
                                         horizontal-alignment: right;
                                         text <=> root.person-tshirt-l;
                                         invalid: root.person-tshirt-l-invalid;
                                         edited(v) => { root.person-tshirt-edited(2, v); }
+                                        focus-lost => { root.person-tshirt-blur(2); }
                                     }
                                 }
-                            }
-
-                            HorizontalLayout {
-                                spacing: 16px;
-                                HorizontalLayout {
+                                VerticalLayout {
                                     horizontal-stretch: 1;
-                                    spacing: 8px;
-                                    Text { text: "XL"; width: 42px; vertical-alignment: center; color: Palette.foreground; }
+                                    spacing: 4px;
+                                    Text { text: "XL"; font-size: 12px; horizontal-alignment: center; color: Palette.foreground; }
                                     FormTextInput {
-                                        horizontal-stretch: 1;
                                         label: "T-Shirt XL Quantity";
                                         horizontal-alignment: right;
                                         text <=> root.person-tshirt-xl;
                                         invalid: root.person-tshirt-xl-invalid;
                                         edited(v) => { root.person-tshirt-edited(3, v); }
+                                        focus-lost => { root.person-tshirt-blur(3); }
                                     }
                                 }
-                                HorizontalLayout {
+                                VerticalLayout {
                                     horizontal-stretch: 1;
-                                    spacing: 8px;
-                                    Text { text: "XXL"; width: 42px; vertical-alignment: center; color: Palette.foreground; }
+                                    spacing: 4px;
+                                    Text { text: "XXL"; font-size: 12px; horizontal-alignment: center; color: Palette.foreground; }
                                     FormTextInput {
-                                        horizontal-stretch: 1;
                                         label: "T-Shirt XXL Quantity";
                                         horizontal-alignment: right;
                                         text <=> root.person-tshirt-xxl;
                                         invalid: root.person-tshirt-xxl-invalid;
                                         edited(v) => { root.person-tshirt-edited(4, v); }
+                                        focus-lost => { root.person-tshirt-blur(4); }
                                     }
                                 }
-                                HorizontalLayout {
+                                VerticalLayout {
                                     horizontal-stretch: 1;
-                                    spacing: 8px;
-                                    Text { text: "XXXL"; width: 42px; vertical-alignment: center; color: Palette.foreground; }
+                                    spacing: 4px;
+                                    Text { text: "XXXL"; font-size: 12px; horizontal-alignment: center; color: Palette.foreground; }
                                     FormTextInput {
-                                        horizontal-stretch: 1;
                                         label: "T-Shirt XXXL Quantity";
                                         horizontal-alignment: right;
                                         text <=> root.person-tshirt-xxxl;
                                         invalid: root.person-tshirt-xxxl-invalid;
                                         edited(v) => { root.person-tshirt-edited(5, v); }
+                                        focus-lost => { root.person-tshirt-blur(5); }
                                     }
                                 }
                             }
@@ -3362,28 +3648,6 @@ export component AppWindow inherits Window {
 
                             HorizontalLayout {
                                 spacing: 20px;
-
-                                VerticalLayout {
-                                    horizontal-stretch: 1;
-                                    spacing: 4px;
-                                    Text {
-                                        text: "Amount Paid";
-                                        font-size: 12px;
-                                        horizontal-alignment: right;
-                                        color: Palette.foreground;
-                                    }
-                                    PriceField {
-                                        label: "";
-                                        label-width: 0px;
-                                        input-max-width: 1000px;
-                                        horizontal-alignment: right;
-                                        text <=> root.person-paid;
-                                        invalid: root.person-paid-invalid;
-                                        tooltip: "Total amount paid by this person (dollars and cents).";
-                                        edited(v) => { root.person-text-edited(7, v); }
-                                        focus-lost => { root.person-paid-blur(); }
-                                    }
-                                }
 
                                 VerticalLayout {
                                     horizontal-stretch: 1;
@@ -3411,6 +3675,28 @@ export component AppWindow inherits Window {
                                             accessible-role: text;
                                             accessible-label: "Amount Owed";
                                         }
+                                    }
+                                }
+
+                                VerticalLayout {
+                                    horizontal-stretch: 1;
+                                    spacing: 4px;
+                                    Text {
+                                        text: "Amount Paid";
+                                        font-size: 12px;
+                                        horizontal-alignment: right;
+                                        color: Palette.foreground;
+                                    }
+                                    PriceField {
+                                        label: "";
+                                        label-width: 0px;
+                                        input-max-width: 1000px;
+                                        horizontal-alignment: right;
+                                        text <=> root.person-paid;
+                                        invalid: root.person-paid-invalid;
+                                        tooltip: "Total amount paid by this person (dollars and cents).";
+                                        edited(v) => { root.person-text-edited(7, v); }
+                                        focus-lost => { root.person-paid-blur(); }
                                     }
                                 }
 

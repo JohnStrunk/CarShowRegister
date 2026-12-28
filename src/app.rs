@@ -1,14 +1,15 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use slint::{ComponentHandle, ModelRc, VecModel};
+use slint::{ComponentHandle, Model, ModelRc, VecModel};
 
 use crate::config_form::{ConfigField, ConfigFormState, DatePickerState, DatePickerTarget};
 use crate::date_util::{CalendarDate, today_utc};
 use crate::dialogs::{SystemDialogs, database_file_filters};
 use crate::people_table::{PeopleSortColumn, PeopleTableState, PersonRowData};
 use crate::person_form::{
-    BoothField, PersonFormState, PersonTextField, ValidatedPersonSave, VehicleField, state_names,
+    BoothField, PersonFormState, PersonTextField, ValidatedPersonSave, VehicleField,
+    state_index_for_first_letter, state_names,
 };
 use crate::registration::{
     PersonRegistration, RegistrationError, ShowConfig, ShowPrices, create_person_with_paid,
@@ -127,37 +128,47 @@ fn show_error_modal(window: &AppWindow, message: String) {
     show_error_modal_titled(window, "Configuration Error", message);
 }
 
-fn sync_person_vehicles(window: &AppWindow, form: &PersonFormState) {
-    let rows: Vec<PersonVehicleRow> = form
-        .vehicles
-        .iter()
-        .map(|v| PersonVehicleRow {
-            car_number_label: v.car_number_label().into(),
-            year: v.year.clone().into(),
-            year_invalid: v.year_invalid,
-            make: v.make.clone().into(),
-            make_invalid: v.make_invalid,
-            model: v.model.clone().into(),
-            model_invalid: v.model_invalid,
-            is_featured: v.is_featured,
-        })
-        .collect();
-    window.set_person_vehicles(ModelRc::new(VecModel::from(rows)));
+fn vehicle_row_from_form(v: &crate::person_form::VehicleFormRow) -> PersonVehicleRow {
+    PersonVehicleRow {
+        car_number_label: v.car_number_label().into(),
+        year: v.year.clone().into(),
+        year_invalid: v.year_invalid,
+        make: v.make.clone().into(),
+        make_invalid: v.make_invalid,
+        model: v.model.clone().into(),
+        model_invalid: v.model_invalid,
+        is_featured: v.is_featured,
+    }
 }
 
-fn sync_person_booths(window: &AppWindow, form: &PersonFormState) {
-    let rows: Vec<PersonBoothRow> = form
-        .booths
-        .iter()
-        .map(|b| PersonBoothRow {
-            quantity: b.quantity.clone().into(),
-            quantity_invalid: b.quantity_invalid,
-            company_name: b.company_name.clone().into(),
-            description: b.description.clone().into(),
-            description_invalid: b.description_invalid,
-        })
-        .collect();
-    window.set_person_booths(ModelRc::new(VecModel::from(rows)));
+fn booth_row_from_form(b: &crate::person_form::BoothFormRow) -> PersonBoothRow {
+    PersonBoothRow {
+        quantity: b.quantity.clone().into(),
+        quantity_invalid: b.quantity_invalid,
+        company_name: b.company_name.clone().into(),
+        description: b.description.clone().into(),
+        description_invalid: b.description_invalid,
+    }
+}
+
+fn sync_person_vehicles(
+    window: &AppWindow,
+    model: &Rc<VecModel<PersonVehicleRow>>,
+    form: &PersonFormState,
+) {
+    let rows: Vec<PersonVehicleRow> = form.vehicles.iter().map(vehicle_row_from_form).collect();
+    model.set_vec(rows);
+    window.set_person_vehicles(ModelRc::from(model.clone()));
+}
+
+fn sync_person_booths(
+    window: &AppWindow,
+    model: &Rc<VecModel<PersonBoothRow>>,
+    form: &PersonFormState,
+) {
+    let rows: Vec<PersonBoothRow> = form.booths.iter().map(booth_row_from_form).collect();
+    model.set_vec(rows);
+    window.set_person_booths(ModelRc::from(model.clone()));
 }
 
 fn sync_person_fees_and_dirty(window: &AppWindow, form: &PersonFormState) {
@@ -184,7 +195,12 @@ fn sync_person_invalid_flags(window: &AppWindow, form: &PersonFormState) {
     window.set_person_tshirt_xxxl_invalid(form.tshirt_invalid[5]);
 }
 
-fn sync_person_form_to_window(window: &AppWindow, form: &PersonFormState) {
+fn sync_person_form_to_window(
+    window: &AppWindow,
+    vehicles_model: &Rc<VecModel<PersonVehicleRow>>,
+    booths_model: &Rc<VecModel<PersonBoothRow>>,
+    form: &PersonFormState,
+) {
     window.set_person_dialog_title(form.title().into());
     window.set_person_state_index(form.state_index as i32);
     window.set_person_first_name(form.first_name.clone().into());
@@ -203,8 +219,8 @@ fn sync_person_form_to_window(window: &AppWindow, form: &PersonFormState) {
     window.set_person_tshirt_xxl(form.tshirt_qtys[4].clone().into());
     window.set_person_tshirt_xxxl(form.tshirt_qtys[5].clone().into());
     sync_person_invalid_flags(window, form);
-    sync_person_vehicles(window, form);
-    sync_person_booths(window, form);
+    sync_person_vehicles(window, vehicles_model, form);
+    sync_person_booths(window, booths_model, form);
     sync_person_fees_and_dirty(window, form);
 }
 
@@ -233,6 +249,8 @@ fn close_person_dialog(
 ) {
     *person_form.borrow_mut() = None;
     *pending_delete.borrow_mut() = None;
+    window.set_pending_focus_vehicle_index(-1);
+    window.set_pending_focus_booth_index(-1);
     window.set_person_delete_confirm_visible(false);
     window.set_person_dialog_visible(false);
     clear_tooltip(window);
@@ -405,6 +423,8 @@ fn open_person_edit_dialog(
     window: &AppWindow,
     active_db: &Rc<RefCell<Option<ShowDatabase>>>,
     person_form: &Rc<RefCell<Option<PersonFormState>>>,
+    vehicles_model: &Rc<VecModel<PersonVehicleRow>>,
+    booths_model: &Rc<VecModel<PersonBoothRow>>,
     pending_delete: &Rc<RefCell<Option<i64>>>,
     id_str: &str,
 ) {
@@ -421,7 +441,9 @@ fn open_person_edit_dialog(
     match load_result {
         Ok((reg, prices)) => {
             let form = PersonFormState::from_registration(&reg, prices);
-            sync_person_form_to_window(window, &form);
+            window.set_pending_focus_vehicle_index(-1);
+            window.set_pending_focus_booth_index(-1);
+            sync_person_form_to_window(window, vehicles_model, booths_model, &form);
             *person_form.borrow_mut() = Some(form);
             *pending_delete.borrow_mut() = None;
             window.set_person_delete_confirm_visible(false);
@@ -718,6 +740,10 @@ pub fn wire_app(
     let form_state = Rc::new(RefCell::new(ConfigFormState::default()));
     let tables = Rc::new(RefCell::new(TableStates::default()));
     let person_form: Rc<RefCell<Option<PersonFormState>>> = Rc::new(RefCell::new(None));
+    let person_vehicles_model: Rc<VecModel<PersonVehicleRow>> = Rc::new(VecModel::from(Vec::new()));
+    let person_booths_model: Rc<VecModel<PersonBoothRow>> = Rc::new(VecModel::from(Vec::new()));
+    window.set_person_vehicles(ModelRc::from(person_vehicles_model.clone()));
+    window.set_person_booths(ModelRc::from(person_booths_model.clone()));
     let pending_delete: Rc<RefCell<Option<i64>>> = Rc::new(RefCell::new(None));
     let date_picker: Rc<RefCell<Option<DatePickerState>>> = Rc::new(RefCell::new(None));
     let pending_action = Rc::new(RefCell::new(None));
@@ -802,6 +828,21 @@ pub fn wire_app(
             if let Some(window) = window_weak.upgrade() {
                 if window.get_config_show_name().as_str() != text {
                     window.set_config_show_name(text.into());
+                }
+                sync_status_to_window(&window, &form);
+            }
+        });
+    }
+
+    {
+        let window_weak = window.as_weak();
+        let form_state = form_state.clone();
+        window.on_config_show_name_blur(move || {
+            let mut form = form_state.borrow_mut();
+            form.blur_show_name();
+            if let Some(window) = window_weak.upgrade() {
+                if window.get_config_show_name().as_str() != form.show_name() {
+                    window.set_config_show_name(form.show_name().into());
                 }
                 sync_status_to_window(&window, &form);
             }
@@ -1147,6 +1188,8 @@ pub fn wire_app(
         let window_weak = window.as_weak();
         let active_db = active_db.clone();
         let person_form = person_form.clone();
+        let person_vehicles_model = person_vehicles_model.clone();
+        let person_booths_model = person_booths_model.clone();
         let pending_delete = pending_delete.clone();
         window.on_add_person_clicked(move || {
             let Some(window) = window_weak.upgrade() else {
@@ -1162,7 +1205,14 @@ pub fn wire_app(
             match prices_result {
                 Ok(prices) => {
                     let form = PersonFormState::new_add(prices);
-                    sync_person_form_to_window(&window, &form);
+                    window.set_pending_focus_vehicle_index(-1);
+                    window.set_pending_focus_booth_index(-1);
+                    sync_person_form_to_window(
+                        &window,
+                        &person_vehicles_model,
+                        &person_booths_model,
+                        &form,
+                    );
                     *person_form.borrow_mut() = Some(form);
                     *pending_delete.borrow_mut() = None;
                     window.set_person_delete_confirm_visible(false);
@@ -1180,6 +1230,8 @@ pub fn wire_app(
         let window_weak = window.as_weak();
         let active_db = active_db.clone();
         let person_form = person_form.clone();
+        let person_vehicles_model = person_vehicles_model.clone();
+        let person_booths_model = person_booths_model.clone();
         let pending_delete = pending_delete.clone();
         window.on_people_row_clicked(move |id_str| {
             if let Some(window) = window_weak.upgrade() {
@@ -1187,6 +1239,8 @@ pub fn wire_app(
                     &window,
                     &active_db,
                     &person_form,
+                    &person_vehicles_model,
+                    &person_booths_model,
                     &pending_delete,
                     &id_str,
                 );
@@ -1198,6 +1252,8 @@ pub fn wire_app(
         let window_weak = window.as_weak();
         let active_db = active_db.clone();
         let person_form = person_form.clone();
+        let person_vehicles_model = person_vehicles_model.clone();
+        let person_booths_model = person_booths_model.clone();
         let pending_delete = pending_delete.clone();
         window.on_owners_row_clicked(move |id_str| {
             if let Some(window) = window_weak.upgrade() {
@@ -1205,6 +1261,8 @@ pub fn wire_app(
                     &window,
                     &active_db,
                     &person_form,
+                    &person_vehicles_model,
+                    &person_booths_model,
                     &pending_delete,
                     &id_str,
                 );
@@ -1216,6 +1274,8 @@ pub fn wire_app(
         let window_weak = window.as_weak();
         let active_db = active_db.clone();
         let person_form = person_form.clone();
+        let person_vehicles_model = person_vehicles_model.clone();
+        let person_booths_model = person_booths_model.clone();
         let pending_delete = pending_delete.clone();
         window.on_vehicles_row_clicked(move |id_str| {
             if let Some(window) = window_weak.upgrade() {
@@ -1223,6 +1283,8 @@ pub fn wire_app(
                     &window,
                     &active_db,
                     &person_form,
+                    &person_vehicles_model,
+                    &person_booths_model,
                     &pending_delete,
                     &id_str,
                 );
@@ -1234,6 +1296,8 @@ pub fn wire_app(
         let window_weak = window.as_weak();
         let active_db = active_db.clone();
         let person_form = person_form.clone();
+        let person_vehicles_model = person_vehicles_model.clone();
+        let person_booths_model = person_booths_model.clone();
         let pending_delete = pending_delete.clone();
         window.on_vendors_row_clicked(move |id_str| {
             if let Some(window) = window_weak.upgrade() {
@@ -1241,6 +1305,8 @@ pub fn wire_app(
                     &window,
                     &active_db,
                     &person_form,
+                    &person_vehicles_model,
+                    &person_booths_model,
                     &pending_delete,
                     &id_str,
                 );
@@ -1252,6 +1318,8 @@ pub fn wire_app(
         let window_weak = window.as_weak();
         let active_db = active_db.clone();
         let person_form = person_form.clone();
+        let person_vehicles_model = person_vehicles_model.clone();
+        let person_booths_model = person_booths_model.clone();
         let pending_delete = pending_delete.clone();
         window.on_tshirts_row_clicked(move |id_str| {
             if let Some(window) = window_weak.upgrade() {
@@ -1259,6 +1327,8 @@ pub fn wire_app(
                     &window,
                     &active_db,
                     &person_form,
+                    &person_vehicles_model,
+                    &person_booths_model,
                     &pending_delete,
                     &id_str,
                 );
@@ -1331,6 +1401,54 @@ pub fn wire_app(
     {
         let window_weak = window.as_weak();
         let person_form = person_form.clone();
+        window.on_person_text_blur(move |field_idx| {
+            let Some(field) = PersonTextField::from_index(field_idx) else {
+                return;
+            };
+            let mut pf = person_form.borrow_mut();
+            let Some(form) = pf.as_mut() else {
+                return;
+            };
+            form.blur_text_field(field);
+            if let Some(window) = window_weak.upgrade() {
+                match field {
+                    PersonTextField::FirstName => {
+                        if window.get_person_first_name().as_str() != form.first_name {
+                            window.set_person_first_name(form.first_name.clone().into());
+                        }
+                    }
+                    PersonTextField::LastName => {
+                        if window.get_person_last_name().as_str() != form.last_name {
+                            window.set_person_last_name(form.last_name.clone().into());
+                        }
+                    }
+                    PersonTextField::StreetAddress => {
+                        if window.get_person_street_address().as_str() != form.street_address {
+                            window.set_person_street_address(form.street_address.clone().into());
+                        }
+                    }
+                    PersonTextField::City => {
+                        if window.get_person_city().as_str() != form.city {
+                            window.set_person_city(form.city.clone().into());
+                        }
+                    }
+                    PersonTextField::Phone => {
+                        window.set_person_phone(form.phone.clone().into());
+                    }
+                    PersonTextField::FeesPaid => {
+                        window.set_person_paid(form.fees_paid.clone().into());
+                    }
+                    PersonTextField::Zip | PersonTextField::Email => {}
+                }
+                sync_person_invalid_flags(&window, form);
+                sync_person_fees_and_dirty(&window, form);
+            }
+        });
+    }
+
+    {
+        let window_weak = window.as_weak();
+        let person_form = person_form.clone();
         window.on_person_phone_blur(move || {
             let mut pf = person_form.borrow_mut();
             let Some(form) = pf.as_mut() else {
@@ -1384,6 +1502,30 @@ pub fn wire_app(
     {
         let window_weak = window.as_weak();
         let person_form = person_form.clone();
+        window.on_person_state_jump_letter(move |key| {
+            let mut chars = key.chars();
+            let (Some(ch), None) = (chars.next(), chars.next()) else {
+                return false;
+            };
+            let Some(target_idx) = state_index_for_first_letter(ch) else {
+                return false;
+            };
+            let mut pf = person_form.borrow_mut();
+            let Some(form) = pf.as_mut() else {
+                return false;
+            };
+            form.set_state_index(target_idx);
+            if let Some(window) = window_weak.upgrade() {
+                window.set_person_state_index(form.state_index as i32);
+                sync_person_fees_and_dirty(&window, form);
+            }
+            true
+        });
+    }
+
+    {
+        let window_weak = window.as_weak();
+        let person_form = person_form.clone();
         window.on_person_member_toggled(move |checked| {
             let mut pf = person_form.borrow_mut();
             let Some(form) = pf.as_mut() else {
@@ -1400,14 +1542,17 @@ pub fn wire_app(
     {
         let window_weak = window.as_weak();
         let person_form = person_form.clone();
+        let person_vehicles_model = person_vehicles_model.clone();
         window.on_person_add_vehicle(move || {
             let mut pf = person_form.borrow_mut();
             let Some(form) = pf.as_mut() else {
                 return;
             };
             form.add_vehicle();
+            let new_idx = form.vehicles.len() - 1;
             if let Some(window) = window_weak.upgrade() {
-                sync_person_vehicles(&window, form);
+                window.set_pending_focus_vehicle_index(new_idx as i32);
+                person_vehicles_model.push(vehicle_row_from_form(&form.vehicles[new_idx]));
                 sync_person_fees_and_dirty(&window, form);
             }
         });
@@ -1416,6 +1561,7 @@ pub fn wire_app(
     {
         let window_weak = window.as_weak();
         let person_form = person_form.clone();
+        let person_vehicles_model = person_vehicles_model.clone();
         window.on_person_remove_vehicle(move |index| {
             if index < 0 {
                 return;
@@ -1426,7 +1572,8 @@ pub fn wire_app(
             };
             form.remove_vehicle(index as usize);
             if let Some(window) = window_weak.upgrade() {
-                sync_person_vehicles(&window, form);
+                window.set_pending_focus_vehicle_index(-1);
+                sync_person_vehicles(&window, &person_vehicles_model, form);
                 sync_person_fees_and_dirty(&window, form);
             }
         });
@@ -1435,6 +1582,7 @@ pub fn wire_app(
     {
         let window_weak = window.as_weak();
         let person_form = person_form.clone();
+        let person_vehicles_model = person_vehicles_model.clone();
         window.on_person_vehicle_edited(move |index, field_idx, value| {
             if index < 0 {
                 return;
@@ -1446,7 +1594,11 @@ pub fn wire_app(
             let Some(form) = pf.as_mut() else {
                 return;
             };
-            form.set_vehicle_field(index as usize, field, value.to_string());
+            let idx = index as usize;
+            form.set_vehicle_field(idx, field, value.to_string());
+            if let Some(row) = form.vehicles.get(idx) {
+                person_vehicles_model.set_row_data(idx, vehicle_row_from_form(row));
+            }
             if let Some(window) = window_weak.upgrade() {
                 sync_person_fees_and_dirty(&window, form);
             }
@@ -1456,6 +1608,36 @@ pub fn wire_app(
     {
         let window_weak = window.as_weak();
         let person_form = person_form.clone();
+        let person_vehicles_model = person_vehicles_model.clone();
+        window.on_person_vehicle_blur(move |index, field_idx| {
+            if index < 0 {
+                return;
+            }
+            let Some(field) = VehicleField::from_index(field_idx) else {
+                return;
+            };
+            let mut pf = person_form.borrow_mut();
+            let Some(form) = pf.as_mut() else {
+                return;
+            };
+            let idx = index as usize;
+            let before = form.vehicles.get(idx).cloned();
+            form.blur_vehicle_field(idx, field);
+            if let (Some(prev), Some(curr)) = (before, form.vehicles.get(idx))
+                && &prev != curr
+            {
+                person_vehicles_model.set_row_data(idx, vehicle_row_from_form(curr));
+            }
+            if let Some(window) = window_weak.upgrade() {
+                sync_person_fees_and_dirty(&window, form);
+            }
+        });
+    }
+
+    {
+        let window_weak = window.as_weak();
+        let person_form = person_form.clone();
+        let person_vehicles_model = person_vehicles_model.clone();
         window.on_person_vehicle_featured_toggled(move |index, checked| {
             if index < 0 {
                 return;
@@ -1464,7 +1646,11 @@ pub fn wire_app(
             let Some(form) = pf.as_mut() else {
                 return;
             };
-            form.set_vehicle_featured(index as usize, checked);
+            let idx = index as usize;
+            form.set_vehicle_featured(idx, checked);
+            if let Some(row) = form.vehicles.get(idx) {
+                person_vehicles_model.set_row_data(idx, vehicle_row_from_form(row));
+            }
             if let Some(window) = window_weak.upgrade() {
                 sync_person_fees_and_dirty(&window, form);
             }
@@ -1474,14 +1660,17 @@ pub fn wire_app(
     {
         let window_weak = window.as_weak();
         let person_form = person_form.clone();
+        let person_booths_model = person_booths_model.clone();
         window.on_person_add_booth(move || {
             let mut pf = person_form.borrow_mut();
             let Some(form) = pf.as_mut() else {
                 return;
             };
             form.add_booth();
+            let new_idx = form.booths.len() - 1;
             if let Some(window) = window_weak.upgrade() {
-                sync_person_booths(&window, form);
+                window.set_pending_focus_booth_index(new_idx as i32);
+                person_booths_model.push(booth_row_from_form(&form.booths[new_idx]));
                 sync_person_fees_and_dirty(&window, form);
             }
         });
@@ -1490,6 +1679,7 @@ pub fn wire_app(
     {
         let window_weak = window.as_weak();
         let person_form = person_form.clone();
+        let person_booths_model = person_booths_model.clone();
         window.on_person_remove_booth(move |index| {
             if index < 0 {
                 return;
@@ -1500,7 +1690,8 @@ pub fn wire_app(
             };
             form.remove_booth(index as usize);
             if let Some(window) = window_weak.upgrade() {
-                sync_person_booths(&window, form);
+                window.set_pending_focus_booth_index(-1);
+                sync_person_booths(&window, &person_booths_model, form);
                 sync_person_fees_and_dirty(&window, form);
             }
         });
@@ -1509,6 +1700,7 @@ pub fn wire_app(
     {
         let window_weak = window.as_weak();
         let person_form = person_form.clone();
+        let person_booths_model = person_booths_model.clone();
         window.on_person_booth_edited(move |index, field_idx, value| {
             if index < 0 {
                 return;
@@ -1520,7 +1712,40 @@ pub fn wire_app(
             let Some(form) = pf.as_mut() else {
                 return;
             };
-            form.set_booth_field(index as usize, field, value.to_string());
+            let idx = index as usize;
+            form.set_booth_field(idx, field, value.to_string());
+            if let Some(row) = form.booths.get(idx) {
+                person_booths_model.set_row_data(idx, booth_row_from_form(row));
+            }
+            if let Some(window) = window_weak.upgrade() {
+                sync_person_fees_and_dirty(&window, form);
+            }
+        });
+    }
+
+    {
+        let window_weak = window.as_weak();
+        let person_form = person_form.clone();
+        let person_booths_model = person_booths_model.clone();
+        window.on_person_booth_blur(move |index, field_idx| {
+            if index < 0 {
+                return;
+            }
+            let Some(field) = BoothField::from_index(field_idx) else {
+                return;
+            };
+            let mut pf = person_form.borrow_mut();
+            let Some(form) = pf.as_mut() else {
+                return;
+            };
+            let idx = index as usize;
+            let before = form.booths.get(idx).cloned();
+            form.blur_booth_field(idx, field);
+            if let (Some(prev), Some(curr)) = (before, form.booths.get(idx))
+                && &prev != curr
+            {
+                person_booths_model.set_row_data(idx, booth_row_from_form(curr));
+            }
             if let Some(window) = window_weak.upgrade() {
                 sync_person_fees_and_dirty(&window, form);
             }
@@ -1580,10 +1805,64 @@ pub fn wire_app(
 
     {
         let window_weak = window.as_weak();
+        let person_form = person_form.clone();
+        window.on_person_tshirt_blur(move |size_index| {
+            if !(0..6).contains(&size_index) {
+                return;
+            }
+            let mut pf = person_form.borrow_mut();
+            let Some(form) = pf.as_mut() else {
+                return;
+            };
+            let idx = size_index as usize;
+            form.blur_tshirt_qty(idx);
+            let text = &form.tshirt_qtys[idx];
+            if let Some(window) = window_weak.upgrade() {
+                match size_index {
+                    0 => {
+                        if window.get_person_tshirt_s().as_str() != text {
+                            window.set_person_tshirt_s(text.into());
+                        }
+                    }
+                    1 => {
+                        if window.get_person_tshirt_m().as_str() != text {
+                            window.set_person_tshirt_m(text.into());
+                        }
+                    }
+                    2 => {
+                        if window.get_person_tshirt_l().as_str() != text {
+                            window.set_person_tshirt_l(text.into());
+                        }
+                    }
+                    3 => {
+                        if window.get_person_tshirt_xl().as_str() != text {
+                            window.set_person_tshirt_xl(text.into());
+                        }
+                    }
+                    4 => {
+                        if window.get_person_tshirt_xxl().as_str() != text {
+                            window.set_person_tshirt_xxl(text.into());
+                        }
+                    }
+                    5 if window.get_person_tshirt_xxxl().as_str() != text => {
+                        window.set_person_tshirt_xxxl(text.into());
+                    }
+                    _ => {}
+                }
+                sync_person_invalid_flags(&window, form);
+                sync_person_fees_and_dirty(&window, form);
+            }
+        });
+    }
+
+    {
+        let window_weak = window.as_weak();
         let active_db = active_db.clone();
         let form_state = form_state.clone();
         let tables = tables.clone();
         let person_form = person_form.clone();
+        let person_vehicles_model = person_vehicles_model.clone();
+        let person_booths_model = person_booths_model.clone();
         let pending_delete = pending_delete.clone();
         window.on_person_save_clicked(move || {
             let Some(window) = window_weak.upgrade() else {
@@ -1595,7 +1874,12 @@ pub fn wire_app(
                     return;
                 };
                 let res = form.validate_all();
-                sync_person_form_to_window(&window, form);
+                sync_person_form_to_window(
+                    &window,
+                    &person_vehicles_model,
+                    &person_booths_model,
+                    form,
+                );
                 res
             };
             let payload = match validated {
@@ -1678,6 +1962,8 @@ pub fn wire_app(
     {
         let window_weak = window.as_weak();
         let person_form = person_form.clone();
+        let person_vehicles_model = person_vehicles_model.clone();
+        let person_booths_model = person_booths_model.clone();
         window.on_person_reset_clicked(move || {
             let mut pf = person_form.borrow_mut();
             let Some(form) = pf.as_mut() else {
@@ -1685,7 +1971,14 @@ pub fn wire_app(
             };
             form.reset();
             if let Some(window) = window_weak.upgrade() {
-                sync_person_form_to_window(&window, form);
+                window.set_pending_focus_vehicle_index(-1);
+                window.set_pending_focus_booth_index(-1);
+                sync_person_form_to_window(
+                    &window,
+                    &person_vehicles_model,
+                    &person_booths_model,
+                    form,
+                );
             }
         });
     }

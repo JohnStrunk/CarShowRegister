@@ -243,11 +243,11 @@ impl OwnersTableState {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum VehiclesSortColumn {
     CarNumber = 0,
-    Featured = 1,
-    Year = 2,
-    Make = 3,
-    Model = 4,
-    Name = 5,
+    Year = 1,
+    Make = 2,
+    Model = 3,
+    Name = 4,
+    Featured = 5,
     Member = 6,
 }
 
@@ -255,11 +255,11 @@ impl VehiclesSortColumn {
     /// All Vehicles table columns in display order.
     pub const ALL: [Self; 7] = [
         Self::CarNumber,
-        Self::Featured,
         Self::Year,
         Self::Make,
         Self::Model,
         Self::Name,
+        Self::Featured,
         Self::Member,
     ];
 
@@ -267,11 +267,11 @@ impl VehiclesSortColumn {
     pub const fn from_index(index: i32) -> Option<Self> {
         match index {
             0 => Some(Self::CarNumber),
-            1 => Some(Self::Featured),
-            2 => Some(Self::Year),
-            3 => Some(Self::Make),
-            4 => Some(Self::Model),
-            5 => Some(Self::Name),
+            1 => Some(Self::Year),
+            2 => Some(Self::Make),
+            3 => Some(Self::Model),
+            4 => Some(Self::Name),
+            5 => Some(Self::Featured),
             6 => Some(Self::Member),
             _ => None,
         }

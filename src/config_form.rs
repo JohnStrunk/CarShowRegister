@@ -107,15 +107,45 @@ impl fmt::Display for PriceParseError {
 
 impl std::error::Error for PriceParseError {}
 
-/// Formats a non-negative integer cent amount with exactly two decimal places.
+/// Formats an integer cent amount as whole dollars when cents are zero (e.g., `"12"`)
+/// or with two decimal places when cents are non-zero (e.g., `"12.34"`).
 pub fn format_cents(cents: i64) -> String {
-    let dollars = cents / 100;
-    let remainder = (cents % 100).abs();
+    let abs = i128::from(cents).unsigned_abs();
+    let dollars = abs / 100;
+    let remainder = abs % 100;
     if cents < 0 {
-        format!("-{}.{:02}", dollars.abs(), remainder)
+        if remainder == 0 {
+            format!("-{dollars}")
+        } else {
+            format!("-{dollars}.{remainder:02}")
+        }
+    } else if remainder == 0 {
+        format!("{dollars}")
     } else {
         format!("{dollars}.{remainder:02}")
     }
+}
+
+/// Capitalizes the first character of each whitespace-delimited word while preserving
+/// existing uppercase letters inside words (for example, `"123 main st"` -> `"123 Main St"`,
+/// `"GT40"` -> `"GT40"`).
+pub fn capitalize_words(input: &str) -> String {
+    let mut result = String::with_capacity(input.len());
+    let mut at_word_start = true;
+    for ch in input.chars() {
+        if ch.is_whitespace() {
+            result.push(ch);
+            at_word_start = true;
+        } else if at_word_start {
+            for upper in ch.to_uppercase() {
+                result.push(upper);
+            }
+            at_word_start = false;
+        } else {
+            result.push(ch);
+        }
+    }
+    result
 }
 
 fn parse_cents_part(frac_str: &str) -> Result<i64, PriceParseError> {
@@ -328,7 +358,7 @@ fn format_iso_for_display(iso: Option<&str>) -> String {
 }
 
 impl ConfigFormState {
-    /// Initializes form state from database values with US dates and 2-decimal prices.
+    /// Initializes form state from database values with US dates and whole-dollar/cents prices.
     pub fn from_db(config: ShowConfig, next_car_number: i64) -> Self {
         let show_name = config.info.show_name.clone().unwrap_or_default();
         let start_date = format_iso_for_display(config.info.start_date.as_deref());
@@ -388,6 +418,11 @@ impl ConfigFormState {
     /// Updates the buffered show name.
     pub fn set_show_name(&mut self, value: String) {
         self.show_name = value;
+    }
+
+    /// Capitalizes the first letter of each word in the show name on blur.
+    pub fn blur_show_name(&mut self) {
+        self.show_name = capitalize_words(&self.show_name);
     }
 
     /// Updates the buffered start date and refreshes date validity flags.
@@ -506,7 +541,7 @@ impl ConfigFormState {
         self.texts[idx] = text;
     }
 
-    /// Normalizes `field` to exactly two decimal places if its current value is valid.
+    /// Normalizes `field` to whole dollars (or two decimal places for non-zero cents) if valid.
     pub fn normalize_field_on_blur(&mut self, field: ConfigField) {
         let idx = field.index() as usize;
         if let Ok(cents) = parse_dollars_to_cents(&self.texts[idx]) {
@@ -775,7 +810,7 @@ mod tests {
         form.reset();
         assert!(!form.is_dirty());
         assert!(!form.is_invalid(ConfigField::MemberVehicle));
-        assert_eq!(form.text(ConfigField::MemberVehicle), "25.00");
+        assert_eq!(form.text(ConfigField::MemberVehicle), "25");
     }
 
     #[test]
@@ -868,9 +903,31 @@ mod tests {
         assert_eq!(form.text(ConfigField::BoothSpace), "40.50");
         assert!(!form.is_invalid(ConfigField::BoothSpace));
 
+        form.set_field(ConfigField::BoothSpace, "12.00".to_string());
+        form.normalize_field_on_blur(ConfigField::BoothSpace);
+        assert_eq!(form.text(ConfigField::BoothSpace), "12");
+        assert!(!form.is_invalid(ConfigField::BoothSpace));
+
         form.set_field(ConfigField::BoothSpace, "oops".to_string());
         form.normalize_field_on_blur(ConfigField::BoothSpace);
         assert_eq!(form.text(ConfigField::BoothSpace), "oops");
         assert!(form.is_invalid(ConfigField::BoothSpace));
+    }
+
+    #[test]
+    fn format_cents_and_capitalize_words() {
+        assert_eq!(format_cents(0), "0");
+        assert_eq!(format_cents(1200), "12");
+        assert_eq!(format_cents(1234), "12.34");
+        assert_eq!(format_cents(50), "0.50");
+        assert_eq!(format_cents(5), "0.05");
+        assert_eq!(format_cents(-1200), "-12");
+        assert_eq!(format_cents(-1234), "-12.34");
+
+        assert_eq!(capitalize_words("john doe"), "John Doe");
+        assert_eq!(capitalize_words("123 main st"), "123 Main St");
+        assert_eq!(capitalize_words("ford GT40"), "Ford GT40");
+        assert_eq!(capitalize_words("  summer  cruise  "), "  Summer  Cruise  ");
+        assert_eq!(capitalize_words(""), "");
     }
 }
