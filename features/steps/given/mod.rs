@@ -14,6 +14,8 @@ pub mod n_test_jobs_have_completed_with_conclusion_success;
 pub mod new_target_missing;
 pub mod no_ext_target_missing;
 pub mod non_sqlite_exists;
+pub mod people_db_seeded;
+pub mod people_many_seeded;
 pub mod person_has_items;
 pub mod schema_v1_open;
 pub mod the_repository_contains_a_cargo_configuration_file;

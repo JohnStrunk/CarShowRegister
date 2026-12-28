@@ -1,4 +1,17 @@
-import { Button, HorizontalBox, Palette, VerticalBox } from "std-widgets.slint";
+import { Button, HorizontalBox, ListView, Palette, VerticalBox } from "std-widgets.slint";
+
+export struct PeopleTableRow {
+    id: string,
+    name: string,
+    is-club-member: bool,
+    cars: string,
+    booths: string,
+    tshirts: string,
+    owed: string,
+    paid: string,
+    due: string,
+    due-overpaid: bool,
+}
 
 component TooltipButton inherits Rectangle {
     in property <string> text;
@@ -204,11 +217,101 @@ component PriceField inherits HorizontalBox {
     }
 }
 
+component SortableHeaderCell inherits Rectangle {
+    in property <string> label;
+    in property <string> tooltip;
+    in property <int> column-index;
+    in property <int> sort-column;
+    in property <bool> sort-ascending: true;
+    in property <TextHorizontalAlignment> align: left;
+
+    callback clicked();
+    callback hover-changed(hovered: bool, text: string, anchor-x: length, anchor-y: length, anchor-height: length);
+
+    height: 36px;
+    background: header-touch.has-hover ? #00000010 : transparent;
+
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-description: root.tooltip;
+    accessible-action-default => { root.clicked(); }
+
+    HorizontalLayout {
+        padding-left: 4px;
+        padding-right: 4px;
+        spacing: 2px;
+
+        Text {
+            horizontal-stretch: 1;
+            text: root.label;
+            font-size: 13px;
+            font-weight: root.sort-column == root.column-index ? 700 : 600;
+            color: Palette.foreground;
+            horizontal-alignment: root.align;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+
+        if root.sort-column == root.column-index : Text {
+            text: root.sort-ascending ? "▲" : "▼";
+            font-size: 10px;
+            font-weight: 700;
+            color: Palette.foreground;
+            vertical-alignment: center;
+        }
+    }
+
+    header-touch := TouchArea {
+        width: 100%;
+        height: 100%;
+        mouse-cursor: pointer;
+
+        clicked => { root.clicked(); }
+
+        changed has-hover => {
+            root.hover-changed(
+                self.has-hover,
+                root.tooltip,
+                root.absolute-position.x,
+                root.absolute-position.y,
+                root.height
+            );
+        }
+    }
+}
+
+component ReadOnlyCheckbox inherits Rectangle {
+    in property <bool> checked: false;
+
+    width: 16px;
+    height: 16px;
+    border-radius: 3px;
+    border-width: 1px;
+    border-color: root.checked ? Palette.accent-background : Palette.border;
+    background: root.checked ? Palette.accent-background : Palette.control-background;
+
+    accessible-role: checkbox;
+    accessible-label: "Member";
+    accessible-checked: root.checked;
+    accessible-enabled: false;
+
+    if root.checked : Text {
+        width: 100%;
+        height: 100%;
+        text: "✓";
+        font-size: 11px;
+        font-weight: 700;
+        color: #ffffff;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}
+
 export component AppWindow inherits Window {
     title: "Car Show Register";
-    preferred-width: 720px;
+    preferred-width: 900px;
     preferred-height: 540px;
-    min-width: 640px;
+    min-width: 820px;
     min-height: 500px;
 
     out property <string> window-title: self.title;
@@ -263,6 +366,17 @@ export component AppWindow inherits Window {
     in property <string> config-tab-label: "Configuration";
     in property <string> config-tab-tooltip: "View and update show-wide prices and settings.";
 
+    in property <string> people-tab-label: "People";
+    in property <string> people-tab-tooltip: "View registered people, item counts, and payment balances.";
+
+    in property <string> add-person-button-label: "Add Person...";
+    in property <string> add-person-button-tooltip: "Add a new person registration (coming soon).";
+
+    in-out property <[PeopleTableRow]> people-rows: [];
+    in-out property <int> people-sort-column: 0;
+    in-out property <bool> people-sort-ascending: true;
+    in property <string> people-empty-message: "No people registered.";
+
     in property <string> save-button-label: "Save";
     in property <string> save-button-tooltip: "Save buffered configuration changes to the show database.";
 
@@ -282,6 +396,9 @@ export component AppWindow inherits Window {
     callback config-field-blur(index: int);
     callback config-save-clicked();
     callback config-reset-clicked();
+
+    callback people-header-clicked(column: int);
+    callback add-person-clicked();
 
     callback unsaved-cancel-clicked();
     callback unsaved-save-clicked();
@@ -416,6 +533,16 @@ export component AppWindow inherits Window {
                     tooltip: root.config-tab-tooltip;
                     selected: root.active-tab-index == 0;
                     clicked => { root.request-tab-switch(0); }
+                    hover-changed(hovered, text, ax, ay, ah) => {
+                        root.update-tooltip(hovered, text, ax, ay, ah);
+                    }
+                }
+
+                TabHeader {
+                    text: root.people-tab-label;
+                    tooltip: root.people-tab-tooltip;
+                    selected: root.active-tab-index == 1;
+                    clicked => { root.request-tab-switch(1); }
                     hover-changed(hovered, text, ax, ay, ah) => {
                         root.update-tooltip(hovered, text, ax, ay, ah);
                     }
@@ -666,6 +793,337 @@ export component AppWindow inherits Window {
                         clicked => { root.close-database-clicked(); }
                         hover-changed(hovered, text, ax, ay, ah) => {
                             root.update-tooltip(hovered, text, ax, ay, ah);
+                        }
+                    }
+                }
+            }
+        }
+
+        if root.active-tab-index == 1 : VerticalLayout {
+            vertical-stretch: 1;
+            padding: 14px;
+            spacing: 12px;
+
+            HorizontalLayout {
+                spacing: 12px;
+
+                Text {
+                    text: "People";
+                    font-size: 20px;
+                    font-weight: 600;
+                    vertical-alignment: center;
+                }
+
+                Rectangle {
+                    horizontal-stretch: 1;
+                }
+
+                TooltipButton {
+                    text: root.add-person-button-label;
+                    tooltip: root.add-person-button-tooltip;
+                    enabled: false;
+                    clicked => { root.add-person-clicked(); }
+                    hover-changed(hovered, text, ax, ay, ah) => {
+                        root.update-tooltip(hovered, text, ax, ay, ah);
+                    }
+                }
+            }
+
+            Rectangle {
+                vertical-stretch: 1;
+                border-width: 1px;
+                border-color: Palette.border;
+                border-radius: 4px;
+                background: Palette.control-background;
+                clip: true;
+
+                VerticalLayout {
+                    spacing: 0px;
+
+                    // Table header row
+                    Rectangle {
+                        height: 36px;
+                        background: Palette.alternate-background;
+
+                        HorizontalLayout {
+                            padding-left: 8px;
+                            padding-right: 8px;
+                            spacing: 6px;
+
+                            SortableHeaderCell {
+                                min-width: 0px;
+                                preferred-width: 0px;
+                                horizontal-stretch: 28;
+                                label: "Name";
+                                tooltip: "Sort by person name (Last, First).";
+                                column-index: 0;
+                                sort-column: root.people-sort-column;
+                                sort-ascending: root.people-sort-ascending;
+                                align: left;
+                                clicked => { root.people-header-clicked(0); }
+                                hover-changed(hovered, text, ax, ay, ah) => {
+                                    root.update-tooltip(hovered, text, ax, ay, ah);
+                                }
+                            }
+
+                            SortableHeaderCell {
+                                min-width: 0px;
+                                preferred-width: 0px;
+                                horizontal-stretch: 10;
+                                label: "Member";
+                                tooltip: "Sort by club membership status.";
+                                column-index: 1;
+                                sort-column: root.people-sort-column;
+                                sort-ascending: root.people-sort-ascending;
+                                align: center;
+                                clicked => { root.people-header-clicked(1); }
+                                hover-changed(hovered, text, ax, ay, ah) => {
+                                    root.update-tooltip(hovered, text, ax, ay, ah);
+                                }
+                            }
+
+                            SortableHeaderCell {
+                                min-width: 0px;
+                                preferred-width: 0px;
+                                horizontal-stretch: 8;
+                                label: "Cars";
+                                tooltip: "Sort by total registered vehicles.";
+                                column-index: 2;
+                                sort-column: root.people-sort-column;
+                                sort-ascending: root.people-sort-ascending;
+                                align: right;
+                                clicked => { root.people-header-clicked(2); }
+                                hover-changed(hovered, text, ax, ay, ah) => {
+                                    root.update-tooltip(hovered, text, ax, ay, ah);
+                                }
+                            }
+
+                            SortableHeaderCell {
+                                min-width: 0px;
+                                preferred-width: 0px;
+                                horizontal-stretch: 9;
+                                label: "Booths";
+                                tooltip: "Sort by total vendor booth spaces.";
+                                column-index: 3;
+                                sort-column: root.people-sort-column;
+                                sort-ascending: root.people-sort-ascending;
+                                align: right;
+                                clicked => { root.people-header-clicked(3); }
+                                hover-changed(hovered, text, ax, ay, ah) => {
+                                    root.update-tooltip(hovered, text, ax, ay, ah);
+                                }
+                            }
+
+                            SortableHeaderCell {
+                                min-width: 0px;
+                                preferred-width: 0px;
+                                horizontal-stretch: 10;
+                                label: "T-Shirts";
+                                tooltip: "Sort by total t-shirts ordered.";
+                                column-index: 4;
+                                sort-column: root.people-sort-column;
+                                sort-ascending: root.people-sort-ascending;
+                                align: right;
+                                clicked => { root.people-header-clicked(4); }
+                                hover-changed(hovered, text, ax, ay, ah) => {
+                                    root.update-tooltip(hovered, text, ax, ay, ah);
+                                }
+                            }
+
+                            SortableHeaderCell {
+                                min-width: 0px;
+                                preferred-width: 0px;
+                                horizontal-stretch: 11;
+                                label: "Owed";
+                                tooltip: "Sort by total fees owed.";
+                                column-index: 5;
+                                sort-column: root.people-sort-column;
+                                sort-ascending: root.people-sort-ascending;
+                                align: right;
+                                clicked => { root.people-header-clicked(5); }
+                                hover-changed(hovered, text, ax, ay, ah) => {
+                                    root.update-tooltip(hovered, text, ax, ay, ah);
+                                }
+                            }
+
+                            SortableHeaderCell {
+                                min-width: 0px;
+                                preferred-width: 0px;
+                                horizontal-stretch: 11;
+                                label: "Paid";
+                                tooltip: "Sort by total fees paid.";
+                                column-index: 6;
+                                sort-column: root.people-sort-column;
+                                sort-ascending: root.people-sort-ascending;
+                                align: right;
+                                clicked => { root.people-header-clicked(6); }
+                                hover-changed(hovered, text, ax, ay, ah) => {
+                                    root.update-tooltip(hovered, text, ax, ay, ah);
+                                }
+                            }
+
+                            SortableHeaderCell {
+                                min-width: 0px;
+                                preferred-width: 0px;
+                                horizontal-stretch: 13;
+                                label: "Due";
+                                tooltip: "Sort by remaining balance due.";
+                                column-index: 7;
+                                sort-column: root.people-sort-column;
+                                sort-ascending: root.people-sort-ascending;
+                                align: right;
+                                clicked => { root.people-header-clicked(7); }
+                                hover-changed(hovered, text, ax, ay, ah) => {
+                                    root.update-tooltip(hovered, text, ax, ay, ah);
+                                }
+                            }
+                        }
+
+                        // Header bottom divider
+                        Rectangle {
+                            y: parent.height - 1px;
+                            width: parent.width;
+                            height: 1px;
+                            background: Palette.border;
+                        }
+                    }
+
+                    // Table body: vertically scrollable when needed, never horizontally scrollable
+                    Rectangle {
+                        vertical-stretch: 1;
+
+                        ListView {
+                            width: 100%;
+                            height: 100%;
+                            visible: root.people-rows.length > 0;
+                            vertical-scrollbar-policy: ScrollBarPolicy.as-needed;
+                            horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
+                            accessible-role: list;
+                            accessible-label: "People rows";
+
+                            for row[idx] in root.people-rows : Rectangle {
+                                height: 34px;
+                                background: Math.mod(idx, 2) == 1
+                                    ? Palette.alternate-background
+                                    : Palette.control-background;
+
+                                HorizontalLayout {
+                                    padding-left: 8px;
+                                    padding-right: 8px;
+                                    spacing: 6px;
+
+                                    Text {
+                                        min-width: 0px;
+                                        preferred-width: 0px;
+                                        horizontal-stretch: 28;
+                                        text: row.name;
+                                        vertical-alignment: center;
+                                        horizontal-alignment: left;
+                                        overflow: elide;
+                                        color: Palette.foreground;
+                                    }
+
+                                    Rectangle {
+                                        min-width: 0px;
+                                        preferred-width: 0px;
+                                        horizontal-stretch: 10;
+
+                                        ReadOnlyCheckbox {
+                                            x: (parent.width - self.width) / 2;
+                                            y: (parent.height - self.height) / 2;
+                                            checked: row.is-club-member;
+                                        }
+                                    }
+
+                                    Text {
+                                        min-width: 0px;
+                                        preferred-width: 0px;
+                                        horizontal-stretch: 8;
+                                        text: row.cars;
+                                        vertical-alignment: center;
+                                        horizontal-alignment: right;
+                                        overflow: elide;
+                                        color: Palette.foreground;
+                                    }
+
+                                    Text {
+                                        min-width: 0px;
+                                        preferred-width: 0px;
+                                        horizontal-stretch: 9;
+                                        text: row.booths;
+                                        vertical-alignment: center;
+                                        horizontal-alignment: right;
+                                        overflow: elide;
+                                        color: Palette.foreground;
+                                    }
+
+                                    Text {
+                                        min-width: 0px;
+                                        preferred-width: 0px;
+                                        horizontal-stretch: 10;
+                                        text: row.tshirts;
+                                        vertical-alignment: center;
+                                        horizontal-alignment: right;
+                                        overflow: elide;
+                                        color: Palette.foreground;
+                                    }
+
+                                    Text {
+                                        min-width: 0px;
+                                        preferred-width: 0px;
+                                        horizontal-stretch: 11;
+                                        text: row.owed;
+                                        vertical-alignment: center;
+                                        horizontal-alignment: right;
+                                        overflow: elide;
+                                        color: Palette.foreground;
+                                    }
+
+                                    Text {
+                                        min-width: 0px;
+                                        preferred-width: 0px;
+                                        horizontal-stretch: 11;
+                                        text: row.paid;
+                                        vertical-alignment: center;
+                                        horizontal-alignment: right;
+                                        overflow: elide;
+                                        color: Palette.foreground;
+                                    }
+
+                                    Text {
+                                        min-width: 0px;
+                                        preferred-width: 0px;
+                                        horizontal-stretch: 13;
+                                        text: row.due;
+                                        vertical-alignment: center;
+                                        horizontal-alignment: right;
+                                        overflow: elide;
+                                        font-weight: row.due-overpaid ? 700 : 400;
+                                        color: row.due-overpaid ? #c0392b : Palette.foreground;
+                                    }
+                                }
+
+                                Rectangle {
+                                    y: parent.height - 1px;
+                                    width: parent.width;
+                                    height: 1px;
+                                    background: Palette.border;
+                                    opacity: 0.4;
+                                }
+                            }
+                        }
+
+                        // Empty state message centered in the table body
+                        if root.people-rows.length == 0 : Text {
+                            width: 100%;
+                            height: 100%;
+                            text: root.people-empty-message;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                            color: Palette.foreground;
+                            opacity: 0.7;
+                            accessible-role: text;
+                            accessible-label: root.people-empty-message;
                         }
                     }
                 }

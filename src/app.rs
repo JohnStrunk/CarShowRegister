@@ -1,12 +1,14 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use slint::ComponentHandle;
+use slint::{ComponentHandle, ModelRc, VecModel};
 
 use crate::config_form::{ConfigField, ConfigFormState};
 use crate::dialogs::{SystemDialogs, database_file_filters};
+use crate::people_table::{PeopleSortColumn, PeopleTableState, PersonRowData};
 use crate::registration::{
-    RegistrationError, ShowPrices, get_next_car_number, get_show_prices, update_show_prices,
+    RegistrationError, ShowPrices, get_next_car_number, get_show_prices, list_people,
+    update_show_prices,
 };
 use crate::storage::{ShowDatabase, StorageError};
 
@@ -75,12 +77,75 @@ fn show_error_modal(window: &AppWindow, message: String) {
 fn tab_label(index: i32) -> Option<&'static str> {
     match index {
         0 => Some("Configuration"),
+        1 => Some("People"),
         _ => None,
     }
 }
 
-fn apply_tab_switch(window: &AppWindow, index: i32) {
+fn load_people_rows(db: &ShowDatabase) -> Result<Vec<PersonRowData>, RegistrationError> {
+    Ok(list_people(db)?
+        .iter()
+        .map(PersonRowData::from_registration)
+        .collect())
+}
+
+fn sync_people_to_window(window: &AppWindow, state: &PeopleTableState) {
+    let rows: Vec<PeopleTableRow> = state
+        .rows()
+        .iter()
+        .map(|row| PeopleTableRow {
+            id: row.id.to_string().into(),
+            name: row.display_name.clone().into(),
+            is_club_member: row.is_club_member,
+            cars: row.car_count.to_string().into(),
+            booths: row.booth_count.to_string().into(),
+            tshirts: row.tshirt_count.to_string().into(),
+            owed: row.owed_text.clone().into(),
+            paid: row.paid_text.clone().into(),
+            due: row.due_text.clone().into(),
+            due_overpaid: row.is_overpaid,
+        })
+        .collect();
+    window.set_people_rows(ModelRc::new(VecModel::from(rows)));
+    window.set_people_sort_column(state.sort_column().index());
+    window.set_people_sort_ascending(state.sort_direction().is_ascending());
+}
+
+fn reload_people_from_db(
+    window: &AppWindow,
+    active_db: &Rc<RefCell<Option<ShowDatabase>>>,
+    people_state: &Rc<RefCell<PeopleTableState>>,
+) {
+    let rows_result = {
+        let borrow = active_db.borrow();
+        let Some(db) = borrow.as_ref() else {
+            return;
+        };
+        load_people_rows(db)
+    };
+    match rows_result {
+        Ok(rows) => {
+            let mut state = people_state.borrow_mut();
+            state.set_rows(rows);
+            sync_people_to_window(window, &state);
+        }
+        Err(err) => {
+            show_error_modal(window, err.to_string());
+        }
+    }
+}
+
+fn apply_tab_switch(
+    window: &AppWindow,
+    active_db: &Rc<RefCell<Option<ShowDatabase>>>,
+    people_state: &Rc<RefCell<PeopleTableState>>,
+    index: i32,
+    reload_people: bool,
+) {
     if let Some(label) = tab_label(index) {
+        if index == 1 && reload_people {
+            reload_people_from_db(window, active_db, people_state);
+        }
         window.set_active_tab_index(index);
         window.set_active_tab_label(label.into());
         clear_tooltip(window);
@@ -150,6 +215,7 @@ fn activate_database(
     dialogs: &dyn SystemDialogs,
     active_db: &Rc<RefCell<Option<ShowDatabase>>>,
     form_state: &Rc<RefCell<ConfigFormState>>,
+    people_state: &Rc<RefCell<PeopleTableState>>,
     pending_action: &Rc<RefCell<Option<PendingLeaveAction>>>,
     db: ShowDatabase,
 ) {
@@ -169,6 +235,14 @@ fn activate_database(
             return;
         }
     };
+    let people_rows = match load_people_rows(&db) {
+        Ok(rows) => rows,
+        Err(err) => {
+            let _ = db.close();
+            dialogs.show_error(&err.to_string());
+            return;
+        }
+    };
 
     let display_path = db.path().display().to_string();
     *active_db.borrow_mut() = Some(db);
@@ -177,6 +251,13 @@ fn activate_database(
     let form = ConfigFormState::from_db(prices, next_car_number);
     sync_form_to_window(window, &form);
     *form_state.borrow_mut() = form;
+
+    {
+        let mut people = people_state.borrow_mut();
+        people.reset();
+        people.set_rows(people_rows);
+        sync_people_to_window(window, &people);
+    }
 
     window.set_active_database_path(display_path.into());
     window.set_active_tab_index(0);
@@ -192,6 +273,7 @@ fn reset_to_launch(
     window: &AppWindow,
     active_db: &Rc<RefCell<Option<ShowDatabase>>>,
     form_state: &Rc<RefCell<ConfigFormState>>,
+    people_state: &Rc<RefCell<PeopleTableState>>,
     pending_action: &Rc<RefCell<Option<PendingLeaveAction>>>,
 ) {
     if let Some(db) = active_db.borrow_mut().take() {
@@ -201,6 +283,12 @@ fn reset_to_launch(
     let form = ConfigFormState::default();
     sync_form_to_window(window, &form);
     *form_state.borrow_mut() = form;
+
+    {
+        let mut people = people_state.borrow_mut();
+        people.reset();
+        sync_people_to_window(window, &people);
+    }
 
     window.set_active_database_path("".into());
     window.set_active_tab_index(0);
@@ -216,6 +304,7 @@ fn try_save_config(
     window: &AppWindow,
     active_db: &Rc<RefCell<Option<ShowDatabase>>>,
     form_state: &Rc<RefCell<ConfigFormState>>,
+    people_state: &Rc<RefCell<PeopleTableState>>,
 ) -> bool {
     let prices = {
         let form = form_state.borrow();
@@ -242,6 +331,8 @@ fn try_save_config(
             let mut form = form_state.borrow_mut();
             form.commit_saved(prices);
             sync_form_to_window(window, &form);
+            drop(form);
+            reload_people_from_db(window, active_db, people_state);
             true
         }
         Err(err) => {
@@ -255,16 +346,17 @@ fn execute_leave_action(
     window: &AppWindow,
     active_db: &Rc<RefCell<Option<ShowDatabase>>>,
     form_state: &Rc<RefCell<ConfigFormState>>,
+    people_state: &Rc<RefCell<PeopleTableState>>,
     pending_action: &Rc<RefCell<Option<PendingLeaveAction>>>,
     on_exit: &Rc<dyn Fn()>,
     action: PendingLeaveAction,
 ) {
     match action {
         PendingLeaveAction::CloseDatabase => {
-            reset_to_launch(window, active_db, form_state, pending_action);
+            reset_to_launch(window, active_db, form_state, people_state, pending_action);
         }
         PendingLeaveAction::SwitchTab(index) => {
-            apply_tab_switch(window, index);
+            apply_tab_switch(window, active_db, people_state, index, true);
         }
         PendingLeaveAction::Exit => {
             on_exit();
@@ -281,6 +373,7 @@ pub fn wire_app(
 ) -> AppController {
     let active_db = Rc::new(RefCell::new(None));
     let form_state = Rc::new(RefCell::new(ConfigFormState::default()));
+    let people_state = Rc::new(RefCell::new(PeopleTableState::default()));
     let pending_action = Rc::new(RefCell::new(None));
 
     {
@@ -288,6 +381,7 @@ pub fn wire_app(
         let dialogs = dialogs.clone();
         let active_db = active_db.clone();
         let form_state = form_state.clone();
+        let people_state = people_state.clone();
         let pending_action = pending_action.clone();
         window.on_open_clicked(move || {
             let filters = database_file_filters();
@@ -302,6 +396,7 @@ pub fn wire_app(
                             dialogs.as_ref(),
                             &active_db,
                             &form_state,
+                            &people_state,
                             &pending_action,
                             db,
                         );
@@ -319,6 +414,7 @@ pub fn wire_app(
         let dialogs = dialogs.clone();
         let active_db = active_db.clone();
         let form_state = form_state.clone();
+        let people_state = people_state.clone();
         let pending_action = pending_action.clone();
         window.on_new_clicked(move || {
             let filters = database_file_filters();
@@ -333,6 +429,7 @@ pub fn wire_app(
                             dialogs.as_ref(),
                             &active_db,
                             &form_state,
+                            &people_state,
                             &pending_action,
                             db,
                         );
@@ -384,12 +481,32 @@ pub fn wire_app(
         let window_weak = window.as_weak();
         let active_db = active_db.clone();
         let form_state = form_state.clone();
+        let people_state = people_state.clone();
         window.on_config_save_clicked(move || {
             if let Some(window) = window_weak.upgrade() {
-                let _ = try_save_config(&window, &active_db, &form_state);
+                let _ = try_save_config(&window, &active_db, &form_state, &people_state);
             }
         });
     }
+
+    {
+        let window_weak = window.as_weak();
+        let people_state = people_state.clone();
+        window.on_people_header_clicked(move |index| {
+            let Some(column) = PeopleSortColumn::from_index(index) else {
+                return;
+            };
+            let mut state = people_state.borrow_mut();
+            state.click_header(column);
+            if let Some(window) = window_weak.upgrade() {
+                sync_people_to_window(&window, &state);
+            }
+        });
+    }
+
+    window.on_add_person_clicked(|| {
+        // Inactive placeholder button; adding people is not enabled yet.
+    });
 
     {
         let window_weak = window.as_weak();
@@ -407,6 +524,7 @@ pub fn wire_app(
         let window_weak = window.as_weak();
         let active_db = active_db.clone();
         let form_state = form_state.clone();
+        let people_state = people_state.clone();
         let pending_action = pending_action.clone();
         window.on_close_database_clicked(move || {
             let Some(window) = window_weak.upgrade() else {
@@ -417,14 +535,22 @@ pub fn wire_app(
                 clear_tooltip(&window);
                 window.set_unsaved_modal_visible(true);
             } else {
-                reset_to_launch(&window, &active_db, &form_state, &pending_action);
+                reset_to_launch(
+                    &window,
+                    &active_db,
+                    &form_state,
+                    &people_state,
+                    &pending_action,
+                );
             }
         });
     }
 
     {
         let window_weak = window.as_weak();
+        let active_db = active_db.clone();
         let form_state = form_state.clone();
+        let people_state = people_state.clone();
         let pending_action = pending_action.clone();
         window.on_request_tab_switch(move |index| {
             let Some(window) = window_weak.upgrade() else {
@@ -438,7 +564,7 @@ pub fn wire_app(
                 clear_tooltip(&window);
                 window.set_unsaved_modal_visible(true);
             } else {
-                apply_tab_switch(&window, index);
+                apply_tab_switch(&window, &active_db, &people_state, index, true);
             }
         });
     }
@@ -459,6 +585,7 @@ pub fn wire_app(
         let window_weak = window.as_weak();
         let active_db = active_db.clone();
         let form_state = form_state.clone();
+        let people_state = people_state.clone();
         let pending_action = pending_action.clone();
         let on_exit = on_exit.clone();
         window.on_unsaved_discard_clicked(move || {
@@ -478,6 +605,7 @@ pub fn wire_app(
                     &window,
                     &active_db,
                     &form_state,
+                    &people_state,
                     &pending_action,
                     &on_exit,
                     action,
@@ -490,6 +618,7 @@ pub fn wire_app(
         let window_weak = window.as_weak();
         let active_db = active_db.clone();
         let form_state = form_state.clone();
+        let people_state = people_state.clone();
         let pending_action = pending_action.clone();
         let on_exit = on_exit.clone();
         window.on_unsaved_save_clicked(move || {
@@ -499,17 +628,23 @@ pub fn wire_app(
             window.set_unsaved_modal_visible(false);
             clear_tooltip(&window);
             let action = pending_action.borrow_mut().take();
-            if try_save_config(&window, &active_db, &form_state)
+            if try_save_config(&window, &active_db, &form_state, &people_state)
                 && let Some(action) = action
             {
-                execute_leave_action(
-                    &window,
-                    &active_db,
-                    &form_state,
-                    &pending_action,
-                    &on_exit,
-                    action,
-                );
+                if let PendingLeaveAction::SwitchTab(index) = action {
+                    // `try_save_config` already refreshed the People table.
+                    apply_tab_switch(&window, &active_db, &people_state, index, false);
+                } else {
+                    execute_leave_action(
+                        &window,
+                        &active_db,
+                        &form_state,
+                        &people_state,
+                        &pending_action,
+                        &on_exit,
+                        action,
+                    );
+                }
             }
         });
     }

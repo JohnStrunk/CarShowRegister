@@ -5,10 +5,15 @@ use std::sync::Once;
 
 use car_show_register::app::{AppWindow, wire_app};
 use car_show_register::dialogs::{FileFilter, SystemDialogs};
+use car_show_register::people_table::PeopleSortColumn;
+use car_show_register::registration::{
+    InitialItems, PersonInput, ShowPrices, VehicleInput, create_person, set_fees_paid,
+    update_show_prices,
+};
 use car_show_register::storage::ShowDatabase;
 use i_slint_backend_testing::ElementHandle;
-use slint::ComponentHandle;
 use slint::platform::{PointerEventButton, WindowEvent};
+use slint::{ComponentHandle, Model};
 use tempfile::TempDir;
 
 static INIT: Once = Once::new();
@@ -105,6 +110,11 @@ fn assert_hover_tooltip(window: &AppWindow, label: &str, expected: &str) {
 #[test]
 fn tooltip_buttons_trigger_hover_and_pointer_click() {
     init_testing();
+    run_launch_and_config_pointer_checks();
+    run_people_tab_pointer_checks();
+}
+
+fn run_launch_and_config_pointer_checks() {
     let temp = TempDir::new().expect("temp dir");
     let new_db_path = temp.path().join("pointer-click-test");
     let existing_db_path = temp.path().join("existing-open-test.sqlite");
@@ -339,4 +349,204 @@ fn tooltip_buttons_trigger_hover_and_pointer_click() {
     // Clicking "Exit" via pointer invokes the exit callback.
     pointer_click(&window, "Exit");
     assert!(exited.get());
+}
+
+fn run_people_tab_pointer_checks() {
+    let temp = TempDir::new().expect("temp dir");
+    let empty_db_path = temp.path().join("empty-people.sqlite");
+    ShowDatabase::create_new(&empty_db_path)
+        .expect("seed empty db")
+        .close()
+        .expect("close empty db");
+
+    let seeded_db_path = temp.path().join("seeded-people.sqlite");
+    let mut db = ShowDatabase::create_new(&seeded_db_path).expect("seed people db");
+    let prices = ShowPrices {
+        member_vehicle_fee_cents: 1500,
+        non_member_vehicle_fee_cents: 2500,
+        booth_space_fee_cents: 5000,
+        ..ShowPrices::default()
+    };
+    update_show_prices(&mut db, &prices).expect("set prices");
+    let person = |first: &str, last: &str, member: bool| PersonInput {
+        first_name: first.to_string(),
+        last_name: last.to_string(),
+        street_address: "1 Main St".to_string(),
+        city: "Town".to_string(),
+        state: "IL".to_string(),
+        zip: "60000".to_string(),
+        phone: "5551234567".to_string(),
+        email: format!("{first}@example.com"),
+        is_club_member: member,
+    };
+    let p1 = create_person(
+        &mut db,
+        &person("Alice", "smith", true),
+        &InitialItems {
+            vehicles: vec![VehicleInput {
+                year: 1965,
+                make: "Ford".to_string(),
+                model: "Mustang".to_string(),
+                is_featured: false,
+            }],
+            ..InitialItems::default()
+        },
+    )
+    .expect("p1");
+    set_fees_paid(&mut db, p1.person.id, 3000).expect("overpay p1");
+    let p2 = create_person(
+        &mut db,
+        &person("Zack", "Zebra", false),
+        &InitialItems {
+            vehicles: vec![VehicleInput {
+                year: 1970,
+                make: "Chevy".to_string(),
+                model: "Camaro".to_string(),
+                is_featured: false,
+            }],
+            ..InitialItems::default()
+        },
+    )
+    .expect("p2");
+    set_fees_paid(&mut db, p2.person.id, 1000).expect("partial pay p2");
+    db.close().expect("close seeded db");
+
+    let window = AppWindow::new().expect("window");
+    let dialogs = Rc::new(StubDialogs {
+        open_path: RefCell::new(Some(empty_db_path)),
+        save_path: RefCell::new(None),
+        errors: RefCell::new(Vec::new()),
+    });
+    let _controller = wire_app(&window, dialogs.clone(), Rc::new(|| {}));
+
+    // Open empty DB, hover People tab, click into People tab.
+    pointer_click(&window, "Open...");
+    assert_eq!(window.get_active_tab_index(), 0);
+    assert_hover_tooltip(&window, "People", &window.get_people_tab_tooltip());
+    pointer_click(&window, "People");
+    assert_eq!(window.get_active_tab_index(), 1);
+    assert_eq!(window.get_active_tab_label().as_str(), "People");
+
+    // Empty state message is displayed.
+    assert!(
+        ElementHandle::find_by_accessible_label(&window, "No people registered.")
+            .next()
+            .is_some(),
+        "expected empty-state message"
+    );
+
+    // Add Person... is disabled, positioned top-right above table, shows tooltip, ignores clicks.
+    assert_hover_tooltip(
+        &window,
+        "Add Person...",
+        &window.get_add_person_button_tooltip(),
+    );
+    let add_btn = ElementHandle::find_by_accessible_label(&window, "Add Person...")
+        .next()
+        .expect("Add Person... button");
+    assert_eq!(add_btn.accessible_enabled(), Some(false));
+    let name_header = ElementHandle::find_by_accessible_label(&window, "Name")
+        .next()
+        .expect("Name header");
+    let due_header = ElementHandle::find_by_accessible_label(&window, "Due")
+        .next()
+        .expect("Due header");
+    assert!(
+        add_btn.absolute_position().y + add_btn.size().height
+            <= name_header.absolute_position().y + 1.0
+    );
+    assert!(
+        add_btn.absolute_position().x + add_btn.size().width >= due_header.absolute_position().x
+    );
+    pointer_click(&window, "Add Person...");
+    assert_eq!(window.get_active_tab_index(), 1);
+
+    // All 8 column headers expose tooltips.
+    for col in PeopleSortColumn::ALL {
+        assert_hover_tooltip(&window, col.label(), col.tooltip());
+    }
+
+    // Close and open seeded database.
+    pointer_click(&window, "Configuration");
+    pointer_click(&window, "Close Database");
+    *dialogs.open_path.borrow_mut() = Some(seeded_db_path.clone());
+    pointer_click(&window, "Open...");
+    pointer_click(&window, "People");
+
+    let row_ids = |w: &AppWindow| -> Vec<String> {
+        let model = w.get_people_rows();
+        (0..model.row_count())
+            .map(|i| model.row_data(i).expect("row").id.to_string())
+            .collect()
+    };
+
+    // Default sort: case-sensitive Name ascending ('Zebra' < 'smith').
+    assert_eq!(window.get_people_sort_column(), 0);
+    assert!(window.get_people_sort_ascending());
+    assert_eq!(row_ids(&window), vec!["2", "1"]);
+
+    // Click Name header via pointer -> descending.
+    pointer_click(&window, "Name");
+    assert_eq!(window.get_people_sort_column(), 0);
+    assert!(!window.get_people_sort_ascending());
+    assert_eq!(row_ids(&window), vec!["1", "2"]);
+
+    // Click Member header -> club members first (id 1 then id 2).
+    pointer_click(&window, "Member");
+    assert_eq!(window.get_people_sort_column(), 1);
+    assert!(window.get_people_sort_ascending());
+    assert_eq!(row_ids(&window), vec!["1", "2"]);
+
+    // Click Due header -> overpaid ($15.00 credit) before $15.00 due.
+    pointer_click(&window, "Due");
+    assert_eq!(window.get_people_sort_column(), 7);
+    assert!(window.get_people_sort_ascending());
+    assert_eq!(row_ids(&window), vec!["1", "2"]);
+    let r0 = window.get_people_rows().row_data(0).expect("row 0");
+    assert_eq!(r0.due.as_str(), "($15.00)");
+    assert!(r0.due_overpaid);
+
+    // Switch away, update Member Vehicle Fee, save, and return -> refreshed fees with sort retained.
+    pointer_click(&window, "Configuration");
+    window.invoke_config_field_edited(0, "20.00".into());
+    pointer_click(&window, "Save");
+    pointer_click(&window, "People");
+    assert_eq!(window.get_people_sort_column(), 7);
+    assert!(window.get_people_sort_ascending());
+    let r0 = window.get_people_rows().row_data(0).expect("row 0");
+    assert_eq!(r0.owed.as_str(), "$20.00");
+    assert_eq!(r0.due.as_str(), "($10.00)");
+    assert!(r0.due_overpaid);
+
+    // Close and reopen -> sort resets to Name ascending.
+    pointer_click(&window, "Configuration");
+    pointer_click(&window, "Close Database");
+    *dialogs.open_path.borrow_mut() = Some(seeded_db_path);
+    pointer_click(&window, "Open...");
+    pointer_click(&window, "People");
+    assert_eq!(window.get_people_sort_column(), 0);
+    assert!(window.get_people_sort_ascending());
+    assert_eq!(row_ids(&window), vec!["2", "1"]);
+
+    // Resizing keeps all 8 column headers and People rows inside the window width.
+    let resized = slint::LogicalSize::new(1200.0, 720.0);
+    window.window().set_size(resized);
+    window
+        .window()
+        .dispatch_event(WindowEvent::Resized { size: resized });
+    let mut prev_right = f32::NEG_INFINITY;
+    for col in PeopleSortColumn::ALL {
+        let el = ElementHandle::find_by_accessible_label(&window, col.label())
+            .next()
+            .unwrap_or_else(|| panic!("missing header '{}'", col.label()));
+        let pos = el.absolute_position();
+        let right = pos.x + el.size().width;
+        assert!(pos.x >= prev_right - 0.5);
+        assert!(right <= resized.width + 0.5);
+        prev_right = right;
+    }
+    let list_el = ElementHandle::find_by_accessible_label(&window, "People rows")
+        .next()
+        .expect("missing 'People rows' list element");
+    assert!(list_el.absolute_position().x + list_el.size().width <= resized.width + 0.5);
 }
