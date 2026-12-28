@@ -96,6 +96,8 @@ pub mod rand_prices_save;
 pub mod rand_stems_valid_db;
 pub mod reader_sees_change;
 pub mod renovate_action_digest_pinning;
+pub mod renovate_slint_rule_group;
+pub mod renovate_slint_rule_matches;
 pub mod schema_v1_fk_on;
 pub mod show_info_persisted;
 pub mod sqlite_rej_bad_rows;
