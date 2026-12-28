@@ -17,7 +17,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        # Temporarily disabled macos-latest until GitHub resolves its macOS runner capacity shortage.
+        os: [ubuntu-latest, windows-latest]
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
@@ -63,10 +64,11 @@ jobs:
             os: ubuntu-latest
             binary: target/release/car-show-register
             artifact_name: car-show-register-linux
-          - platform: macos
-            os: macos-latest
-            binary: target/release/car-show-register
-            artifact_name: car-show-register-macos
+          # Temporarily disabled macos-latest until GitHub resolves its macOS runner capacity shortage.
+          # - platform: macos
+          #   os: macos-latest
+          #   binary: target/release/car-show-register
+          #   artifact_name: car-show-register-macos
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1

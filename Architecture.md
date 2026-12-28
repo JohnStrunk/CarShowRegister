@@ -10,8 +10,8 @@
 - It requires no installer, no external DLLs, and no external runtime such as
   WebView2.
 - Car Show Register is cross-platform and also builds for Linux and macOS. CI
-  builds release binaries for Windows, Linux, and macOS and saves each binary
-  as a workflow artifact.
+  builds release binaries for Windows and Linux and saves each binary as a
+  workflow artifact (macOS CI builds are temporarily disabled).
 - It stores each car show locally as one SQLite file, called a show database.
 - [`SCHEMA.md`](SCHEMA.md) documents the show database schema and must stay up
   to date with every schema change. It includes an embedded Mermaid
