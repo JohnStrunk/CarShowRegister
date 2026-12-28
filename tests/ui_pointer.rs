@@ -7,11 +7,14 @@ use car_show_register::app::{AppWindow, wire_app};
 use car_show_register::dialogs::{FileFilter, SystemDialogs};
 use car_show_register::people_table::PeopleSortColumn;
 use car_show_register::registration::{
-    InitialItems, PersonInput, ShowPrices, VehicleInput, create_person, set_fees_paid,
-    update_show_prices,
+    InitialItems, PersonInput, ShowPrices, TShirtOrderInput, TShirtSize, VehicleInput,
+    VendorBoothInput, create_person, set_fees_paid, update_show_prices,
 };
 use car_show_register::storage::ShowDatabase;
-use i_slint_backend_testing::ElementHandle;
+use car_show_register::view_tables::{
+    OwnersSortColumn, TShirtsSortColumn, VehiclesSortColumn, VendorsSortColumn,
+};
+use i_slint_backend_testing::{AccessibleRole, ElementHandle};
 use slint::platform::{PointerEventButton, WindowEvent};
 use slint::{ComponentHandle, Model};
 use tempfile::TempDir;
@@ -68,6 +71,42 @@ fn pointer_click(window: &AppWindow, label: &str) {
             position,
             button: PointerEventButton::Left,
         });
+}
+
+fn assert_role_hover_tooltip(
+    window: &AppWindow,
+    label: &str,
+    expected: &str,
+    role: AccessibleRole,
+) {
+    assert!(!expected.trim().is_empty(), "empty tooltip for '{label}'");
+    let handle = ElementHandle::find_by_accessible_label(window, label)
+        .find(|h| h.accessible_role() == Some(role))
+        .unwrap_or_else(|| panic!("missing {role:?} element with accessible label '{label}'"));
+    let pos = handle.absolute_position();
+    let size = handle.size();
+    let center = slint::LogicalPosition::new(pos.x + size.width / 2.0, pos.y + size.height / 2.0);
+    let button_y = pos.y;
+    window
+        .window()
+        .dispatch_event(WindowEvent::PointerMoved { position: center });
+    assert!(window.get_tooltip_visible(), "tooltip hidden for '{label}'");
+    assert_eq!(window.get_active_tooltip().as_str(), expected);
+    let tooltip_el = ElementHandle::find_by_accessible_label(window, "Active tooltip")
+        .next()
+        .unwrap_or_else(|| panic!("missing floating tooltip element for '{label}'"));
+    let dy = (tooltip_el.absolute_position().y - button_y).abs();
+    assert!(
+        dy <= 80.0,
+        "expected floating tooltip near '{label}' (dy={dy}px)"
+    );
+    window.window().dispatch_event(WindowEvent::PointerMoved {
+        position: slint::LogicalPosition::new(0.0, 0.0),
+    });
+    assert!(
+        !window.get_tooltip_visible(),
+        "tooltip stayed visible after leaving '{label}'"
+    );
 }
 
 fn assert_hover_tooltip(window: &AppWindow, label: &str, expected: &str) {
@@ -482,7 +521,7 @@ fn run_people_tab_pointer_checks() {
 
     // All 8 column headers expose tooltips.
     for col in PeopleSortColumn::ALL {
-        assert_hover_tooltip(&window, col.label(), col.tooltip());
+        assert_role_hover_tooltip(&window, col.label(), col.tooltip(), AccessibleRole::Button);
     }
 
     // Close and open seeded database.
@@ -569,7 +608,7 @@ fn run_people_tab_pointer_checks() {
     let mut prev_right = f32::NEG_INFINITY;
     for col in PeopleSortColumn::ALL {
         let el = ElementHandle::find_by_accessible_label(&window, col.label())
-            .next()
+            .find(|h| h.accessible_role() == Some(AccessibleRole::Button))
             .unwrap_or_else(|| panic!("missing header '{}'", col.label()));
         let pos = el.absolute_position();
         let right = pos.x + el.size().width;
@@ -581,4 +620,174 @@ fn run_people_tab_pointer_checks() {
         .next()
         .expect("missing 'People rows' list element");
     assert!(list_el.absolute_position().x + list_el.size().width <= resized.width + 0.5);
+
+    drop(window);
+    pointer_view_tabs_tooltips_row_edit_and_live_refresh();
+}
+
+fn pointer_view_tabs_tooltips_row_edit_and_live_refresh() {
+    init_testing();
+    let temp = TempDir::new().expect("temp dir");
+    let db_path = temp.path().join("views-pointer.sqlite");
+    let mut db = ShowDatabase::create_new(&db_path).expect("create db");
+
+    create_person(
+        &mut db,
+        &PersonInput {
+            first_name: "Alice".to_string(),
+            last_name: "Adams".to_string(),
+            street_address: "1 Main St".to_string(),
+            city: "Town".to_string(),
+            state: "IL".to_string(),
+            zip: "60000".to_string(),
+            phone: Some("5551112222".to_string()),
+            email: None,
+            is_club_member: true,
+        },
+        &InitialItems {
+            vehicles: vec![VehicleInput {
+                year: 1965,
+                make: "Ford".to_string(),
+                model: "Mustang".to_string(),
+                is_featured: true,
+            }],
+            vendor_booths: vec![
+                VendorBoothInput {
+                    quantity: 2,
+                    company_name: Some("Alice Co".to_string()),
+                    description: "Parts".to_string(),
+                },
+                VendorBoothInput {
+                    quantity: 1,
+                    company_name: None,
+                    description: "Decals".to_string(),
+                },
+            ],
+            tshirt_orders: vec![TShirtOrderInput {
+                size: TShirtSize::L,
+                quantity: 3,
+            }],
+        },
+    )
+    .expect("create person");
+    db.close().expect("close db");
+
+    let window = AppWindow::new().expect("window");
+    let dialogs = Rc::new(StubDialogs {
+        open_path: RefCell::new(Some(db_path)),
+        save_path: RefCell::new(None),
+        errors: RefCell::new(Vec::new()),
+    });
+    let exit_called = Rc::new(Cell::new(false));
+    let exit_flag = exit_called.clone();
+    let _controller = wire_app(
+        &window,
+        dialogs,
+        Rc::new(move || {
+            exit_flag.set(true);
+        }),
+    );
+
+    pointer_click(&window, "Open...");
+
+    // Tab hover tooltips for all four new tabs.
+    assert_role_hover_tooltip(
+        &window,
+        "Owners",
+        "View people with registered vehicles, contact details, and car numbers.",
+        AccessibleRole::Tab,
+    );
+    assert_role_hover_tooltip(
+        &window,
+        "Vehicles",
+        "View all registered vehicles, featured status, and owner details.",
+        AccessibleRole::Tab,
+    );
+    assert_role_hover_tooltip(
+        &window,
+        "Vendors",
+        "View all vendor booth records, quantities, and descriptions.",
+        AccessibleRole::Tab,
+    );
+    assert_role_hover_tooltip(
+        &window,
+        "T-Shirts",
+        "View t-shirt orders by person and size.",
+        AccessibleRole::Tab,
+    );
+
+    // Owners tab: no Add Person button, column tooltips, row click opens Edit Person.
+    pointer_click(&window, "Owners");
+    assert_eq!(window.get_active_tab_index(), 2);
+    assert_eq!(
+        ElementHandle::find_by_accessible_label(&window, "Add Person...").count(),
+        0
+    );
+    for col in OwnersSortColumn::ALL {
+        assert_role_hover_tooltip(&window, col.label(), col.tooltip(), AccessibleRole::Button);
+    }
+    pointer_click(&window, "Owners row 0");
+    assert!(window.get_person_dialog_visible());
+    assert_eq!(window.get_person_last_name().as_str(), "Adams");
+    pointer_click(&window, "Cancel");
+
+    // Vehicles tab: tooltips, Featured checkbox label, row click & live refresh on save.
+    pointer_click(&window, "Vehicles");
+    assert_eq!(window.get_active_tab_index(), 3);
+    assert_eq!(
+        ElementHandle::find_by_accessible_label(&window, "Add Person...").count(),
+        0
+    );
+    for col in VehiclesSortColumn::ALL {
+        assert_role_hover_tooltip(&window, col.label(), col.tooltip(), AccessibleRole::Button);
+    }
+    assert_eq!(
+        ElementHandle::find_by_accessible_label(&window, "Featured")
+            .filter(|h| h.accessible_role() == Some(AccessibleRole::Checkbox))
+            .count(),
+        1
+    );
+    pointer_click(&window, "Vehicles row 0");
+    assert!(window.get_person_dialog_visible());
+    window.invoke_person_vehicle_featured_toggled(0, false);
+    pointer_click(&window, "Save");
+    assert!(!window.get_person_dialog_visible());
+    assert_eq!(window.get_active_tab_index(), 3);
+    let updated_car = window
+        .get_vehicles_rows()
+        .row_data(0)
+        .expect("vehicle row 0");
+    assert!(!updated_car.is_featured);
+
+    // Vendors tab: repeated rows per booth, tooltips, row click.
+    pointer_click(&window, "Vendors");
+    assert_eq!(window.get_active_tab_index(), 4);
+    assert_eq!(window.get_vendors_rows().row_count(), 2);
+    assert_eq!(
+        ElementHandle::find_by_accessible_label(&window, "Add Person...").count(),
+        0
+    );
+    for col in VendorsSortColumn::ALL {
+        assert_role_hover_tooltip(&window, col.label(), col.tooltip(), AccessibleRole::Button);
+    }
+    pointer_click(&window, "Vendors row 1");
+    assert!(window.get_person_dialog_visible());
+    pointer_click(&window, "Cancel");
+
+    // T-Shirts tab: tooltips, zero quantities shown as "-", row click.
+    pointer_click(&window, "T-Shirts");
+    assert_eq!(window.get_active_tab_index(), 5);
+    assert_eq!(
+        ElementHandle::find_by_accessible_label(&window, "Add Person...").count(),
+        0
+    );
+    for col in TShirtsSortColumn::ALL {
+        assert_role_hover_tooltip(&window, col.label(), col.tooltip(), AccessibleRole::Button);
+    }
+    let shirt_row = window.get_tshirts_rows().row_data(0).expect("tshirt row 0");
+    assert_eq!(shirt_row.s.as_str(), "-");
+    assert_eq!(shirt_row.l.as_str(), "3");
+    pointer_click(&window, "T-Shirts row 0");
+    assert!(window.get_person_dialog_visible());
+    pointer_click(&window, "Cancel");
 }

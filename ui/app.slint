@@ -13,6 +13,50 @@ export struct PeopleTableRow {
     due-overpaid: bool,
 }
 
+export struct OwnersTableRow {
+    id: string,
+    person-id: string,
+    name: string,
+    is-club-member: bool,
+    phone: string,
+    email: string,
+    vehicle-numbers: string,
+}
+
+export struct VehiclesTableRow {
+    id: string,
+    person-id: string,
+    car-number: string,
+    is-featured: bool,
+    year: string,
+    make: string,
+    model: string,
+    name: string,
+    is-club-member: bool,
+}
+
+export struct VendorsTableRow {
+    id: string,
+    person-id: string,
+    name: string,
+    company: string,
+    quantity: string,
+    description: string,
+}
+
+export struct TShirtsTableRow {
+    id: string,
+    person-id: string,
+    name: string,
+    phone: string,
+    s: string,
+    m: string,
+    l: string,
+    xl: string,
+    xxl: string,
+    xxxl: string,
+}
+
 export struct PersonVehicleRow {
     car-number-label: string,
     year: string,
@@ -175,7 +219,7 @@ component TabHeader inherits Rectangle {
     callback clicked();
     callback hover-changed(hovered: bool, text: string, anchor-x: length, anchor-y: length, anchor-height: length);
 
-    min-width: max(120px, label-text.preferred-width + 32px);
+    min-width: max(96px, label-text.preferred-width + 24px);
     min-height: 36px;
     horizontal-stretch: 0;
     background: root.selected ? Palette.background : Palette.alternate-background;
@@ -190,9 +234,9 @@ component TabHeader inherits Rectangle {
     accessible-action-default => { root.clicked(); }
 
     label-text := Text {
-        x: 16px;
+        x: 12px;
         y: 0px;
-        width: parent.width - 32px;
+        width: parent.width - 24px;
         height: parent.height - 3px;
         text: root.text;
         font-weight: root.selected ? 600 : 400;
@@ -457,6 +501,7 @@ component CalendarIconButton inherits Rectangle {
 
 component ReadOnlyCheckbox inherits Rectangle {
     in property <bool> checked: false;
+    in property <string> label: "Member";
 
     width: 16px;
     height: 16px;
@@ -466,7 +511,7 @@ component ReadOnlyCheckbox inherits Rectangle {
     background: root.checked ? Palette.accent-background : Palette.control-background;
 
     accessible-role: checkbox;
-    accessible-label: "Member";
+    accessible-label: root.label;
     accessible-checked: root.checked;
     accessible-enabled: false;
 
@@ -599,6 +644,18 @@ export component AppWindow inherits Window {
     in property <string> people-tab-label: "People";
     in property <string> people-tab-tooltip: "View registered people, item counts, and payment balances.";
 
+    in property <string> owners-tab-label: "Owners";
+    in property <string> owners-tab-tooltip: "View people with registered vehicles, contact details, and car numbers.";
+
+    in property <string> vehicles-tab-label: "Vehicles";
+    in property <string> vehicles-tab-tooltip: "View all registered vehicles, featured status, and owner details.";
+
+    in property <string> vendors-tab-label: "Vendors";
+    in property <string> vendors-tab-tooltip: "View all vendor booth records, quantities, and descriptions.";
+
+    in property <string> tshirts-tab-label: "T-Shirts";
+    in property <string> tshirts-tab-tooltip: "View t-shirt orders by person and size.";
+
     in property <string> add-person-button-label: "Add Person...";
     in property <string> add-person-button-tooltip: "Add a new person registration.";
 
@@ -606,6 +663,26 @@ export component AppWindow inherits Window {
     in-out property <int> people-sort-column: 0;
     in-out property <bool> people-sort-ascending: true;
     in property <string> people-empty-message: "No people registered.";
+
+    in-out property <[OwnersTableRow]> owners-rows: [];
+    in-out property <int> owners-sort-column: 0;
+    in-out property <bool> owners-sort-ascending: true;
+    in property <string> owners-empty-message: "No owners registered.";
+
+    in-out property <[VehiclesTableRow]> vehicles-rows: [];
+    in-out property <int> vehicles-sort-column: 0;
+    in-out property <bool> vehicles-sort-ascending: true;
+    in property <string> vehicles-empty-message: "No vehicles registered.";
+
+    in-out property <[VendorsTableRow]> vendors-rows: [];
+    in-out property <int> vendors-sort-column: 0;
+    in-out property <bool> vendors-sort-ascending: true;
+    in property <string> vendors-empty-message: "No vendors registered.";
+
+    in-out property <[TShirtsTableRow]> tshirts-rows: [];
+    in-out property <int> tshirts-sort-column: 0;
+    in-out property <bool> tshirts-sort-ascending: true;
+    in property <string> tshirts-empty-message: "No t-shirts ordered.";
 
     in property <string> save-button-label: "Save";
     in property <string> save-button-tooltip: "Save buffered configuration changes to the show database.";
@@ -643,6 +720,14 @@ export component AppWindow inherits Window {
 
     callback people-header-clicked(column: int);
     callback people-row-clicked(id: string);
+    callback owners-header-clicked(column: int);
+    callback owners-row-clicked(person-id: string);
+    callback vehicles-header-clicked(column: int);
+    callback vehicles-row-clicked(person-id: string);
+    callback vendors-header-clicked(column: int);
+    callback vendors-row-clicked(person-id: string);
+    callback tshirts-header-clicked(column: int);
+    callback tshirts-row-clicked(person-id: string);
     callback add-person-clicked();
 
     callback person-text-edited(field: int, value: string);
@@ -807,6 +892,46 @@ export component AppWindow inherits Window {
                     tooltip: root.people-tab-tooltip;
                     selected: root.active-tab-index == 1;
                     clicked => { root.request-tab-switch(1); }
+                    hover-changed(hovered, text, ax, ay, ah) => {
+                        root.update-tooltip(hovered, text, ax, ay, ah);
+                    }
+                }
+
+                TabHeader {
+                    text: root.owners-tab-label;
+                    tooltip: root.owners-tab-tooltip;
+                    selected: root.active-tab-index == 2;
+                    clicked => { root.request-tab-switch(2); }
+                    hover-changed(hovered, text, ax, ay, ah) => {
+                        root.update-tooltip(hovered, text, ax, ay, ah);
+                    }
+                }
+
+                TabHeader {
+                    text: root.vehicles-tab-label;
+                    tooltip: root.vehicles-tab-tooltip;
+                    selected: root.active-tab-index == 3;
+                    clicked => { root.request-tab-switch(3); }
+                    hover-changed(hovered, text, ax, ay, ah) => {
+                        root.update-tooltip(hovered, text, ax, ay, ah);
+                    }
+                }
+
+                TabHeader {
+                    text: root.vendors-tab-label;
+                    tooltip: root.vendors-tab-tooltip;
+                    selected: root.active-tab-index == 4;
+                    clicked => { root.request-tab-switch(4); }
+                    hover-changed(hovered, text, ax, ay, ah) => {
+                        root.update-tooltip(hovered, text, ax, ay, ah);
+                    }
+                }
+
+                TabHeader {
+                    text: root.tshirts-tab-label;
+                    tooltip: root.tshirts-tab-tooltip;
+                    selected: root.active-tab-index == 5;
+                    clicked => { root.request-tab-switch(5); }
                     hover-changed(hovered, text, ax, ay, ah) => {
                         root.update-tooltip(hovered, text, ax, ay, ah);
                     }
@@ -1511,6 +1636,1092 @@ export component AppWindow inherits Window {
                             opacity: 0.7;
                             accessible-role: text;
                             accessible-label: root.people-empty-message;
+                        }
+                    }
+                }
+            }
+        }
+
+        if root.active-tab-index == 2 : VerticalLayout {
+            vertical-stretch: 1;
+            padding: 14px;
+            spacing: 12px;
+
+            Text {
+                text: "Owners";
+                font-size: 20px;
+                font-weight: 600;
+                vertical-alignment: center;
+            }
+
+            Rectangle {
+                vertical-stretch: 1;
+                border-width: 1px;
+                border-color: Palette.border;
+                border-radius: 4px;
+                background: Palette.control-background;
+                clip: true;
+
+                VerticalLayout {
+                    spacing: 0px;
+
+                    Rectangle {
+                        height: 36px;
+                        background: Palette.alternate-background;
+
+                        HorizontalLayout {
+                            padding-left: 8px;
+                            padding-right: 8px;
+                            spacing: 6px;
+
+                            SortableHeaderCell {
+                                min-width: 0px;
+                                preferred-width: 0px;
+                                horizontal-stretch: 24;
+                                label: "Name";
+                                tooltip: "Sort by owner name (Last, First).";
+                                column-index: 0;
+                                sort-column: root.owners-sort-column;
+                                sort-ascending: root.owners-sort-ascending;
+                                align: left;
+                                clicked => { root.owners-header-clicked(0); }
+                                hover-changed(hovered, text, ax, ay, ah) => {
+                                    root.update-tooltip(hovered, text, ax, ay, ah);
+                                }
+                            }
+
+                            SortableHeaderCell {
+                                min-width: 0px;
+                                preferred-width: 0px;
+                                horizontal-stretch: 9;
+                                label: "Member";
+                                tooltip: "Sort by club membership status.";
+                                column-index: 1;
+                                sort-column: root.owners-sort-column;
+                                sort-ascending: root.owners-sort-ascending;
+                                align: center;
+                                clicked => { root.owners-header-clicked(1); }
+                                hover-changed(hovered, text, ax, ay, ah) => {
+                                    root.update-tooltip(hovered, text, ax, ay, ah);
+                                }
+                            }
+
+                            SortableHeaderCell {
+                                min-width: 0px;
+                                preferred-width: 0px;
+                                horizontal-stretch: 15;
+                                label: "Phone";
+                                tooltip: "Sort by phone number.";
+                                column-index: 2;
+                                sort-column: root.owners-sort-column;
+                                sort-ascending: root.owners-sort-ascending;
+                                align: left;
+                                clicked => { root.owners-header-clicked(2); }
+                                hover-changed(hovered, text, ax, ay, ah) => {
+                                    root.update-tooltip(hovered, text, ax, ay, ah);
+                                }
+                            }
+
+                            SortableHeaderCell {
+                                min-width: 0px;
+                                preferred-width: 0px;
+                                horizontal-stretch: 28;
+                                label: "Email";
+                                tooltip: "Sort by email address.";
+                                column-index: 3;
+                                sort-column: root.owners-sort-column;
+                                sort-ascending: root.owners-sort-ascending;
+                                align: left;
+                                clicked => { root.owners-header-clicked(3); }
+                                hover-changed(hovered, text, ax, ay, ah) => {
+                                    root.update-tooltip(hovered, text, ax, ay, ah);
+                                }
+                            }
+
+                            SortableHeaderCell {
+                                min-width: 0px;
+                                preferred-width: 0px;
+                                horizontal-stretch: 24;
+                                label: "Vehicle Numbers";
+                                tooltip: "Sort by assigned car numbers.";
+                                column-index: 4;
+                                sort-column: root.owners-sort-column;
+                                sort-ascending: root.owners-sort-ascending;
+                                align: left;
+                                clicked => { root.owners-header-clicked(4); }
+                                hover-changed(hovered, text, ax, ay, ah) => {
+                                    root.update-tooltip(hovered, text, ax, ay, ah);
+                                }
+                            }
+                        }
+
+                        Rectangle {
+                            y: parent.height - 1px;
+                            width: parent.width;
+                            height: 1px;
+                            background: Palette.border;
+                        }
+                    }
+
+                    Rectangle {
+                        vertical-stretch: 1;
+
+                        ListView {
+                            width: 100%;
+                            height: 100%;
+                            visible: root.owners-rows.length > 0;
+                            vertical-scrollbar-policy: ScrollBarPolicy.as-needed;
+                            horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
+                            accessible-role: list;
+                            accessible-label: "Owners rows";
+
+                            for row[idx] in root.owners-rows : Rectangle {
+                                height: 34px;
+                                background: owner-touch.has-hover
+                                    ? #e4e8ee
+                                    : (Math.mod(idx, 2) == 1
+                                        ? #f0f0f0
+                                        : #ffffff);
+
+                                owner-touch := TouchArea {
+                                    width: 100%;
+                                    height: 100%;
+                                    mouse-cursor: pointer;
+                                    accessible-role: button;
+                                    accessible-label: "Owners row " + idx;
+                                    accessible-description: "Edit " + row.name;
+                                    accessible-action-default => {
+                                        root.owners-row-clicked(row.person-id);
+                                    }
+                                    clicked => {
+                                        root.owners-row-clicked(row.person-id);
+                                    }
+                                }
+
+                                HorizontalLayout {
+                                    padding-left: 8px;
+                                    padding-right: 8px;
+                                    spacing: 6px;
+
+                                    Text {
+                                        min-width: 0px;
+                                        preferred-width: 0px;
+                                        horizontal-stretch: 24;
+                                        text: row.name;
+                                        vertical-alignment: center;
+                                        horizontal-alignment: left;
+                                        overflow: elide;
+                                        color: #1a1a1a;
+                                    }
+
+                                    Rectangle {
+                                        min-width: 0px;
+                                        preferred-width: 0px;
+                                        horizontal-stretch: 9;
+
+                                        ReadOnlyCheckbox {
+                                            x: (parent.width - self.width) / 2;
+                                            y: (parent.height - self.height) / 2;
+                                            checked: row.is-club-member;
+                                            label: "Member";
+                                        }
+                                    }
+
+                                    Text {
+                                        min-width: 0px;
+                                        preferred-width: 0px;
+                                        horizontal-stretch: 15;
+                                        text: row.phone;
+                                        vertical-alignment: center;
+                                        horizontal-alignment: left;
+                                        overflow: elide;
+                                        color: #1a1a1a;
+                                    }
+
+                                    Text {
+                                        min-width: 0px;
+                                        preferred-width: 0px;
+                                        horizontal-stretch: 28;
+                                        text: row.email;
+                                        vertical-alignment: center;
+                                        horizontal-alignment: left;
+                                        overflow: elide;
+                                        color: #1a1a1a;
+                                    }
+
+                                    Text {
+                                        min-width: 0px;
+                                        preferred-width: 0px;
+                                        horizontal-stretch: 24;
+                                        text: row.vehicle-numbers;
+                                        vertical-alignment: center;
+                                        horizontal-alignment: left;
+                                        overflow: elide;
+                                        color: #1a1a1a;
+                                    }
+                                }
+
+                                Rectangle {
+                                    y: parent.height - 1px;
+                                    width: parent.width;
+                                    height: 1px;
+                                    background: Palette.border;
+                                    opacity: 0.4;
+                                }
+                            }
+                        }
+
+                        if root.owners-rows.length == 0 : Text {
+                            width: 100%;
+                            height: 100%;
+                            text: root.owners-empty-message;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                            color: Palette.foreground;
+                            opacity: 0.7;
+                            accessible-role: text;
+                            accessible-label: root.owners-empty-message;
+                        }
+                    }
+                }
+            }
+        }
+
+        if root.active-tab-index == 3 : VerticalLayout {
+            vertical-stretch: 1;
+            padding: 14px;
+            spacing: 12px;
+
+            Text {
+                text: "Vehicles";
+                font-size: 20px;
+                font-weight: 600;
+                vertical-alignment: center;
+            }
+
+            Rectangle {
+                vertical-stretch: 1;
+                border-width: 1px;
+                border-color: Palette.border;
+                border-radius: 4px;
+                background: Palette.control-background;
+                clip: true;
+
+                VerticalLayout {
+                    spacing: 0px;
+
+                    Rectangle {
+                        height: 36px;
+                        background: Palette.alternate-background;
+
+                        HorizontalLayout {
+                            padding-left: 8px;
+                            padding-right: 8px;
+                            spacing: 6px;
+
+                            SortableHeaderCell {
+                                min-width: 0px;
+                                preferred-width: 0px;
+                                horizontal-stretch: 12;
+                                label: "Car Number";
+                                tooltip: "Sort by assigned car number.";
+                                column-index: 0;
+                                sort-column: root.vehicles-sort-column;
+                                sort-ascending: root.vehicles-sort-ascending;
+                                align: right;
+                                clicked => { root.vehicles-header-clicked(0); }
+                                hover-changed(hovered, text, ax, ay, ah) => {
+                                    root.update-tooltip(hovered, text, ax, ay, ah);
+                                }
+                            }
+
+                            SortableHeaderCell {
+                                min-width: 0px;
+                                preferred-width: 0px;
+                                horizontal-stretch: 9;
+                                label: "Featured";
+                                tooltip: "Sort by featured vehicle status.";
+                                column-index: 1;
+                                sort-column: root.vehicles-sort-column;
+                                sort-ascending: root.vehicles-sort-ascending;
+                                align: center;
+                                clicked => { root.vehicles-header-clicked(1); }
+                                hover-changed(hovered, text, ax, ay, ah) => {
+                                    root.update-tooltip(hovered, text, ax, ay, ah);
+                                }
+                            }
+
+                            SortableHeaderCell {
+                                min-width: 0px;
+                                preferred-width: 0px;
+                                horizontal-stretch: 8;
+                                label: "Year";
+                                tooltip: "Sort by vehicle year.";
+                                column-index: 2;
+                                sort-column: root.vehicles-sort-column;
+                                sort-ascending: root.vehicles-sort-ascending;
+                                align: right;
+                                clicked => { root.vehicles-header-clicked(2); }
+                                hover-changed(hovered, text, ax, ay, ah) => {
+                                    root.update-tooltip(hovered, text, ax, ay, ah);
+                                }
+                            }
+
+                            SortableHeaderCell {
+                                min-width: 0px;
+                                preferred-width: 0px;
+                                horizontal-stretch: 16;
+                                label: "Make";
+                                tooltip: "Sort by vehicle make.";
+                                column-index: 3;
+                                sort-column: root.vehicles-sort-column;
+                                sort-ascending: root.vehicles-sort-ascending;
+                                align: left;
+                                clicked => { root.vehicles-header-clicked(3); }
+                                hover-changed(hovered, text, ax, ay, ah) => {
+                                    root.update-tooltip(hovered, text, ax, ay, ah);
+                                }
+                            }
+
+                            SortableHeaderCell {
+                                min-width: 0px;
+                                preferred-width: 0px;
+                                horizontal-stretch: 18;
+                                label: "Model";
+                                tooltip: "Sort by vehicle model.";
+                                column-index: 4;
+                                sort-column: root.vehicles-sort-column;
+                                sort-ascending: root.vehicles-sort-ascending;
+                                align: left;
+                                clicked => { root.vehicles-header-clicked(4); }
+                                hover-changed(hovered, text, ax, ay, ah) => {
+                                    root.update-tooltip(hovered, text, ax, ay, ah);
+                                }
+                            }
+
+                            SortableHeaderCell {
+                                min-width: 0px;
+                                preferred-width: 0px;
+                                horizontal-stretch: 27;
+                                label: "Name";
+                                tooltip: "Sort by owner name (Last, First).";
+                                column-index: 5;
+                                sort-column: root.vehicles-sort-column;
+                                sort-ascending: root.vehicles-sort-ascending;
+                                align: left;
+                                clicked => { root.vehicles-header-clicked(5); }
+                                hover-changed(hovered, text, ax, ay, ah) => {
+                                    root.update-tooltip(hovered, text, ax, ay, ah);
+                                }
+                            }
+
+                            SortableHeaderCell {
+                                min-width: 0px;
+                                preferred-width: 0px;
+                                horizontal-stretch: 10;
+                                label: "Member";
+                                tooltip: "Sort by owner club membership status.";
+                                column-index: 6;
+                                sort-column: root.vehicles-sort-column;
+                                sort-ascending: root.vehicles-sort-ascending;
+                                align: center;
+                                clicked => { root.vehicles-header-clicked(6); }
+                                hover-changed(hovered, text, ax, ay, ah) => {
+                                    root.update-tooltip(hovered, text, ax, ay, ah);
+                                }
+                            }
+                        }
+
+                        Rectangle {
+                            y: parent.height - 1px;
+                            width: parent.width;
+                            height: 1px;
+                            background: Palette.border;
+                        }
+                    }
+
+                    Rectangle {
+                        vertical-stretch: 1;
+
+                        ListView {
+                            width: 100%;
+                            height: 100%;
+                            visible: root.vehicles-rows.length > 0;
+                            vertical-scrollbar-policy: ScrollBarPolicy.as-needed;
+                            horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
+                            accessible-role: list;
+                            accessible-label: "Vehicles rows";
+
+                            for row[idx] in root.vehicles-rows : Rectangle {
+                                height: 34px;
+                                background: vehicle-touch.has-hover
+                                    ? #e4e8ee
+                                    : (Math.mod(idx, 2) == 1
+                                        ? #f0f0f0
+                                        : #ffffff);
+
+                                vehicle-touch := TouchArea {
+                                    width: 100%;
+                                    height: 100%;
+                                    mouse-cursor: pointer;
+                                    accessible-role: button;
+                                    accessible-label: "Vehicles row " + idx;
+                                    accessible-description: "Edit " + row.name;
+                                    accessible-action-default => {
+                                        root.vehicles-row-clicked(row.person-id);
+                                    }
+                                    clicked => {
+                                        root.vehicles-row-clicked(row.person-id);
+                                    }
+                                }
+
+                                HorizontalLayout {
+                                    padding-left: 8px;
+                                    padding-right: 8px;
+                                    spacing: 6px;
+
+                                    Text {
+                                        min-width: 0px;
+                                        preferred-width: 0px;
+                                        horizontal-stretch: 12;
+                                        text: row.car-number;
+                                        vertical-alignment: center;
+                                        horizontal-alignment: right;
+                                        overflow: elide;
+                                        color: #1a1a1a;
+                                    }
+
+                                    Rectangle {
+                                        min-width: 0px;
+                                        preferred-width: 0px;
+                                        horizontal-stretch: 9;
+
+                                        ReadOnlyCheckbox {
+                                            x: (parent.width - self.width) / 2;
+                                            y: (parent.height - self.height) / 2;
+                                            checked: row.is-featured;
+                                            label: "Featured";
+                                        }
+                                    }
+
+                                    Text {
+                                        min-width: 0px;
+                                        preferred-width: 0px;
+                                        horizontal-stretch: 8;
+                                        text: row.year;
+                                        vertical-alignment: center;
+                                        horizontal-alignment: right;
+                                        overflow: elide;
+                                        color: #1a1a1a;
+                                    }
+
+                                    Text {
+                                        min-width: 0px;
+                                        preferred-width: 0px;
+                                        horizontal-stretch: 16;
+                                        text: row.make;
+                                        vertical-alignment: center;
+                                        horizontal-alignment: left;
+                                        overflow: elide;
+                                        color: #1a1a1a;
+                                    }
+
+                                    Text {
+                                        min-width: 0px;
+                                        preferred-width: 0px;
+                                        horizontal-stretch: 18;
+                                        text: row.model;
+                                        vertical-alignment: center;
+                                        horizontal-alignment: left;
+                                        overflow: elide;
+                                        color: #1a1a1a;
+                                    }
+
+                                    Text {
+                                        min-width: 0px;
+                                        preferred-width: 0px;
+                                        horizontal-stretch: 27;
+                                        text: row.name;
+                                        vertical-alignment: center;
+                                        horizontal-alignment: left;
+                                        overflow: elide;
+                                        color: #1a1a1a;
+                                    }
+
+                                    Rectangle {
+                                        min-width: 0px;
+                                        preferred-width: 0px;
+                                        horizontal-stretch: 10;
+
+                                        ReadOnlyCheckbox {
+                                            x: (parent.width - self.width) / 2;
+                                            y: (parent.height - self.height) / 2;
+                                            checked: row.is-club-member;
+                                            label: "Member";
+                                        }
+                                    }
+                                }
+
+                                Rectangle {
+                                    y: parent.height - 1px;
+                                    width: parent.width;
+                                    height: 1px;
+                                    background: Palette.border;
+                                    opacity: 0.4;
+                                }
+                            }
+                        }
+
+                        if root.vehicles-rows.length == 0 : Text {
+                            width: 100%;
+                            height: 100%;
+                            text: root.vehicles-empty-message;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                            color: Palette.foreground;
+                            opacity: 0.7;
+                            accessible-role: text;
+                            accessible-label: root.vehicles-empty-message;
+                        }
+                    }
+                }
+            }
+        }
+
+        if root.active-tab-index == 4 : VerticalLayout {
+            vertical-stretch: 1;
+            padding: 14px;
+            spacing: 12px;
+
+            Text {
+                text: "Vendors";
+                font-size: 20px;
+                font-weight: 600;
+                vertical-alignment: center;
+            }
+
+            Rectangle {
+                vertical-stretch: 1;
+                border-width: 1px;
+                border-color: Palette.border;
+                border-radius: 4px;
+                background: Palette.control-background;
+                clip: true;
+
+                VerticalLayout {
+                    spacing: 0px;
+
+                    Rectangle {
+                        height: 36px;
+                        background: Palette.alternate-background;
+
+                        HorizontalLayout {
+                            padding-left: 8px;
+                            padding-right: 8px;
+                            spacing: 6px;
+
+                            SortableHeaderCell {
+                                min-width: 0px;
+                                preferred-width: 0px;
+                                horizontal-stretch: 24;
+                                label: "Name";
+                                tooltip: "Sort by vendor name (Last, First).";
+                                column-index: 0;
+                                sort-column: root.vendors-sort-column;
+                                sort-ascending: root.vendors-sort-ascending;
+                                align: left;
+                                clicked => { root.vendors-header-clicked(0); }
+                                hover-changed(hovered, text, ax, ay, ah) => {
+                                    root.update-tooltip(hovered, text, ax, ay, ah);
+                                }
+                            }
+
+                            SortableHeaderCell {
+                                min-width: 0px;
+                                preferred-width: 0px;
+                                horizontal-stretch: 24;
+                                label: "Company";
+                                tooltip: "Sort by company name.";
+                                column-index: 1;
+                                sort-column: root.vendors-sort-column;
+                                sort-ascending: root.vendors-sort-ascending;
+                                align: left;
+                                clicked => { root.vendors-header-clicked(1); }
+                                hover-changed(hovered, text, ax, ay, ah) => {
+                                    root.update-tooltip(hovered, text, ax, ay, ah);
+                                }
+                            }
+
+                            SortableHeaderCell {
+                                min-width: 0px;
+                                preferred-width: 0px;
+                                horizontal-stretch: 10;
+                                label: "Quantity";
+                                tooltip: "Sort by booth space quantity.";
+                                column-index: 2;
+                                sort-column: root.vendors-sort-column;
+                                sort-ascending: root.vendors-sort-ascending;
+                                align: right;
+                                clicked => { root.vendors-header-clicked(2); }
+                                hover-changed(hovered, text, ax, ay, ah) => {
+                                    root.update-tooltip(hovered, text, ax, ay, ah);
+                                }
+                            }
+
+                            SortableHeaderCell {
+                                min-width: 0px;
+                                preferred-width: 0px;
+                                horizontal-stretch: 42;
+                                label: "Description";
+                                tooltip: "Sort by booth description.";
+                                column-index: 3;
+                                sort-column: root.vendors-sort-column;
+                                sort-ascending: root.vendors-sort-ascending;
+                                align: left;
+                                clicked => { root.vendors-header-clicked(3); }
+                                hover-changed(hovered, text, ax, ay, ah) => {
+                                    root.update-tooltip(hovered, text, ax, ay, ah);
+                                }
+                            }
+                        }
+
+                        Rectangle {
+                            y: parent.height - 1px;
+                            width: parent.width;
+                            height: 1px;
+                            background: Palette.border;
+                        }
+                    }
+
+                    Rectangle {
+                        vertical-stretch: 1;
+
+                        ListView {
+                            width: 100%;
+                            height: 100%;
+                            visible: root.vendors-rows.length > 0;
+                            vertical-scrollbar-policy: ScrollBarPolicy.as-needed;
+                            horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
+                            accessible-role: list;
+                            accessible-label: "Vendors rows";
+
+                            for row[idx] in root.vendors-rows : Rectangle {
+                                height: 34px;
+                                background: vendor-touch.has-hover
+                                    ? #e4e8ee
+                                    : (Math.mod(idx, 2) == 1
+                                        ? #f0f0f0
+                                        : #ffffff);
+
+                                vendor-touch := TouchArea {
+                                    width: 100%;
+                                    height: 100%;
+                                    mouse-cursor: pointer;
+                                    accessible-role: button;
+                                    accessible-label: "Vendors row " + idx;
+                                    accessible-description: "Edit " + row.name;
+                                    accessible-action-default => {
+                                        root.vendors-row-clicked(row.person-id);
+                                    }
+                                    clicked => {
+                                        root.vendors-row-clicked(row.person-id);
+                                    }
+                                }
+
+                                HorizontalLayout {
+                                    padding-left: 8px;
+                                    padding-right: 8px;
+                                    spacing: 6px;
+
+                                    Text {
+                                        min-width: 0px;
+                                        preferred-width: 0px;
+                                        horizontal-stretch: 24;
+                                        text: row.name;
+                                        vertical-alignment: center;
+                                        horizontal-alignment: left;
+                                        overflow: elide;
+                                        color: #1a1a1a;
+                                    }
+
+                                    Text {
+                                        min-width: 0px;
+                                        preferred-width: 0px;
+                                        horizontal-stretch: 24;
+                                        text: row.company;
+                                        vertical-alignment: center;
+                                        horizontal-alignment: left;
+                                        overflow: elide;
+                                        color: #1a1a1a;
+                                    }
+
+                                    Text {
+                                        min-width: 0px;
+                                        preferred-width: 0px;
+                                        horizontal-stretch: 10;
+                                        text: row.quantity;
+                                        vertical-alignment: center;
+                                        horizontal-alignment: right;
+                                        overflow: elide;
+                                        color: #1a1a1a;
+                                    }
+
+                                    Text {
+                                        min-width: 0px;
+                                        preferred-width: 0px;
+                                        horizontal-stretch: 42;
+                                        text: row.description;
+                                        vertical-alignment: center;
+                                        horizontal-alignment: left;
+                                        overflow: elide;
+                                        color: #1a1a1a;
+                                    }
+                                }
+
+                                Rectangle {
+                                    y: parent.height - 1px;
+                                    width: parent.width;
+                                    height: 1px;
+                                    background: Palette.border;
+                                    opacity: 0.4;
+                                }
+                            }
+                        }
+
+                        if root.vendors-rows.length == 0 : Text {
+                            width: 100%;
+                            height: 100%;
+                            text: root.vendors-empty-message;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                            color: Palette.foreground;
+                            opacity: 0.7;
+                            accessible-role: text;
+                            accessible-label: root.vendors-empty-message;
+                        }
+                    }
+                }
+            }
+        }
+
+        if root.active-tab-index == 5 : VerticalLayout {
+            vertical-stretch: 1;
+            padding: 14px;
+            spacing: 12px;
+
+            Text {
+                text: "T-Shirts";
+                font-size: 20px;
+                font-weight: 600;
+                vertical-alignment: center;
+            }
+
+            Rectangle {
+                vertical-stretch: 1;
+                border-width: 1px;
+                border-color: Palette.border;
+                border-radius: 4px;
+                background: Palette.control-background;
+                clip: true;
+
+                VerticalLayout {
+                    spacing: 0px;
+
+                    Rectangle {
+                        height: 36px;
+                        background: Palette.alternate-background;
+
+                        HorizontalLayout {
+                            padding-left: 8px;
+                            padding-right: 8px;
+                            spacing: 6px;
+
+                            SortableHeaderCell {
+                                min-width: 0px;
+                                preferred-width: 0px;
+                                horizontal-stretch: 30;
+                                label: "Name";
+                                tooltip: "Sort by person name (Last, First).";
+                                column-index: 0;
+                                sort-column: root.tshirts-sort-column;
+                                sort-ascending: root.tshirts-sort-ascending;
+                                align: left;
+                                clicked => { root.tshirts-header-clicked(0); }
+                                hover-changed(hovered, text, ax, ay, ah) => {
+                                    root.update-tooltip(hovered, text, ax, ay, ah);
+                                }
+                            }
+
+                            SortableHeaderCell {
+                                min-width: 0px;
+                                preferred-width: 0px;
+                                horizontal-stretch: 18;
+                                label: "Phone";
+                                tooltip: "Sort by phone number.";
+                                column-index: 1;
+                                sort-column: root.tshirts-sort-column;
+                                sort-ascending: root.tshirts-sort-ascending;
+                                align: left;
+                                clicked => { root.tshirts-header-clicked(1); }
+                                hover-changed(hovered, text, ax, ay, ah) => {
+                                    root.update-tooltip(hovered, text, ax, ay, ah);
+                                }
+                            }
+
+                            SortableHeaderCell {
+                                min-width: 0px;
+                                preferred-width: 0px;
+                                horizontal-stretch: 8;
+                                label: "S";
+                                tooltip: "Sort by size S t-shirt quantity.";
+                                column-index: 2;
+                                sort-column: root.tshirts-sort-column;
+                                sort-ascending: root.tshirts-sort-ascending;
+                                align: right;
+                                clicked => { root.tshirts-header-clicked(2); }
+                                hover-changed(hovered, text, ax, ay, ah) => {
+                                    root.update-tooltip(hovered, text, ax, ay, ah);
+                                }
+                            }
+
+                            SortableHeaderCell {
+                                min-width: 0px;
+                                preferred-width: 0px;
+                                horizontal-stretch: 8;
+                                label: "M";
+                                tooltip: "Sort by size M t-shirt quantity.";
+                                column-index: 3;
+                                sort-column: root.tshirts-sort-column;
+                                sort-ascending: root.tshirts-sort-ascending;
+                                align: right;
+                                clicked => { root.tshirts-header-clicked(3); }
+                                hover-changed(hovered, text, ax, ay, ah) => {
+                                    root.update-tooltip(hovered, text, ax, ay, ah);
+                                }
+                            }
+
+                            SortableHeaderCell {
+                                min-width: 0px;
+                                preferred-width: 0px;
+                                horizontal-stretch: 8;
+                                label: "L";
+                                tooltip: "Sort by size L t-shirt quantity.";
+                                column-index: 4;
+                                sort-column: root.tshirts-sort-column;
+                                sort-ascending: root.tshirts-sort-ascending;
+                                align: right;
+                                clicked => { root.tshirts-header-clicked(4); }
+                                hover-changed(hovered, text, ax, ay, ah) => {
+                                    root.update-tooltip(hovered, text, ax, ay, ah);
+                                }
+                            }
+
+                            SortableHeaderCell {
+                                min-width: 0px;
+                                preferred-width: 0px;
+                                horizontal-stretch: 9;
+                                label: "XL";
+                                tooltip: "Sort by size XL t-shirt quantity.";
+                                column-index: 5;
+                                sort-column: root.tshirts-sort-column;
+                                sort-ascending: root.tshirts-sort-ascending;
+                                align: right;
+                                clicked => { root.tshirts-header-clicked(5); }
+                                hover-changed(hovered, text, ax, ay, ah) => {
+                                    root.update-tooltip(hovered, text, ax, ay, ah);
+                                }
+                            }
+
+                            SortableHeaderCell {
+                                min-width: 0px;
+                                preferred-width: 0px;
+                                horizontal-stretch: 9;
+                                label: "XXL";
+                                tooltip: "Sort by size XXL t-shirt quantity.";
+                                column-index: 6;
+                                sort-column: root.tshirts-sort-column;
+                                sort-ascending: root.tshirts-sort-ascending;
+                                align: right;
+                                clicked => { root.tshirts-header-clicked(6); }
+                                hover-changed(hovered, text, ax, ay, ah) => {
+                                    root.update-tooltip(hovered, text, ax, ay, ah);
+                                }
+                            }
+
+                            SortableHeaderCell {
+                                min-width: 0px;
+                                preferred-width: 0px;
+                                horizontal-stretch: 10;
+                                label: "XXXL";
+                                tooltip: "Sort by size XXXL t-shirt quantity.";
+                                column-index: 7;
+                                sort-column: root.tshirts-sort-column;
+                                sort-ascending: root.tshirts-sort-ascending;
+                                align: right;
+                                clicked => { root.tshirts-header-clicked(7); }
+                                hover-changed(hovered, text, ax, ay, ah) => {
+                                    root.update-tooltip(hovered, text, ax, ay, ah);
+                                }
+                            }
+                        }
+
+                        Rectangle {
+                            y: parent.height - 1px;
+                            width: parent.width;
+                            height: 1px;
+                            background: Palette.border;
+                        }
+                    }
+
+                    Rectangle {
+                        vertical-stretch: 1;
+
+                        ListView {
+                            width: 100%;
+                            height: 100%;
+                            visible: root.tshirts-rows.length > 0;
+                            vertical-scrollbar-policy: ScrollBarPolicy.as-needed;
+                            horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
+                            accessible-role: list;
+                            accessible-label: "T-Shirts rows";
+
+                            for row[idx] in root.tshirts-rows : Rectangle {
+                                height: 34px;
+                                background: tshirt-touch.has-hover
+                                    ? #e4e8ee
+                                    : (Math.mod(idx, 2) == 1
+                                        ? #f0f0f0
+                                        : #ffffff);
+
+                                tshirt-touch := TouchArea {
+                                    width: 100%;
+                                    height: 100%;
+                                    mouse-cursor: pointer;
+                                    accessible-role: button;
+                                    accessible-label: "T-Shirts row " + idx;
+                                    accessible-description: "Edit " + row.name;
+                                    accessible-action-default => {
+                                        root.tshirts-row-clicked(row.person-id);
+                                    }
+                                    clicked => {
+                                        root.tshirts-row-clicked(row.person-id);
+                                    }
+                                }
+
+                                HorizontalLayout {
+                                    padding-left: 8px;
+                                    padding-right: 8px;
+                                    spacing: 6px;
+
+                                    Text {
+                                        min-width: 0px;
+                                        preferred-width: 0px;
+                                        horizontal-stretch: 30;
+                                        text: row.name;
+                                        vertical-alignment: center;
+                                        horizontal-alignment: left;
+                                        overflow: elide;
+                                        color: #1a1a1a;
+                                    }
+
+                                    Text {
+                                        min-width: 0px;
+                                        preferred-width: 0px;
+                                        horizontal-stretch: 18;
+                                        text: row.phone;
+                                        vertical-alignment: center;
+                                        horizontal-alignment: left;
+                                        overflow: elide;
+                                        color: #1a1a1a;
+                                    }
+
+                                    Text {
+                                        min-width: 0px;
+                                        preferred-width: 0px;
+                                        horizontal-stretch: 8;
+                                        text: row.s;
+                                        vertical-alignment: center;
+                                        horizontal-alignment: right;
+                                        overflow: elide;
+                                        color: #1a1a1a;
+                                    }
+
+                                    Text {
+                                        min-width: 0px;
+                                        preferred-width: 0px;
+                                        horizontal-stretch: 8;
+                                        text: row.m;
+                                        vertical-alignment: center;
+                                        horizontal-alignment: right;
+                                        overflow: elide;
+                                        color: #1a1a1a;
+                                    }
+
+                                    Text {
+                                        min-width: 0px;
+                                        preferred-width: 0px;
+                                        horizontal-stretch: 8;
+                                        text: row.l;
+                                        vertical-alignment: center;
+                                        horizontal-alignment: right;
+                                        overflow: elide;
+                                        color: #1a1a1a;
+                                    }
+
+                                    Text {
+                                        min-width: 0px;
+                                        preferred-width: 0px;
+                                        horizontal-stretch: 9;
+                                        text: row.xl;
+                                        vertical-alignment: center;
+                                        horizontal-alignment: right;
+                                        overflow: elide;
+                                        color: #1a1a1a;
+                                    }
+
+                                    Text {
+                                        min-width: 0px;
+                                        preferred-width: 0px;
+                                        horizontal-stretch: 9;
+                                        text: row.xxl;
+                                        vertical-alignment: center;
+                                        horizontal-alignment: right;
+                                        overflow: elide;
+                                        color: #1a1a1a;
+                                    }
+
+                                    Text {
+                                        min-width: 0px;
+                                        preferred-width: 0px;
+                                        horizontal-stretch: 10;
+                                        text: row.xxxl;
+                                        vertical-alignment: center;
+                                        horizontal-alignment: right;
+                                        overflow: elide;
+                                        color: #1a1a1a;
+                                    }
+                                }
+
+                                Rectangle {
+                                    y: parent.height - 1px;
+                                    width: parent.width;
+                                    height: 1px;
+                                    background: Palette.border;
+                                    opacity: 0.4;
+                                }
+                            }
+                        }
+
+                        if root.tshirts-rows.length == 0 : Text {
+                            width: 100%;
+                            height: 100%;
+                            text: root.tshirts-empty-message;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                            color: Palette.foreground;
+                            opacity: 0.7;
+                            accessible-role: text;
+                            accessible-label: root.tshirts-empty-message;
                         }
                     }
                 }

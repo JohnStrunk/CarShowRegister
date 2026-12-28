@@ -3,6 +3,15 @@ use rstest_bdd_macros::then;
 
 use crate::steps::app_world::AppWorld;
 
+const TAB_ORDER: [&str; 6] = [
+    "Configuration",
+    "People",
+    "Owners",
+    "Vehicles",
+    "Vendors",
+    "T-Shirts",
+];
+
 #[then("the main screen shall display the \"{label}\" tab at index {index:i32}")]
 fn people_tab_present(app: &AppWorld, label: String, index: i32) {
     let window = app.window();
@@ -14,13 +23,17 @@ fn people_tab_present(app: &AppWorld, label: String, index: i32) {
         1,
         "expected exactly one tab with accessible label '{label}'"
     );
-    if index == 1 {
-        let config_tab = ElementHandle::find_by_accessible_label(window, "Configuration")
+    let idx = usize::try_from(index).expect("tab index must be non-negative");
+    if idx > 0 {
+        let prev_label = TAB_ORDER
+            .get(idx - 1)
+            .unwrap_or_else(|| panic!("unexpected tab index {idx}"));
+        let prev_tab = ElementHandle::find_by_accessible_label(window, prev_label)
             .find(|h| h.accessible_role() == Some(AccessibleRole::Tab))
-            .expect("expected 'Configuration' tab");
+            .unwrap_or_else(|| panic!("expected '{prev_label}' tab"));
         assert!(
-            config_tab.absolute_position().x < tabs[0].absolute_position().x,
-            "expected '{label}' tab to appear to the right of 'Configuration'"
+            prev_tab.absolute_position().x < tabs[0].absolute_position().x,
+            "expected '{label}' tab (index {idx}) to appear to the right of '{prev_label}'"
         );
     }
 }

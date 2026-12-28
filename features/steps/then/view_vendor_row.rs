@@ -1,0 +1,31 @@
+use rstest_bdd_macros::then;
+use slint::Model;
+
+use crate::steps::app_world::AppWorld;
+
+#[then(
+    "Vendors row {idx:usize} shall show name \"{name}\", company \"{company}\", qty \"{qty}\", desc \"{desc}\""
+)]
+fn view_vendor_row(
+    app: &AppWorld,
+    idx: usize,
+    name: String,
+    company: String,
+    qty: String,
+    desc: String,
+) {
+    let row = app
+        .window()
+        .get_vendors_rows()
+        .row_data(idx)
+        .unwrap_or_else(|| panic!("missing Vendors row {idx}"));
+    let expected_company = if company == "<blank>" {
+        ""
+    } else {
+        company.as_str()
+    };
+    assert_eq!(row.name.as_str(), name);
+    assert_eq!(row.company.as_str(), expected_company);
+    assert_eq!(row.quantity.as_str(), qty);
+    assert_eq!(row.description.as_str(), desc);
+}
