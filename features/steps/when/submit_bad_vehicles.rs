@@ -12,8 +12,8 @@ fn owner() -> PersonInput {
         city: "Omaha".to_string(),
         state: "NE".to_string(),
         zip: "68101".to_string(),
-        phone: "4025550100".to_string(),
-        email: "veh@example.com".to_string(),
+        phone: Some("4025550100".to_string()),
+        email: Some("veh@example.com".to_string()),
         is_club_member: false,
     }
 }

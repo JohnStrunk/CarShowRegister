@@ -19,8 +19,8 @@ fn reg_mixed_items(app: &mut AppWorld) {
             city: "Salem".to_string(),
             state: "OR".to_string(),
             zip: "97301".to_string(),
-            phone: "5035550199".to_string(),
-            email: "mix@example.com".to_string(),
+            phone: Some("5035550199".to_string()),
+            email: Some("mix@example.com".to_string()),
             is_club_member: false,
         },
         &InitialItems {

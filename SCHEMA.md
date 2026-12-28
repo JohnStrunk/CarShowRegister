@@ -5,11 +5,12 @@ database. Each show database file stores all settings, prices, people, and
 registration items for one car show. Keep this file up to date with every
 schema change.
 
-> `show-storage` initializes schema version 1, enables `PRAGMA foreign_keys =
-> ON`, upgrades supported lower schema versions (`0` to `1`), rejects negative
-> `PRAGMA user_version` values as invalid databases, and rejects higher schema
-> versions. `registration-core` implements the data model rules and dynamic fee
-> calculation. Graphical registration forms and PDF reports remain planned.
+> `show-storage` initializes schema version 2, enables `PRAGMA foreign_keys =
+> ON`, upgrades supported lower schema versions (`0` to `2`, and `1` to `2`),
+> rejects negative `PRAGMA user_version` values as invalid databases, and
+> rejects higher schema versions. `registration-core` implements the data model
+> rules and dynamic fee calculation. `desktop-ui` implements the show
+> configuration and registration forms. PDF reports remain planned.
 
 ## Entity-Relationship Diagram
 
@@ -17,6 +18,9 @@ schema change.
 erDiagram
     show_settings {
         INTEGER id PK "Singleton row identifier (always 1)"
+        TEXT show_name "Optional show name (NULL when empty or whitespace-only)"
+        TEXT start_date "Optional ISO-8601 start date YYYY-MM-DD (paired with end_date)"
+        TEXT end_date "Optional ISO-8601 end date YYYY-MM-DD (paired with start_date, >= start_date)"
         INTEGER next_car_number "Next sequential car number to assign (starts at 1, never reused)"
         INTEGER member_vehicle_fee_cents "Unit registration fee per vehicle for local club members in cents (>= 0)"
         INTEGER non_member_vehicle_fee_cents "Unit registration fee per vehicle for non-members in cents (>= 0)"
@@ -36,8 +40,8 @@ erDiagram
         TEXT city "Required city"
         TEXT state "Required state"
         TEXT zip "Required ZIP or postal code"
-        TEXT phone "Required standardized 10-digit phone number (ASCII digits only)"
-        TEXT email "Required email address"
+        TEXT phone "Optional standardized 10-digit phone number (ASCII digits only; phone or email required)"
+        TEXT email "Optional email address (NULL when empty; phone or email required)"
         INTEGER is_club_member "Boolean (0 or 1): whether the person is a local club member"
         INTEGER fees_paid_cents "Total fees paid by the person in cents (>= 0, default 0)"
     }
@@ -98,11 +102,17 @@ erDiagram
 - Track the schema version of the show database with SQLite's built-in
   `PRAGMA user_version`.
 - Version `0` indicates an uninitialized show database. Version `1` is the
-  initial schema defined in this document.
+  initial schema. Version `2` is the current schema defined in this document
+  and adds optional show metadata (`show_name`, `start_date`, `end_date`) on
+  `show_settings` and makes `people.phone` and `people.email` individually
+  nullable while requiring at least one.
 - When `show-storage` opens a show database with a supported lower
-  `user_version` (`0`), it starts an immediate transaction. Inside that
-  transaction, it runs each migration in order and updates `PRAGMA user_version`
-  to the current version before committing.
+  `user_version` (`0` or `1`), it disables `PRAGMA foreign_keys` outside the
+  transaction so table rebuilds do not cascade-delete child rows. It starts an
+  immediate transaction, runs each missing migration in order (`0` to `1` to
+  `2`, or `1` to `2`), executes `PRAGMA foreign_key_check`, updates
+  `PRAGMA user_version` to the current version, commits, and re-enables
+  `PRAGMA foreign_keys = ON`.
 - If a show database has a negative `user_version`, `show-storage` rejects it
   as an invalid database.
 - If a show database has a `user_version` higher than the application supports,
@@ -115,11 +125,26 @@ erDiagram
 
 - `id` is `INTEGER PRIMARY KEY` with `CHECK (id = 1)`, which allows at most one
   row. Database initialization inserts that row.
+- `show_name` is optional (`TEXT`, nullable). Store empty or whitespace-only
+  input as `NULL`. SQLite enforces
+  `CHECK (show_name IS NULL OR length(trim(show_name)) > 0)`.
+- `start_date` and `end_date` are optional (`TEXT`, nullable) ISO-8601 dates
+  formatted as `YYYY-MM-DD`. SQLite enforces:
+  - `length(column) = 10` and `column GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'`
+    when not `NULL`.
+  - `CHECK ((start_date IS NULL) = (end_date IS NULL))` (both must be `NULL` or
+    both must be set).
+  - `CHECK (start_date IS NULL OR end_date >= start_date)`.
+- `registration-core` also validates that both dates are real Gregorian
+  calendar dates with 4-digit years (`1000`–`9999`). `desktop-ui` displays and
+  accepts dates as `MM/DD/YYYY` (with a calendar picker popup) and converts
+  them to `YYYY-MM-DD` for storage.
 - `next_car_number`, `member_vehicle_fee_cents`,
   `non_member_vehicle_fee_cents`, and `booth_space_fee_cents` are `NOT NULL`.
-- When `show-storage` initializes a new show database, it sets
-  `next_car_number` to `1`. It sets `member_vehicle_fee_cents`,
-  `non_member_vehicle_fee_cents`, and `booth_space_fee_cents` to `0`.
+- When `show-storage` initializes a new show database, it sets `show_name`,
+  `start_date`, and `end_date` to `NULL`, sets `next_car_number` to `1`, and
+  sets `member_vehicle_fee_cents`, `non_member_vehicle_fee_cents`, and
+  `booth_space_fee_cents` to `0`.
 - Enforce `CHECK (next_car_number >= 1)` and `CHECK (column >= 0)` for each
   fee column.
 - `next_car_number` must never decrease (`NEW.next_car_number >= OLD.next_car_number`).
@@ -146,16 +171,20 @@ erDiagram
   vendor booths, and t-shirt orders.
 - The same person can hold any mix of vehicles, vendor booths, and t-shirt
   orders (for example, both a vehicle and a vendor booth).
-- All personal and contact columns (`first_name`, `last_name`,
-  `street_address`, `city`, `state`, `zip`, `phone`, `email`) and membership
-  status (`is_club_member`) are `NOT NULL`.
-- Each required text column except `phone` enforces
-  `CHECK (length(trim(column)) > 0)`.
-- Phone input accepts only ASCII digits, spaces, dashes, dots, and parentheses
-  after trimming whitespace. `registration-core` requires exactly 10 ASCII
-  digits and stores only those digits (`0`–`9`).
-- SQLite enforces `CHECK (length(phone) = 10 AND phone NOT GLOB '*[^0-9]*')` on
-  `phone`.
+- Personal columns (`first_name`, `last_name`, `street_address`, `city`,
+  `state`, `zip`) and membership status (`is_club_member`) are `NOT NULL`.
+- Each required text column enforces `CHECK (length(trim(column)) > 0)`.
+- `phone` and `email` are each nullable (`NULL` when empty or
+  whitespace-only), and SQLite enforces
+  `CHECK (phone IS NOT NULL OR email IS NOT NULL)`.
+- When `phone` is provided, it accepts only ASCII digits, spaces, dashes, dots,
+  and parentheses after trimming whitespace. `registration-core` requires
+  exactly 10 ASCII digits and stores only those digits (`0`–`9`).
+- SQLite enforces
+  `CHECK (phone IS NULL OR (length(phone) = 10 AND phone NOT GLOB '*[^0-9]*'))`
+  on `phone`.
+- SQLite enforces `CHECK (email IS NULL OR length(trim(email)) > 0)` on
+  `email`.
 - `fees_paid_cents` is `NOT NULL DEFAULT 0` and enforces
   `CHECK (fees_paid_cents >= 0)`.
 - Deleting a row from `people` cascades to delete that person's rows in

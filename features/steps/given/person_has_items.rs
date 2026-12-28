@@ -19,8 +19,8 @@ fn person_has_items(app: &mut AppWorld) {
             city: "Arlington".to_string(),
             state: "VA".to_string(),
             zip: "22201".to_string(),
-            phone: "555-234-5678".to_string(),
-            email: "grace@example.com".to_string(),
+            phone: Some("555-234-5678".to_string()),
+            email: Some("grace@example.com".to_string()),
             is_club_member: false,
         },
         &InitialItems {

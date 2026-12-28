@@ -32,6 +32,15 @@ export struct PersonBoothRow {
     description-invalid: bool,
 }
 
+export struct CalendarDayCell {
+    label: string,
+    year: int,
+    month: int,
+    day: int,
+    in-month: bool,
+    is-selected: bool,
+}
+
 component FormTextInput inherits Rectangle {
     in-out property <string> text;
     in property <string> label;
@@ -354,6 +363,98 @@ component SortableHeaderCell inherits Rectangle {
     }
 }
 
+component CalendarIconButton inherits Rectangle {
+    in property <string> label;
+    in property <string> tooltip;
+
+    callback clicked();
+    callback hover-changed(hovered: bool, text: string, anchor-x: length, anchor-y: length, anchor-height: length);
+
+    width: 34px;
+    height: 30px;
+    horizontal-stretch: 0;
+    vertical-stretch: 0;
+    border-radius: 4px;
+    border-width: 1px;
+    border-color: Palette.border;
+    background: Palette.control-background;
+
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-description: root.tooltip;
+    accessible-action-default => { root.clicked(); }
+
+    // Calendar icon (frame, header bar, two binder rings, and date grid).
+    Path {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        width: 18px;
+        height: 18px;
+        viewbox-width: 18;
+        viewbox-height: 18;
+        stroke: Palette.foreground;
+        stroke-width: 1.5px;
+        fill: transparent;
+
+        // Outer frame
+        MoveTo { x: 2.5; y: 4.5; }
+        LineTo { x: 15.5; y: 4.5; }
+        LineTo { x: 15.5; y: 15.5; }
+        LineTo { x: 2.5; y: 15.5; }
+        Close {}
+
+        // Header divider
+        MoveTo { x: 2.5; y: 8; }
+        LineTo { x: 15.5; y: 8; }
+
+        // Top binder rings
+        MoveTo { x: 6; y: 2.5; }
+        LineTo { x: 6; y: 5.5; }
+        MoveTo { x: 12; y: 2.5; }
+        LineTo { x: 12; y: 5.5; }
+
+        // Date grid marks
+        MoveTo { x: 5.5; y: 10.5; }
+        LineTo { x: 7; y: 10.5; }
+        MoveTo { x: 8.5; y: 10.5; }
+        LineTo { x: 10; y: 10.5; }
+        MoveTo { x: 11.5; y: 10.5; }
+        LineTo { x: 13; y: 10.5; }
+        MoveTo { x: 5.5; y: 13; }
+        LineTo { x: 7; y: 13; }
+        MoveTo { x: 8.5; y: 13; }
+        LineTo { x: 10; y: 13; }
+    }
+
+    // Hover and press overlay.
+    Rectangle {
+        width: 100%;
+        height: 100%;
+        border-radius: 4px;
+        background: hover.pressed
+            ? #00000024
+            : (hover.has-hover ? #00000010 : transparent);
+    }
+
+    hover := TouchArea {
+        width: 100%;
+        height: 100%;
+        mouse-cursor: pointer;
+
+        clicked => { root.clicked(); }
+
+        changed has-hover => {
+            root.hover-changed(
+                self.has-hover,
+                root.tooltip,
+                root.absolute-position.x,
+                root.absolute-position.y,
+                root.height
+            );
+        }
+    }
+}
+
 component ReadOnlyCheckbox inherits Rectangle {
     in property <bool> checked: false;
 
@@ -387,7 +488,7 @@ component ReadOnlyCheckbox inherits Rectangle {
 export component AppWindow inherits Window {
     title: "Car Show Register";
     preferred-width: 900px;
-    preferred-height: 540px;
+    preferred-height: 640px;
     min-width: 820px;
     min-height: 500px;
 
@@ -397,6 +498,16 @@ export component AppWindow inherits Window {
     in-out property <int> active-tab-index: 0;
     in-out property <string> active-tab-label: "Configuration";
     in-out property <bool> has-unsaved-changes: false;
+
+    in-out property <string> config-show-name: "";
+    in-out property <string> config-start-date: "";
+    in-out property <bool> config-start-date-invalid: false;
+    in-out property <string> config-end-date: "";
+    in-out property <bool> config-end-date-invalid: false;
+    in-out property <bool> date-picker-visible: false;
+    in-out property <string> date-picker-title: "Select Date";
+    in-out property <string> date-picker-month-label: "";
+    in-out property <[CalendarDayCell]> date-picker-days: [];
 
     in-out property <string> config-member-fee: "0.00";
     in-out property <bool> config-member-fee-invalid: false;
@@ -510,6 +621,20 @@ export component AppWindow inherits Window {
     callback exit-clicked();
     callback close-database-clicked();
     callback request-tab-switch(index: int);
+
+    callback config-show-name-edited(value: string);
+    callback config-start-date-edited(value: string);
+    callback config-start-date-blur();
+    callback config-end-date-edited(value: string);
+    callback config-end-date-blur();
+    callback config-pick-start-date();
+    callback config-pick-end-date();
+    callback date-picker-prev-month();
+    callback date-picker-next-month();
+    callback date-picker-day-clicked(year: int, month: int, day: int);
+    callback date-picker-today-clicked();
+    callback date-picker-clear-clicked();
+    callback date-picker-cancel-clicked();
 
     callback config-field-edited(index: int, value: string);
     callback config-field-blur(index: int);
@@ -694,197 +819,302 @@ export component AppWindow inherits Window {
             vertical-stretch: 1;
             spacing: 0px;
 
-            VerticalBox {
+            ScrollView {
                 vertical-stretch: 1;
-                padding: 14px;
-                spacing: 10px;
-                alignment: start;
+                horizontal-stretch: 1;
 
-                Text {
-                    text: "Show Configuration";
-                    font-size: 20px;
-                    font-weight: 600;
-                }
-
-                // Show Fees
                 VerticalBox {
-                    padding: 0px;
-                    spacing: 6px;
+                    padding: 14px;
+                    spacing: 10px;
+                    alignment: start;
 
                     Text {
-                        text: "Registration & Booth Fees";
-                        font-size: 14px;
+                        text: "Show Configuration";
+                        font-size: 20px;
                         font-weight: 600;
-                        color: Palette.foreground;
                     }
 
-                    PriceField {
-                        label: "Member Vehicle Fee";
-                        text <=> root.config-member-fee;
-                        invalid: root.config-member-fee-invalid;
-                        tooltip: "Fee per vehicle for local club members (dollars and cents).";
-                        edited(value) => { root.config-field-edited(0, value); }
-                        focus-lost => { root.config-field-blur(0); }
+                    // Show Details (at top of Configuration tab)
+                    VerticalBox {
+                        padding: 0px;
+                        spacing: 6px;
+
+                        Text {
+                            text: "Show Details";
+                            font-size: 14px;
+                            font-weight: 600;
+                            color: Palette.foreground;
+                        }
+
+                        HorizontalBox {
+                            padding: 0px;
+                            spacing: 12px;
+                            min-height: 32px;
+
+                            Text {
+                                text: "Show Name";
+                                width: 190px;
+                                vertical-alignment: center;
+                                color: Palette.foreground;
+                            }
+
+                            FormTextInput {
+                                horizontal-stretch: 1;
+                                max-width: 440px;
+                                label: "Show Name";
+                                placeholder: "Optional show name";
+                                text <=> root.config-show-name;
+                                edited(value) => { root.config-show-name-edited(value); }
+                            }
+                        }
+
+                        HorizontalBox {
+                            padding: 0px;
+                            spacing: 12px;
+                            min-height: 32px;
+                            alignment: start;
+
+                            Text {
+                                text: "Start Date";
+                                width: 190px;
+                                vertical-alignment: center;
+                                color: Palette.foreground;
+                            }
+
+                            FormTextInput {
+                                width: 140px;
+                                label: "Start Date";
+                                placeholder: "MM/DD/YYYY";
+                                text <=> root.config-start-date;
+                                invalid: root.config-start-date-invalid;
+                                edited(value) => { root.config-start-date-edited(value); }
+                                focus-lost => { root.config-start-date-blur(); }
+                            }
+
+                            CalendarIconButton {
+                                label: "Pick Start Date";
+                                tooltip: "Open calendar date picker for Start Date.";
+                                clicked => { root.config-pick-start-date(); }
+                                hover-changed(hovered, text, ax, ay, ah) => {
+                                    root.update-tooltip(hovered, text, ax, ay, ah);
+                                }
+                            }
+                        }
+
+                        HorizontalBox {
+                            padding: 0px;
+                            spacing: 12px;
+                            min-height: 32px;
+                            alignment: start;
+
+                            Text {
+                                text: "End Date";
+                                width: 190px;
+                                vertical-alignment: center;
+                                color: Palette.foreground;
+                            }
+
+                            FormTextInput {
+                                width: 140px;
+                                label: "End Date";
+                                placeholder: "MM/DD/YYYY";
+                                text <=> root.config-end-date;
+                                invalid: root.config-end-date-invalid;
+                                edited(value) => { root.config-end-date-edited(value); }
+                                focus-lost => { root.config-end-date-blur(); }
+                            }
+
+                            CalendarIconButton {
+                                label: "Pick End Date";
+                                tooltip: "Open calendar date picker for End Date.";
+                                clicked => { root.config-pick-end-date(); }
+                                hover-changed(hovered, text, ax, ay, ah) => {
+                                    root.update-tooltip(hovered, text, ax, ay, ah);
+                                }
+                            }
+                        }
                     }
 
-                    PriceField {
-                        label: "Non-Member Vehicle Fee";
-                        text <=> root.config-non-member-fee;
-                        invalid: root.config-non-member-fee-invalid;
-                        tooltip: "Fee per vehicle for non-members (dollars and cents).";
-                        edited(value) => { root.config-field-edited(1, value); }
-                        focus-lost => { root.config-field-blur(1); }
+                    // Show Fees
+                    VerticalBox {
+                        padding: 0px;
+                        spacing: 6px;
+
+                        Text {
+                            text: "Registration & Booth Fees";
+                            font-size: 14px;
+                            font-weight: 600;
+                            color: Palette.foreground;
+                        }
+
+                        PriceField {
+                            label: "Member Vehicle Fee";
+                            text <=> root.config-member-fee;
+                            invalid: root.config-member-fee-invalid;
+                            tooltip: "Fee per vehicle for local club members (dollars and cents).";
+                            edited(value) => { root.config-field-edited(0, value); }
+                            focus-lost => { root.config-field-blur(0); }
+                        }
+
+                        PriceField {
+                            label: "Non-Member Vehicle Fee";
+                            text <=> root.config-non-member-fee;
+                            invalid: root.config-non-member-fee-invalid;
+                            tooltip: "Fee per vehicle for non-members (dollars and cents).";
+                            edited(value) => { root.config-field-edited(1, value); }
+                            focus-lost => { root.config-field-blur(1); }
+                        }
+
+                        PriceField {
+                            label: "Vendor Booth Space Fee";
+                            text <=> root.config-booth-fee;
+                            invalid: root.config-booth-fee-invalid;
+                            tooltip: "Fee per vendor booth space (dollars and cents).";
+                            edited(value) => { root.config-field-edited(2, value); }
+                            focus-lost => { root.config-field-blur(2); }
+                        }
                     }
 
-                    PriceField {
-                        label: "Vendor Booth Space Fee";
-                        text <=> root.config-booth-fee;
-                        invalid: root.config-booth-fee-invalid;
-                        tooltip: "Fee per vendor booth space (dollars and cents).";
-                        edited(value) => { root.config-field-edited(2, value); }
-                        focus-lost => { root.config-field-blur(2); }
+                    // T-Shirt Prices (2 columns, increasing left-to-right then top-to-bottom)
+                    VerticalBox {
+                        padding: 0px;
+                        spacing: 6px;
+
+                        Text {
+                            text: "T-Shirt Unit Prices";
+                            font-size: 14px;
+                            font-weight: 600;
+                            color: Palette.foreground;
+                        }
+
+                        HorizontalBox {
+                            padding: 0px;
+                            spacing: 24px;
+
+                            PriceField {
+                                label: "T-Shirt Price (S)";
+                                label-width: 155px;
+                                text <=> root.config-tshirt-s;
+                                invalid: root.config-tshirt-s-invalid;
+                                tooltip: "Unit price for size S t-shirts (dollars and cents).";
+                                edited(value) => { root.config-field-edited(3, value); }
+                                focus-lost => { root.config-field-blur(3); }
+                            }
+
+                            PriceField {
+                                label: "T-Shirt Price (M)";
+                                label-width: 155px;
+                                text <=> root.config-tshirt-m;
+                                invalid: root.config-tshirt-m-invalid;
+                                tooltip: "Unit price for size M t-shirts (dollars and cents).";
+                                edited(value) => { root.config-field-edited(4, value); }
+                                focus-lost => { root.config-field-blur(4); }
+                            }
+                        }
+
+                        HorizontalBox {
+                            padding: 0px;
+                            spacing: 24px;
+
+                            PriceField {
+                                label: "T-Shirt Price (L)";
+                                label-width: 155px;
+                                text <=> root.config-tshirt-l;
+                                invalid: root.config-tshirt-l-invalid;
+                                tooltip: "Unit price for size L t-shirts (dollars and cents).";
+                                edited(value) => { root.config-field-edited(5, value); }
+                                focus-lost => { root.config-field-blur(5); }
+                            }
+
+                            PriceField {
+                                label: "T-Shirt Price (XL)";
+                                label-width: 155px;
+                                text <=> root.config-tshirt-xl;
+                                invalid: root.config-tshirt-xl-invalid;
+                                tooltip: "Unit price for size XL t-shirts (dollars and cents).";
+                                edited(value) => { root.config-field-edited(6, value); }
+                                focus-lost => { root.config-field-blur(6); }
+                            }
+                        }
+
+                        HorizontalBox {
+                            padding: 0px;
+                            spacing: 24px;
+
+                            PriceField {
+                                label: "T-Shirt Price (XXL)";
+                                label-width: 155px;
+                                text <=> root.config-tshirt-xxl;
+                                invalid: root.config-tshirt-xxl-invalid;
+                                tooltip: "Unit price for size XXL t-shirts (dollars and cents).";
+                                edited(value) => { root.config-field-edited(7, value); }
+                                focus-lost => { root.config-field-blur(7); }
+                            }
+
+                            PriceField {
+                                label: "T-Shirt Price (XXXL)";
+                                label-width: 155px;
+                                text <=> root.config-tshirt-xxxl;
+                                invalid: root.config-tshirt-xxxl-invalid;
+                                tooltip: "Unit price for size XXXL t-shirts (dollars and cents).";
+                                edited(value) => { root.config-field-edited(8, value); }
+                                focus-lost => { root.config-field-blur(8); }
+                            }
+                        }
                     }
-                }
 
-                // T-Shirt Prices (2 columns, increasing left-to-right then top-to-bottom)
-                VerticalBox {
-                    padding: 0px;
-                    spacing: 6px;
-
-                    Text {
-                        text: "T-Shirt Unit Prices";
-                        font-size: 14px;
-                        font-weight: 600;
-                        color: Palette.foreground;
-                    }
-
+                    // Read-only Show Information
                     HorizontalBox {
                         padding: 0px;
-                        spacing: 24px;
+                        spacing: 12px;
+                        min-height: 32px;
 
-                        PriceField {
-                            label: "T-Shirt Price (S)";
-                            label-width: 155px;
-                            text <=> root.config-tshirt-s;
-                            invalid: root.config-tshirt-s-invalid;
-                            tooltip: "Unit price for size S t-shirts (dollars and cents).";
-                            edited(value) => { root.config-field-edited(3, value); }
-                            focus-lost => { root.config-field-blur(3); }
+                        Text {
+                            text: "Next Car Number";
+                            width: 190px;
+                            vertical-alignment: center;
+                            font-weight: 600;
+                            color: Palette.foreground;
                         }
 
-                        PriceField {
-                            label: "T-Shirt Price (M)";
-                            label-width: 155px;
-                            text <=> root.config-tshirt-m;
-                            invalid: root.config-tshirt-m-invalid;
-                            tooltip: "Unit price for size M t-shirts (dollars and cents).";
-                            edited(value) => { root.config-field-edited(4, value); }
-                            focus-lost => { root.config-field-blur(4); }
-                        }
-                    }
+                        Rectangle {
+                            horizontal-stretch: 1;
+                            min-width: 110px;
+                            max-width: 180px;
+                            height: 32px;
+                            border-radius: 4px;
+                            border-width: 1px;
+                            border-color: Palette.border;
+                            background: Palette.alternate-background;
 
-                    HorizontalBox {
-                        padding: 0px;
-                        spacing: 24px;
-
-                        PriceField {
-                            label: "T-Shirt Price (L)";
-                            label-width: 155px;
-                            text <=> root.config-tshirt-l;
-                            invalid: root.config-tshirt-l-invalid;
-                            tooltip: "Unit price for size L t-shirts (dollars and cents).";
-                            edited(value) => { root.config-field-edited(5, value); }
-                            focus-lost => { root.config-field-blur(5); }
-                        }
-
-                        PriceField {
-                            label: "T-Shirt Price (XL)";
-                            label-width: 155px;
-                            text <=> root.config-tshirt-xl;
-                            invalid: root.config-tshirt-xl-invalid;
-                            tooltip: "Unit price for size XL t-shirts (dollars and cents).";
-                            edited(value) => { root.config-field-edited(6, value); }
-                            focus-lost => { root.config-field-blur(6); }
-                        }
-                    }
-
-                    HorizontalBox {
-                        padding: 0px;
-                        spacing: 24px;
-
-                        PriceField {
-                            label: "T-Shirt Price (XXL)";
-                            label-width: 155px;
-                            text <=> root.config-tshirt-xxl;
-                            invalid: root.config-tshirt-xxl-invalid;
-                            tooltip: "Unit price for size XXL t-shirts (dollars and cents).";
-                            edited(value) => { root.config-field-edited(7, value); }
-                            focus-lost => { root.config-field-blur(7); }
+                            Text {
+                                x: 8px;
+                                width: parent.width - 16px;
+                                height: parent.height;
+                                text: root.config-next-car-number;
+                                horizontal-alignment: right;
+                                vertical-alignment: center;
+                                color: Palette.foreground;
+                                opacity: 0.85;
+                                accessible-role: text;
+                                accessible-label: "Next Car Number";
+                            }
                         }
 
-                        PriceField {
-                            label: "T-Shirt Price (XXXL)";
-                            label-width: 155px;
-                            text <=> root.config-tshirt-xxxl;
-                            invalid: root.config-tshirt-xxxl-invalid;
-                            tooltip: "Unit price for size XXXL t-shirts (dollars and cents).";
-                            edited(value) => { root.config-field-edited(8, value); }
-                            focus-lost => { root.config-field-blur(8); }
+                        Text {
+                            text: "(read-only, auto-assigned sequentially)";
+                            vertical-alignment: center;
+                            font-size: 12px;
+                            wrap: word-wrap;
+                            horizontal-stretch: 1;
+                            color: Palette.foreground;
+                            opacity: 0.7;
                         }
-                    }
-                }
-
-                // Read-only Show Information
-                HorizontalBox {
-                    padding: 0px;
-                    spacing: 12px;
-                    min-height: 32px;
-
-                    Text {
-                        text: "Next Car Number";
-                        width: 190px;
-                        vertical-alignment: center;
-                        font-weight: 600;
-                        color: Palette.foreground;
                     }
 
                     Rectangle {
-                        horizontal-stretch: 1;
-                        min-width: 110px;
-                        max-width: 180px;
-                        height: 32px;
-                        border-radius: 4px;
-                        border-width: 1px;
-                        border-color: Palette.border;
-                        background: Palette.alternate-background;
-
-                        Text {
-                            x: 8px;
-                            width: parent.width - 16px;
-                            height: parent.height;
-                            text: root.config-next-car-number;
-                            horizontal-alignment: right;
-                            vertical-alignment: center;
-                            color: Palette.foreground;
-                            opacity: 0.85;
-                            accessible-role: text;
-                            accessible-label: "Next Car Number";
-                        }
+                        vertical-stretch: 1;
                     }
-
-                    Text {
-                        text: "(read-only, auto-assigned sequentially)";
-                        vertical-alignment: center;
-                        font-size: 12px;
-                        wrap: word-wrap;
-                        horizontal-stretch: 1;
-                        color: Palette.foreground;
-                        opacity: 0.7;
-                    }
-                }
-
-                Rectangle {
-                    vertical-stretch: 1;
                 }
             }
 
@@ -1144,10 +1374,10 @@ export component AppWindow inherits Window {
                             for row[idx] in root.people-rows : Rectangle {
                                 height: 34px;
                                 background: row-touch.has-hover
-                                    ? #00000012
+                                    ? #e4e8ee
                                     : (Math.mod(idx, 2) == 1
-                                        ? Palette.alternate-background
-                                        : Palette.control-background);
+                                        ? #f0f0f0
+                                        : #ffffff);
 
                                 row-touch := TouchArea {
                                     width: 100%;
@@ -1177,7 +1407,7 @@ export component AppWindow inherits Window {
                                         vertical-alignment: center;
                                         horizontal-alignment: left;
                                         overflow: elide;
-                                        color: Palette.foreground;
+                                        color: #1a1a1a;
                                     }
 
                                     Rectangle {
@@ -1200,7 +1430,7 @@ export component AppWindow inherits Window {
                                         vertical-alignment: center;
                                         horizontal-alignment: right;
                                         overflow: elide;
-                                        color: Palette.foreground;
+                                        color: #1a1a1a;
                                     }
 
                                     Text {
@@ -1211,7 +1441,7 @@ export component AppWindow inherits Window {
                                         vertical-alignment: center;
                                         horizontal-alignment: right;
                                         overflow: elide;
-                                        color: Palette.foreground;
+                                        color: #1a1a1a;
                                     }
 
                                     Text {
@@ -1222,7 +1452,7 @@ export component AppWindow inherits Window {
                                         vertical-alignment: center;
                                         horizontal-alignment: right;
                                         overflow: elide;
-                                        color: Palette.foreground;
+                                        color: #1a1a1a;
                                     }
 
                                     Text {
@@ -1233,7 +1463,7 @@ export component AppWindow inherits Window {
                                         vertical-alignment: center;
                                         horizontal-alignment: right;
                                         overflow: elide;
-                                        color: Palette.foreground;
+                                        color: #1a1a1a;
                                     }
 
                                     Text {
@@ -1244,7 +1474,7 @@ export component AppWindow inherits Window {
                                         vertical-alignment: center;
                                         horizontal-alignment: right;
                                         overflow: elide;
-                                        color: Palette.foreground;
+                                        color: #1a1a1a;
                                     }
 
                                     Text {
@@ -1256,7 +1486,7 @@ export component AppWindow inherits Window {
                                         horizontal-alignment: right;
                                         overflow: elide;
                                         font-weight: row.due-overpaid ? 700 : 400;
-                                        color: row.due-overpaid ? #c0392b : Palette.foreground;
+                                        color: row.due-overpaid ? #c0392b : #1a1a1a;
                                     }
                                 }
 
@@ -1505,7 +1735,7 @@ export component AppWindow inherits Window {
                                 VerticalLayout {
                                     horizontal-stretch: 1;
                                     spacing: 4px;
-                                    Text { text: "Phone *"; font-size: 12px; color: Palette.foreground; }
+                                    Text { text: "Phone"; font-size: 12px; color: Palette.foreground; }
                                     FormTextInput {
                                         label: "Phone";
                                         placeholder: "555-123-4567";
@@ -1519,7 +1749,7 @@ export component AppWindow inherits Window {
                                 VerticalLayout {
                                     horizontal-stretch: 2;
                                     spacing: 4px;
-                                    Text { text: "Email *"; font-size: 12px; color: Palette.foreground; }
+                                    Text { text: "Email"; font-size: 12px; color: Palette.foreground; }
                                     FormTextInput {
                                         label: "Email";
                                         placeholder: "name@example.com";
@@ -1528,6 +1758,13 @@ export component AppWindow inherits Window {
                                         edited(v) => { root.person-text-edited(6, v); }
                                     }
                                 }
+                            }
+
+                            Text {
+                                text: "At least one of Phone or Email is required.";
+                                font-size: 11px;
+                                color: Palette.foreground;
+                                opacity: 0.75;
                             }
 
                             CheckBox {
@@ -1620,71 +1857,77 @@ export component AppWindow inherits Window {
                                 Rectangle { width: 72px; }
                             }
 
-                            for veh[vi] in root.person-vehicles : HorizontalLayout {
-                                spacing: 8px;
+                            for veh[vi] in root.person-vehicles : Rectangle {
+                                border-radius: 4px;
+                                background: Math.mod(vi, 2) == 1 ? #f0f0f0 : #ffffff;
 
-                                Rectangle {
-                                    width: 64px;
-                                    height: 30px;
-                                    border-radius: 4px;
-                                    border-width: 1px;
-                                    border-color: Palette.border;
-                                    background: Palette.alternate-background;
-                                    Text {
-                                        x: 6px;
-                                        width: parent.width - 12px;
-                                        height: parent.height;
-                                        text: veh.car-number-label;
-                                        font-size: 12px;
-                                        horizontal-alignment: right;
-                                        vertical-alignment: center;
-                                        color: Palette.foreground;
+                                HorizontalLayout {
+                                    padding: 4px;
+                                    spacing: 8px;
+
+                                    Rectangle {
+                                        width: 64px;
+                                        height: 30px;
+                                        border-radius: 4px;
+                                        border-width: 1px;
+                                        border-color: Palette.border;
+                                        background: Palette.alternate-background;
+                                        Text {
+                                            x: 6px;
+                                            width: parent.width - 12px;
+                                            height: parent.height;
+                                            text: veh.car-number-label;
+                                            font-size: 12px;
+                                            horizontal-alignment: right;
+                                            vertical-alignment: center;
+                                            color: Palette.foreground;
+                                        }
                                     }
-                                }
 
-                                FormTextInput {
-                                    width: 72px;
-                                    label: "Vehicle Year";
-                                    placeholder: "Year";
-                                    horizontal-alignment: right;
-                                    text: veh.year;
-                                    invalid: veh.year-invalid;
-                                    edited(v) => { root.person-vehicle-edited(vi, 0, v); }
-                                }
+                                    FormTextInput {
+                                        width: 72px;
+                                        label: "Vehicle Year";
+                                        placeholder: "Year";
+                                        horizontal-alignment: right;
+                                        text: veh.year;
+                                        invalid: veh.year-invalid;
+                                        edited(v) => { root.person-vehicle-edited(vi, 0, v); }
+                                    }
 
-                                FormTextInput {
-                                    min-width: 0px;
-                                    preferred-width: 0px;
-                                    horizontal-stretch: 1;
-                                    label: "Vehicle Make";
-                                    placeholder: "Make";
-                                    text: veh.make;
-                                    invalid: veh.make-invalid;
-                                    edited(v) => { root.person-vehicle-edited(vi, 1, v); }
-                                }
+                                    FormTextInput {
+                                        min-width: 0px;
+                                        preferred-width: 0px;
+                                        horizontal-stretch: 1;
+                                        label: "Vehicle Make";
+                                        placeholder: "Make";
+                                        text: veh.make;
+                                        invalid: veh.make-invalid;
+                                        edited(v) => { root.person-vehicle-edited(vi, 1, v); }
+                                    }
 
-                                FormTextInput {
-                                    min-width: 0px;
-                                    preferred-width: 0px;
-                                    horizontal-stretch: 1;
-                                    label: "Vehicle Model";
-                                    placeholder: "Model";
-                                    text: veh.model;
-                                    invalid: veh.model-invalid;
-                                    edited(v) => { root.person-vehicle-edited(vi, 2, v); }
-                                }
+                                    FormTextInput {
+                                        min-width: 0px;
+                                        preferred-width: 0px;
+                                        horizontal-stretch: 1;
+                                        label: "Vehicle Model";
+                                        placeholder: "Model";
+                                        text: veh.model;
+                                        invalid: veh.model-invalid;
+                                        edited(v) => { root.person-vehicle-edited(vi, 2, v); }
+                                    }
 
-                                CheckBox {
-                                    width: 84px;
-                                    text: "Featured";
-                                    checked: veh.is-featured;
-                                    toggled => { root.person-vehicle-featured-toggled(vi, self.checked); }
-                                }
+                                    CheckBox {
+                                        width: 84px;
+                                        text: "Featured";
+                                        checked: veh.is-featured;
+                                        toggled => { root.person-vehicle-featured-toggled(vi, self.checked); }
+                                    }
 
-                                Button {
-                                    width: 72px;
-                                    text: "Remove";
-                                    clicked => { root.person-remove-vehicle(vi); }
+                                    Button {
+                                        width: 72px;
+                                        text: "Remove";
+                                        clicked => { root.person-remove-vehicle(vi); }
+                                    }
                                 }
                             }
 
@@ -1751,44 +1994,50 @@ export component AppWindow inherits Window {
                                 Rectangle { width: 72px; }
                             }
 
-                            for booth[bi] in root.person-booths : HorizontalLayout {
-                                spacing: 8px;
+                            for booth[bi] in root.person-booths : Rectangle {
+                                border-radius: 4px;
+                                background: Math.mod(bi, 2) == 1 ? #f0f0f0 : #ffffff;
 
-                                FormTextInput {
-                                    width: 60px;
-                                    label: "Booth Quantity";
-                                    placeholder: "Qty";
-                                    horizontal-alignment: right;
-                                    text: booth.quantity;
-                                    invalid: booth.quantity-invalid;
-                                    edited(v) => { root.person-booth-edited(bi, 0, v); }
-                                }
+                                HorizontalLayout {
+                                    padding: 4px;
+                                    spacing: 8px;
 
-                                FormTextInput {
-                                    min-width: 0px;
-                                    preferred-width: 0px;
-                                    horizontal-stretch: 1;
-                                    label: "Company Name";
-                                    placeholder: "Company (optional)";
-                                    text: booth.company-name;
-                                    edited(v) => { root.person-booth-edited(bi, 1, v); }
-                                }
+                                    FormTextInput {
+                                        width: 60px;
+                                        label: "Booth Quantity";
+                                        placeholder: "Qty";
+                                        horizontal-alignment: right;
+                                        text: booth.quantity;
+                                        invalid: booth.quantity-invalid;
+                                        edited(v) => { root.person-booth-edited(bi, 0, v); }
+                                    }
 
-                                FormTextInput {
-                                    min-width: 0px;
-                                    preferred-width: 0px;
-                                    horizontal-stretch: 2;
-                                    label: "Booth Description";
-                                    placeholder: "Description *";
-                                    text: booth.description;
-                                    invalid: booth.description-invalid;
-                                    edited(v) => { root.person-booth-edited(bi, 2, v); }
-                                }
+                                    FormTextInput {
+                                        min-width: 0px;
+                                        preferred-width: 0px;
+                                        horizontal-stretch: 1;
+                                        label: "Company Name";
+                                        placeholder: "Company (optional)";
+                                        text: booth.company-name;
+                                        edited(v) => { root.person-booth-edited(bi, 1, v); }
+                                    }
 
-                                Button {
-                                    width: 72px;
-                                    text: "Remove";
-                                    clicked => { root.person-remove-booth(bi); }
+                                    FormTextInput {
+                                        min-width: 0px;
+                                        preferred-width: 0px;
+                                        horizontal-stretch: 2;
+                                        label: "Booth Description";
+                                        placeholder: "Description *";
+                                        text: booth.description;
+                                        invalid: booth.description-invalid;
+                                        edited(v) => { root.person-booth-edited(bi, 2, v); }
+                                    }
+
+                                    Button {
+                                        width: 72px;
+                                        text: "Remove";
+                                        clicked => { root.person-remove-booth(bi); }
+                                    }
                                 }
                             }
 
@@ -2233,6 +2482,180 @@ export component AppWindow inherits Window {
                             hover-changed(hovered, text, ax, ay, ah) => {
                                 root.update-tooltip(hovered, text, ax, ay, ah);
                             }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // In-window calendar date picker popup
+    if root.date-picker-visible : Rectangle {
+        x: 0px;
+        y: 0px;
+        width: 100%;
+        height: 100%;
+        background: #00000066;
+
+        TouchArea {
+            width: 100%;
+            height: 100%;
+        }
+
+        date-picker-scope := FocusScope {
+            width: 100%;
+            height: 100%;
+
+            init => {
+                self.focus();
+            }
+
+            key-pressed(event) => {
+                if event.text == Key.Escape {
+                    root.date-picker-cancel-clicked();
+                    return accept;
+                }
+                return reject;
+            }
+
+            Rectangle {
+                width: 340px;
+                height: date-picker-content.preferred-height;
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                background: Palette.background;
+                border-radius: 8px;
+                border-width: 1px;
+                border-color: Palette.border;
+                drop-shadow-blur: 16px;
+                drop-shadow-offset-y: 4px;
+                drop-shadow-color: #00000060;
+
+                date-picker-content := VerticalBox {
+                    padding: 16px;
+                    spacing: 10px;
+
+                    Text {
+                        text: root.date-picker-title;
+                        font-size: 16px;
+                        font-weight: 600;
+                        color: Palette.foreground;
+                        accessible-role: text;
+                        accessible-label: root.date-picker-title;
+                    }
+
+                    HorizontalLayout {
+                        spacing: 8px;
+
+                        Button {
+                            width: 36px;
+                            text: "<";
+                            accessible-label: "Previous Month";
+                            clicked => { root.date-picker-prev-month(); }
+                        }
+
+                        Text {
+                            horizontal-stretch: 1;
+                            text: root.date-picker-month-label;
+                            font-size: 14px;
+                            font-weight: 600;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                            color: Palette.foreground;
+                            accessible-role: text;
+                            accessible-label: "Calendar Month";
+                        }
+
+                        Button {
+                            width: 36px;
+                            text: ">";
+                            accessible-label: "Next Month";
+                            clicked => { root.date-picker-next-month(); }
+                        }
+                    }
+
+                    // Weekday headers
+                    HorizontalLayout {
+                        spacing: 2px;
+                        for dow in ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"] : Text {
+                            width: 42px;
+                            height: 22px;
+                            text: dow;
+                            font-size: 12px;
+                            font-weight: 600;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                            color: Palette.foreground;
+                            opacity: 0.7;
+                        }
+                    }
+
+                    // 6x7 day grid
+                    VerticalLayout {
+                        spacing: 2px;
+                        for week in [0, 1, 2, 3, 4, 5] : HorizontalLayout {
+                            spacing: 2px;
+                            for col in [0, 1, 2, 3, 4, 5, 6] : Rectangle {
+                                private property <CalendarDayCell> cell: root.date-picker-days[week * 7 + col];
+                                width: 42px;
+                                height: 32px;
+                                border-radius: 4px;
+                                border-width: cell.is-selected ? 2px : 1px;
+                                border-color: cell.is-selected ? Palette.accent-background : (day-touch.has-hover ? Palette.accent-background : transparent);
+                                background: cell.is-selected
+                                    ? Palette.accent-background
+                                    : (day-touch.has-hover ? Palette.alternate-background : transparent);
+
+                                Text {
+                                    width: 100%;
+                                    height: 100%;
+                                    text: cell.label;
+                                    font-size: 13px;
+                                    font-weight: cell.is-selected ? 700 : 400;
+                                    horizontal-alignment: center;
+                                    vertical-alignment: center;
+                                    color: cell.is-selected ? #ffffff : Palette.foreground;
+                                    opacity: cell.in-month ? 1.0 : 0.4;
+                                }
+
+                                day-touch := TouchArea {
+                                    width: 100%;
+                                    height: 100%;
+                                    mouse-cursor: pointer;
+                                    accessible-role: button;
+                                    accessible-label: cell.month + "/" + cell.day + "/" + cell.year;
+                                    clicked => {
+                                        root.date-picker-day-clicked(cell.year, cell.month, cell.day);
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    HorizontalBox {
+                        padding: 0px;
+                        spacing: 8px;
+
+                        Button {
+                            text: "Today";
+                            accessible-label: "Today";
+                            clicked => { root.date-picker-today-clicked(); }
+                        }
+
+                        Button {
+                            text: "Clear";
+                            accessible-label: "Clear Date";
+                            clicked => { root.date-picker-clear-clicked(); }
+                        }
+
+                        Rectangle {
+                            horizontal-stretch: 1;
+                        }
+
+                        Button {
+                            text: "Cancel";
+                            accessible-label: "Cancel Date Picker";
+                            clicked => { root.date-picker-cancel-clicked(); }
                         }
                     }
                 }

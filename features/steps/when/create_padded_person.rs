@@ -16,8 +16,8 @@ fn create_padded_person(app: &mut AppWorld) {
             city: "  Bletchley  ".to_string(),
             state: "  PA  ".to_string(),
             zip: "  19001  ".to_string(),
-            phone: " (215).555-0199 ".to_string(),
-            email: "  alan@example.com  ".to_string(),
+            phone: Some(" (215).555-0199 ".to_string()),
+            email: Some("  alan@example.com  ".to_string()),
             is_club_member: true,
         },
         &InitialItems {

@@ -62,8 +62,8 @@ fn eval_rand_fees(app: &mut AppWorld) {
                     city: "Mesa".into(),
                     state: "AZ".into(),
                     zip: "85201".into(),
-                    phone: "4805550100".into(),
-                    email: "pf@example.com".into(),
+                    phone: Some("4805550100".into()),
+                    email: Some("pf@example.com".into()),
                     is_club_member: is_member,
                 },
                 &InitialItems {

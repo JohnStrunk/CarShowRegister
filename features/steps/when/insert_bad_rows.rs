@@ -24,7 +24,27 @@ fn insert_bad_rows(app: &mut AppWorld) {
     let cases: &[(&str, &str)] = &[
         (
             "second settings row",
-            "INSERT INTO show_settings VALUES (2, 1, 0, 0, 0);",
+            "INSERT INTO show_settings VALUES (2, NULL, NULL, NULL, 1, 0, 0, 0);",
+        ),
+        (
+            "blank show name",
+            "UPDATE show_settings SET show_name = '   ' WHERE id = 1;",
+        ),
+        (
+            "start date without end date",
+            "UPDATE show_settings SET start_date = '2026-07-04', end_date = NULL WHERE id = 1;",
+        ),
+        (
+            "end date without start date",
+            "UPDATE show_settings SET start_date = NULL, end_date = '2026-07-04' WHERE id = 1;",
+        ),
+        (
+            "end date before start date",
+            "UPDATE show_settings SET start_date = '2026-07-05', end_date = '2026-07-04' WHERE id = 1;",
+        ),
+        (
+            "non-iso start date",
+            "UPDATE show_settings SET start_date = '07/04/2026', end_date = '07/05/2026' WHERE id = 1;",
         ),
         (
             "negative member fee",
@@ -43,8 +63,12 @@ fn insert_bad_rows(app: &mut AppWorld) {
             "UPDATE tshirt_prices SET unit_price_cents = -5 WHERE size = 'M';",
         ),
         (
-            "null person phone",
-            "INSERT INTO people (first_name, last_name, street_address, city, state, zip, phone, email, is_club_member) VALUES ('A','B','C','D','E','1',NULL,'a@b',0);",
+            "both person phone and email null",
+            "INSERT INTO people (first_name, last_name, street_address, city, state, zip, phone, email, is_club_member) VALUES ('A','B','C','D','E','1',NULL,NULL,0);",
+        ),
+        (
+            "blank person email",
+            "INSERT INTO people (first_name, last_name, street_address, city, state, zip, phone, email, is_club_member) VALUES ('A','B','C','D','E','1','5551234567','   ',0);",
         ),
         (
             "bad boolean club member",
@@ -87,6 +111,22 @@ fn insert_bad_rows(app: &mut AppWorld) {
             "INSERT INTO tshirt_orders (person_id, size, quantity) VALUES (1, 'S', 1); DELETE FROM tshirt_prices WHERE size = 'S';",
         ),
     ];
+
+    // Valid nullable contact rows must succeed in schema version 2.
+    conn.execute(
+        "INSERT INTO people (
+            first_name, last_name, street_address, city, state, zip, phone, email, is_club_member
+         ) VALUES ('Phone', 'Only', '2 Way', 'City', 'ST', '12345', '5559876543', NULL, 0);",
+        [],
+    )
+    .expect("phone-only person must be allowed");
+    conn.execute(
+        "INSERT INTO people (
+            first_name, last_name, street_address, city, state, zip, phone, email, is_club_member
+         ) VALUES ('Email', 'Only', '3 Way', 'City', 'ST', '12345', NULL, 'only@b.com', 0);",
+        [],
+    )
+    .expect("email-only person must be allowed");
 
     app.prop_failures.clear();
     app.check_count = 0;

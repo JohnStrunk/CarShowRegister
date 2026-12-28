@@ -19,8 +19,8 @@ fn people_many_seeded(app: &mut AppWorld) {
             city: "Springfield".to_string(),
             state: "IL".to_string(),
             zip: "62701".to_string(),
-            phone: format!("555000{i:04}"),
-            email: format!("person{i:02}@example.com"),
+            phone: Some(format!("555000{i:04}")),
+            email: Some(format!("person{i:02}@example.com")),
             is_club_member: i % 2 == 0,
         };
         create_person(

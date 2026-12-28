@@ -15,8 +15,8 @@ fn make_person(first: &str) -> PersonInput {
         city: "Denver".to_string(),
         state: "CO".to_string(),
         zip: "80201".to_string(),
-        phone: "3035550100".to_string(),
-        email: format!("{first}@example.com"),
+        phone: Some("3035550100".to_string()),
+        email: Some(format!("{first}@example.com")),
         is_club_member: false,
     }
 }

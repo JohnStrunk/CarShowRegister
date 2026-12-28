@@ -4,6 +4,7 @@ use std::str::FromStr;
 
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
 
+use crate::date_util::CalendarDate;
 use crate::storage::{ShowDatabase, StorageError};
 
 /// Supported t-shirt sizes in canonical order.
@@ -62,6 +63,10 @@ pub enum RegistrationError {
     Storage(StorageError),
     EmptyRequiredField(&'static str),
     InvalidPhone(String),
+    InvalidDate(&'static str, String),
+    IncompleteDateRange,
+    EndDateBeforeStartDate { start: String, end: String },
+    MissingContactInfo,
     InvalidYear(i64),
     InvalidQuantity(i64),
     NegativeAmount(&'static str, i64),
@@ -87,6 +92,27 @@ impl fmt::Display for RegistrationError {
                     f,
                     "Phone number '{value}' must contain exactly 10 ASCII digits."
                 )
+            }
+            Self::InvalidDate(field, value) => {
+                write!(
+                    f,
+                    "Date '{field}' ('{value}') must be a valid date in YYYY-MM-DD format."
+                )
+            }
+            Self::IncompleteDateRange => {
+                write!(
+                    f,
+                    "Both start date and end date must be specified together."
+                )
+            }
+            Self::EndDateBeforeStartDate { start, end } => {
+                write!(
+                    f,
+                    "End date ({end}) must be on or after start date ({start})."
+                )
+            }
+            Self::MissingContactInfo => {
+                write!(f, "At least one of phone or email must be provided.")
             }
             Self::InvalidYear(year) => {
                 write!(f, "Vehicle year {year} must be between 1000 and 9999.")
@@ -141,6 +167,24 @@ impl From<rusqlite::Error> for RegistrationError {
     }
 }
 
+/// Optional show metadata stored on `show_settings`.
+///
+/// Dates use canonical ISO-8601 `YYYY-MM-DD` strings. When either date is present,
+/// both must be present and `end_date >= start_date`.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ShowInfo {
+    pub show_name: Option<String>,
+    pub start_date: Option<String>,
+    pub end_date: Option<String>,
+}
+
+/// Complete per-show configuration: metadata and unit prices.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ShowConfig {
+    pub info: ShowInfo,
+    pub prices: ShowPrices,
+}
+
 /// Per-show unit prices in cents.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ShowPrices {
@@ -174,8 +218,8 @@ pub struct PersonInput {
     pub city: String,
     pub state: String,
     pub zip: String,
-    pub phone: String,
-    pub email: String,
+    pub phone: Option<String>,
+    pub email: Option<String>,
     pub is_club_member: bool,
 }
 
@@ -189,8 +233,8 @@ pub struct Person {
     pub city: String,
     pub state: String,
     pub zip: String,
-    pub phone: String,
-    pub email: String,
+    pub phone: Option<String>,
+    pub email: Option<String>,
     pub is_club_member: bool,
     pub fees_paid_cents: i64,
 }
@@ -296,8 +340,8 @@ struct NormalizedPerson {
     city: String,
     state: String,
     zip: String,
-    phone: String,
-    email: String,
+    phone: Option<String>,
+    email: Option<String>,
     is_club_member: bool,
 }
 
@@ -356,6 +400,53 @@ pub fn normalize_phone(raw: &str) -> Result<String, RegistrationError> {
     Ok(digits)
 }
 
+/// Trims and validates an optional phone number.
+///
+/// Returns `Ok(None)` when `raw` is `None` or whitespace-only; otherwise validates
+/// exactly 10 ASCII digits and returns the standardized 10-digit string.
+pub fn normalize_optional_phone(raw: Option<&str>) -> Result<Option<String>, RegistrationError> {
+    let Some(text) = raw else {
+        return Ok(None);
+    };
+    if text.trim().is_empty() {
+        return Ok(None);
+    }
+    normalize_phone(text).map(Some)
+}
+
+/// Trims and validates optional show metadata (name and paired ISO-8601 dates).
+pub fn normalize_show_info(info: &ShowInfo) -> Result<ShowInfo, RegistrationError> {
+    let show_name = normalize_optional_text(info.show_name.as_deref());
+    let start_raw = normalize_optional_text(info.start_date.as_deref());
+    let end_raw = normalize_optional_text(info.end_date.as_deref());
+
+    let (start_date, end_date) = match (start_raw, end_raw) {
+        (None, None) => (None, None),
+        (Some(_), None) | (None, Some(_)) => return Err(RegistrationError::IncompleteDateRange),
+        (Some(s), Some(e)) => {
+            let start = CalendarDate::parse_iso(&s)
+                .ok_or_else(|| RegistrationError::InvalidDate("start_date", s.clone()))?;
+            let end = CalendarDate::parse_iso(&e)
+                .ok_or_else(|| RegistrationError::InvalidDate("end_date", e.clone()))?;
+            let start_iso = start.format_iso();
+            let end_iso = end.format_iso();
+            if end < start {
+                return Err(RegistrationError::EndDateBeforeStartDate {
+                    start: start_iso,
+                    end: end_iso,
+                });
+            }
+            (Some(start_iso), Some(end_iso))
+        }
+    };
+
+    Ok(ShowInfo {
+        show_name,
+        start_date,
+        end_date,
+    })
+}
+
 fn validate_year(year: i64) -> Result<i64, RegistrationError> {
     if !(1000..=9999).contains(&year) {
         return Err(RegistrationError::InvalidYear(year));
@@ -378,6 +469,11 @@ fn validate_non_negative_cents(field: &'static str, cents: i64) -> Result<i64, R
 }
 
 fn normalize_person(input: &PersonInput) -> Result<NormalizedPerson, RegistrationError> {
+    let phone = normalize_optional_phone(input.phone.as_deref())?;
+    let email = normalize_optional_text(input.email.as_deref());
+    if phone.is_none() && email.is_none() {
+        return Err(RegistrationError::MissingContactInfo);
+    }
     Ok(NormalizedPerson {
         first_name: normalize_required_text("first_name", &input.first_name)?,
         last_name: normalize_required_text("last_name", &input.last_name)?,
@@ -385,8 +481,8 @@ fn normalize_person(input: &PersonInput) -> Result<NormalizedPerson, Registratio
         city: normalize_required_text("city", &input.city)?,
         state: normalize_required_text("state", &input.state)?,
         zip: normalize_required_text("zip", &input.zip)?,
-        phone: normalize_phone(&input.phone)?,
-        email: normalize_required_text("email", &input.email)?,
+        phone,
+        email,
         is_club_member: input.is_club_member,
     })
 }
@@ -454,6 +550,19 @@ fn cleanup_person_if_empty(
     } else {
         Ok(RemoveOutcome::ItemRemoved)
     }
+}
+
+fn read_show_info_conn(conn: &Connection) -> Result<ShowInfo, RegistrationError> {
+    let (show_name, start_date, end_date) = conn.query_row(
+        "SELECT show_name, start_date, end_date FROM show_settings WHERE id = 1;",
+        [],
+        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+    )?;
+    Ok(ShowInfo {
+        show_name,
+        start_date,
+        end_date,
+    })
 }
 
 fn read_show_prices_conn(conn: &Connection) -> Result<ShowPrices, RegistrationError> {
@@ -644,6 +753,87 @@ pub fn compute_refund_due_cents(fees_paid_cents: i64, fees_due_cents: i64) -> i6
     } else {
         0
     }
+}
+
+/// Reads the current show metadata (name and dates).
+pub fn get_show_info(db: &ShowDatabase) -> Result<ShowInfo, RegistrationError> {
+    read_show_info_conn(db.connection())
+}
+
+/// Validates and updates the show metadata (name and dates) atomically.
+pub fn update_show_info(db: &mut ShowDatabase, info: &ShowInfo) -> Result<(), RegistrationError> {
+    let normalized = normalize_show_info(info)?;
+    db.connection().execute(
+        "UPDATE show_settings
+         SET show_name = ?1,
+             start_date = ?2,
+             end_date = ?3
+         WHERE id = 1;",
+        params![
+            normalized.show_name,
+            normalized.start_date,
+            normalized.end_date
+        ],
+    )?;
+    Ok(())
+}
+
+/// Reads the complete per-show configuration (metadata and unit prices).
+pub fn get_show_config(db: &ShowDatabase) -> Result<ShowConfig, RegistrationError> {
+    Ok(ShowConfig {
+        info: read_show_info_conn(db.connection())?,
+        prices: read_show_prices_conn(db.connection())?,
+    })
+}
+
+/// Validates and updates the complete per-show configuration atomically.
+pub fn update_show_config(
+    db: &mut ShowDatabase,
+    config: &ShowConfig,
+) -> Result<(), RegistrationError> {
+    let info = normalize_show_info(&config.info)?;
+    let member_fee = validate_non_negative_cents(
+        "member_vehicle_fee_cents",
+        config.prices.member_vehicle_fee_cents,
+    )?;
+    let non_member_fee = validate_non_negative_cents(
+        "non_member_vehicle_fee_cents",
+        config.prices.non_member_vehicle_fee_cents,
+    )?;
+    let booth_fee =
+        validate_non_negative_cents("booth_space_fee_cents", config.prices.booth_space_fee_cents)?;
+    for (&size, &cents) in &config.prices.tshirt_prices {
+        validate_non_negative_cents(size.as_str(), cents)?;
+    }
+
+    let tx = db.connection_mut().transaction()?;
+    tx.execute(
+        "UPDATE show_settings
+         SET show_name = ?1,
+             start_date = ?2,
+             end_date = ?3,
+             member_vehicle_fee_cents = ?4,
+             non_member_vehicle_fee_cents = ?5,
+             booth_space_fee_cents = ?6
+         WHERE id = 1;",
+        params![
+            info.show_name,
+            info.start_date,
+            info.end_date,
+            member_fee,
+            non_member_fee,
+            booth_fee
+        ],
+    )?;
+    for (&size, &cents) in &config.prices.tshirt_prices {
+        tx.execute(
+            "UPDATE tshirt_prices SET unit_price_cents = ?1 WHERE size = ?2;",
+            params![cents, size.as_str()],
+        )?;
+    }
+    validate_all_people_fees_conn(&tx)?;
+    tx.commit()?;
+    Ok(())
 }
 
 /// Reads the current per-show unit prices.
@@ -1437,8 +1627,8 @@ mod tests {
             city: "Springfield".to_string(),
             state: "IL".to_string(),
             zip: "62701".to_string(),
-            phone: "(555) 123-4567".to_string(),
-            email: "ada@example.com".to_string(),
+            phone: Some("(555) 123-4567".to_string()),
+            email: Some("ada@example.com".to_string()),
             is_club_member,
         }
     }
@@ -1515,7 +1705,8 @@ mod tests {
             },
         )
         .expect("create person");
-        assert_eq!(reg.person.phone, "5551234567");
+        assert_eq!(reg.person.phone.as_deref(), Some("5551234567"));
+        assert_eq!(reg.person.email.as_deref(), Some("ada@example.com"));
         assert_eq!(reg.vendor_booths[0].company_name, None);
         assert_eq!(reg.vehicles[0].car_number, 1);
         assert_eq!(reg.fees_due_cents, 2500 + 2 * 5000 + 2000 + 2500);
@@ -1814,6 +2005,116 @@ mod tests {
         assert!(matches!(
             err,
             RegistrationError::NegativeAmount("fees_paid_cents", -1)
+        ));
+    }
+
+    #[test]
+    fn show_info_and_optional_contact_validation() {
+        let dir = TempDir::new().expect("temp dir");
+        let mut db = ShowDatabase::create_new(&dir.path().join("cfg.sqlite")).expect("db");
+
+        // Defaults are all None.
+        assert_eq!(
+            get_show_info(&db).expect("default info"),
+            ShowInfo::default()
+        );
+
+        // Valid single-day and multi-day configs persist trimmed name and ISO dates.
+        let cfg = ShowConfig {
+            info: ShowInfo {
+                show_name: Some("  Summer Classic  ".to_string()),
+                start_date: Some("2026-07-04".to_string()),
+                end_date: Some("2026-07-04".to_string()),
+            },
+            prices: ShowPrices {
+                member_vehicle_fee_cents: 1200,
+                ..ShowPrices::default()
+            },
+        };
+        update_show_config(&mut db, &cfg).expect("save single-day config");
+        let loaded = get_show_config(&db).expect("load config");
+        assert_eq!(loaded.info.show_name.as_deref(), Some("Summer Classic"));
+        assert_eq!(loaded.info.start_date.as_deref(), Some("2026-07-04"));
+        assert_eq!(loaded.info.end_date.as_deref(), Some("2026-07-04"));
+        assert_eq!(loaded.prices.member_vehicle_fee_cents, 1200);
+
+        // Blank name and dates clear back to NULL.
+        let cleared = ShowInfo {
+            show_name: Some("   ".to_string()),
+            start_date: Some("".to_string()),
+            end_date: None,
+        };
+        update_show_info(&mut db, &cleared).expect("clear info");
+        assert_eq!(get_show_info(&db).expect("cleared"), ShowInfo::default());
+
+        // Invalid date ranges and dates fail.
+        assert!(matches!(
+            update_show_info(
+                &mut db,
+                &ShowInfo {
+                    show_name: None,
+                    start_date: Some("2026-07-04".to_string()),
+                    end_date: None,
+                }
+            ),
+            Err(RegistrationError::IncompleteDateRange)
+        ));
+        assert!(matches!(
+            update_show_info(
+                &mut db,
+                &ShowInfo {
+                    show_name: None,
+                    start_date: Some("2026-07-05".to_string()),
+                    end_date: Some("2026-07-04".to_string()),
+                }
+            ),
+            Err(RegistrationError::EndDateBeforeStartDate { .. })
+        ));
+        assert!(matches!(
+            update_show_info(
+                &mut db,
+                &ShowInfo {
+                    show_name: None,
+                    start_date: Some("2026-02-29".to_string()),
+                    end_date: Some("2026-03-01".to_string()),
+                }
+            ),
+            Err(RegistrationError::InvalidDate("start_date", _))
+        ));
+
+        // Optional contact: phone-only and email-only succeed; both blank fails.
+        let one_shirt = InitialItems {
+            tshirt_orders: vec![TShirtOrderInput {
+                size: TShirtSize::M,
+                quantity: 1,
+            }],
+            ..InitialItems::default()
+        };
+        let mut phone_only = sample_person(false);
+        phone_only.email = Some("   ".to_string());
+        let p_phone = create_person(&mut db, &phone_only, &one_shirt).expect("phone only");
+        assert_eq!(p_phone.person.phone.as_deref(), Some("5551234567"));
+        assert_eq!(p_phone.person.email, None);
+
+        let mut email_only = sample_person(false);
+        email_only.phone = Some("".to_string());
+        let p_email = create_person(&mut db, &email_only, &one_shirt).expect("email only");
+        assert_eq!(p_email.person.phone, None);
+        assert_eq!(p_email.person.email.as_deref(), Some("ada@example.com"));
+
+        let mut neither = sample_person(false);
+        neither.phone = None;
+        neither.email = Some("  ".to_string());
+        assert!(matches!(
+            create_person(&mut db, &neither, &one_shirt),
+            Err(RegistrationError::MissingContactInfo)
+        ));
+
+        let mut bad_phone_with_email = sample_person(false);
+        bad_phone_with_email.phone = Some("555-12".to_string());
+        assert!(matches!(
+            create_person(&mut db, &bad_phone_with_email, &one_shirt),
+            Err(RegistrationError::InvalidPhone(_))
         ));
     }
 }

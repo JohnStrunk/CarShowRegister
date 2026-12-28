@@ -18,8 +18,8 @@ fn reg_remove_vehicles(app: &mut AppWorld) {
             city: "Boise".to_string(),
             state: "ID".to_string(),
             zip: "83701".to_string(),
-            phone: "2085550101".to_string(),
-            email: "one@example.com".to_string(),
+            phone: Some("2085550101".to_string()),
+            email: Some("one@example.com".to_string()),
             is_club_member: false,
         },
         &InitialItems {
@@ -56,8 +56,8 @@ fn reg_remove_vehicles(app: &mut AppWorld) {
             city: "Boise".to_string(),
             state: "ID".to_string(),
             zip: "83701".to_string(),
-            phone: "2085550102".to_string(),
-            email: "two@example.com".to_string(),
+            phone: Some("2085550102".to_string()),
+            email: Some("two@example.com".to_string()),
             is_club_member: true,
         },
         &InitialItems {

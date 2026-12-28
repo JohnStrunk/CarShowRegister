@@ -26,4 +26,5 @@ pub mod the_repository_contains_markdown_documentation_files;
 pub mod the_repository_contains_yaml_files_and_github_actions_workflow_definitions;
 pub mod the_repository_working_tree_contains_source_files_and_documentation;
 pub mod v0_sqlite_exists;
+pub mod v1_sqlite_seeded;
 pub mod valid_sqlite_exists;

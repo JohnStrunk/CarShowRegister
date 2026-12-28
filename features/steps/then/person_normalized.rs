@@ -11,8 +11,8 @@ fn person_normalized(app: &mut AppWorld) {
     assert_eq!(reg.person.city, "Bletchley");
     assert_eq!(reg.person.state, "PA");
     assert_eq!(reg.person.zip, "19001");
-    assert_eq!(reg.person.phone, "2155550199");
-    assert_eq!(reg.person.email, "alan@example.com");
+    assert_eq!(reg.person.phone.as_deref(), Some("2155550199"));
+    assert_eq!(reg.person.email.as_deref(), Some("alan@example.com"));
     assert_eq!(reg.vendor_booths[0].company_name, None);
     assert_eq!(reg.vendor_booths[0].description, "Crypto books");
 }

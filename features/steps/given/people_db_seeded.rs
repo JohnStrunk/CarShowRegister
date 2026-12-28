@@ -16,8 +16,8 @@ fn sample_input(first_name: &str, last_name: &str, is_club_member: bool) -> Pers
         city: "Springfield".to_string(),
         state: "IL".to_string(),
         zip: "62701".to_string(),
-        phone: "5551234567".to_string(),
-        email: format!("{first_name}.{last_name}@example.com"),
+        phone: Some("5551234567".to_string()),
+        email: Some(format!("{first_name}.{last_name}@example.com")),
         is_club_member,
     }
 }
