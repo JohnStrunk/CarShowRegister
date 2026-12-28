@@ -29,6 +29,7 @@ pub struct RepoInfraWorld {
     pub ci_workflow: Option<Value>,
     pub docker_rule: Option<Value>,
     pub workflow_package_rule: Option<Value>,
+    pub slint_package_rule: Option<Value>,
     pub path_length_job_id: Option<String>,
     pub path_length_in_gate: bool,
     pub path_length_gate_needs: Vec<String>,
