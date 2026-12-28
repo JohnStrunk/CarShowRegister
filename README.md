@@ -87,9 +87,11 @@ The `Configuration` tab applies these rules:
   select `Close Database`, switch to another tab (`People`), or close the
   application window.
 
-The `People` tab is the second tab after `Configuration`. It displays a
-disabled `Add Person...` button in the top-right corner above a read-only
-table. The `Close Database` button appears only on the `Configuration` tab.
+The `People` tab is the second tab after `Configuration`. It displays an
+enabled `Add Person...` button in the top-right corner above a read-only
+table. Click `Add Person...` to open the dialog for a new person. Click any
+table row to open the dialog for that person. The `Close Database` button
+appears only on the `Configuration` tab.
 The table shows one row per registered person with eight columns:
 
 - `Name`: Displays `Last, First`.
@@ -124,6 +126,30 @@ The `People` tab applies these rules:
   application, resets sorting to `Name` ascending.
 - Saving updated prices on `Configuration` refreshes `Owed` and `Due` on
   `People` while keeping the active sort order.
+
+The Add/Edit Person dialog lets you add or update a person, their contact
+information, their items (vehicles, vendor booths, and t-shirt orders), and
+their amount paid:
+
+- The `State` dropdown lists all 50 US states and the District of Columbia by
+  full name and defaults to `Florida`. The database stores the 2-letter USPS
+  code.
+- `Phone` accepts digits with or without dashes, parentheses, spaces, or dots.
+  Valid 10-digit numbers normalize to `XXX-XXX-XXXX` for display and store 10
+  digits in the database.
+- `Email` requires a `user@domain.tld` address. `ZIP` requires 5 digits or
+  `ZIP+4` format.
+- `Amount Paid` accepts non-negative dollars and cents with up to 2 decimal
+  places and normalizes on blur.
+- Read-only `Amount Owed` and `Amount Due` fields update immediately as items,
+  club membership, or `Amount Paid` change. Overpaid (`Due < 0`) balances use
+  the same bold red parentheses format as the `People` table, such as
+  `($10.00)`.
+- `Save` and `Reset` enable only when the dialog has unsaved edits. `Cancel`
+  closes the dialog immediately without saving.
+- A new person must have at least one vehicle, vendor booth, or t-shirt order.
+  If you remove all items while editing an existing person and select `Save`,
+  a confirmation modal asks before deleting that person.
 
 Newly created show databases use `journal_mode = DELETE` and
 `synchronous = FULL`. When `show-storage` opens an existing database, it sets

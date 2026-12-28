@@ -236,6 +236,11 @@ impl ConfigFormState {
         self.next_car_number
     }
 
+    /// Updates the cached read-only next car number after vehicle registrations change.
+    pub fn set_next_car_number(&mut self, next_car_number: i64) {
+        self.next_car_number = next_car_number;
+    }
+
     /// Updates a buffered field value and refreshes its invalid flag.
     pub fn set_field(&mut self, field: ConfigField, text: String) {
         let idx = field.index() as usize;
