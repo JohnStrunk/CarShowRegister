@@ -126,14 +126,14 @@ pub fn format_cents(cents: i64) -> String {
     }
 }
 
-/// Capitalizes the first character of each whitespace-delimited word while preserving
-/// existing uppercase letters inside words (for example, `"123 main st"` -> `"123 Main St"`,
-/// `"GT40"` -> `"GT40"`).
+/// Capitalizes the first character of each word separated by whitespace or a hyphen while
+/// preserving existing uppercase letters inside words (for example, `"123 main st"` ->
+/// `"123 Main St"`, `"bel-air"` -> `"Bel-Air"`, `"GT40"` -> `"GT40"`).
 pub fn capitalize_words(input: &str) -> String {
     let mut result = String::with_capacity(input.len());
     let mut at_word_start = true;
     for ch in input.chars() {
-        if ch.is_whitespace() {
+        if ch.is_whitespace() || ch == '-' {
             result.push(ch);
             at_word_start = true;
         } else if at_word_start {
@@ -927,6 +927,10 @@ mod tests {
         assert_eq!(capitalize_words("john doe"), "John Doe");
         assert_eq!(capitalize_words("123 main st"), "123 Main St");
         assert_eq!(capitalize_words("ford GT40"), "Ford GT40");
+        assert_eq!(capitalize_words("bel-air"), "Bel-Air");
+        assert_eq!(capitalize_words("f-150"), "F-150");
+        assert_eq!(capitalize_words("jean-luc"), "Jean-Luc");
+        assert_eq!(capitalize_words("McLaren"), "McLaren");
         assert_eq!(capitalize_words("  summer  cruise  "), "  Summer  Cruise  ");
         assert_eq!(capitalize_words(""), "");
     }

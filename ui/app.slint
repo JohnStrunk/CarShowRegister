@@ -116,7 +116,9 @@ component FormTextInput inherits Rectangle {
 
     if root.text == "" && root.placeholder != "" : Text {
         x: 8px;
-        width: parent.width - 16px;
+        width: root.horizontal-alignment == TextHorizontalAlignment.right
+            ? max(0px, parent.width - 19px)
+            : max(0px, parent.width - 16px);
         height: parent.height;
         text: root.placeholder;
         horizontal-alignment: root.horizontal-alignment;
@@ -132,23 +134,45 @@ component FormTextInput inherits Rectangle {
         height: parent.height;
         clip: true;
 
+        private property <bool> is-right: root.horizontal-alignment == TextHorizontalAlignment.right;
+        private property <length> cursor-gutter: max(field-input.text-cursor-width, 2px) + 1px;
+        private property <length> content-width: clip-container.is-right
+            ? field-input.preferred-width + clip-container.cursor-gutter
+            : field-input.preferred-width + 4px;
         private property <length> scroll-x: 0px;
 
+        TouchArea {
+            width: 100%;
+            height: 100%;
+            mouse-cursor: MouseCursor.text;
+            pointer-event(ev) => {
+                if ev.kind == PointerEventKind.down && ev.button == PointerEventButton.left {
+                    field-input.focus();
+                }
+            }
+        }
+
         field-input := TextInput {
-            x: -clip-container.scroll-x;
+            x: clip-container.is-right
+                ? (clip-container.content-width <= clip-container.width
+                    ? clip-container.width - clip-container.content-width
+                    : -clip-container.scroll-x)
+                : -clip-container.scroll-x;
             y: 0px;
-            width: max(clip-container.width, self.preferred-width + 4px);
+            width: clip-container.is-right
+                ? clip-container.content-width
+                : max(clip-container.width, clip-container.content-width);
             height: parent.height;
             text <=> root.text;
             single-line: true;
-            horizontal-alignment: root.horizontal-alignment;
+            horizontal-alignment: clip-container.is-right ? left : root.horizontal-alignment;
             vertical-alignment: center;
             color: root.invalid ? #721c24 : Palette.foreground;
             accessible-role: text-input;
             accessible-label: root.label;
 
             cursor-position-changed(cursor-pos) => {
-                if self.preferred-width + 4px <= clip-container.width {
+                if clip-container.content-width <= clip-container.width {
                     clip-container.scroll-x = 0px;
                 } else {
                     if cursor-pos.x - clip-container.scroll-x > clip-container.width - 2px {
@@ -157,8 +181,8 @@ component FormTextInput inherits Rectangle {
                     if cursor-pos.x - clip-container.scroll-x < 0px {
                         clip-container.scroll-x = cursor-pos.x;
                     }
-                    if clip-container.scroll-x > (self.preferred-width + 4px) - clip-container.width {
-                        clip-container.scroll-x = (self.preferred-width + 4px) - clip-container.width;
+                    if clip-container.scroll-x > clip-container.content-width - clip-container.width {
+                        clip-container.scroll-x = clip-container.content-width - clip-container.width;
                     }
                     if clip-container.scroll-x < 0px {
                         clip-container.scroll-x = 0px;
@@ -168,7 +192,7 @@ component FormTextInput inherits Rectangle {
 
             edited => {
                 root.edited(self.text);
-                if self.preferred-width + 4px <= clip-container.width {
+                if clip-container.content-width <= clip-container.width {
                     clip-container.scroll-x = 0px;
                 }
             }
@@ -560,16 +584,38 @@ component PriceField inherits HorizontalBox {
                 horizontal-stretch: 1;
                 clip: true;
 
+                private property <bool> is-right: root.horizontal-alignment == TextHorizontalAlignment.right;
+                private property <length> cursor-gutter: max(field-input.text-cursor-width, 2px) + 1px;
+                private property <length> content-width: price-clip.is-right
+                    ? field-input.preferred-width + price-clip.cursor-gutter
+                    : field-input.preferred-width + 4px;
                 private property <length> scroll-x: 0px;
 
+                TouchArea {
+                    width: 100%;
+                    height: 100%;
+                    mouse-cursor: MouseCursor.text;
+                    pointer-event(ev) => {
+                        if ev.kind == PointerEventKind.down && ev.button == PointerEventButton.left {
+                            field-input.focus();
+                        }
+                    }
+                }
+
                 field-input := TextInput {
-                    x: -price-clip.scroll-x;
+                    x: price-clip.is-right
+                        ? (price-clip.content-width <= price-clip.width
+                            ? price-clip.width - price-clip.content-width
+                            : -price-clip.scroll-x)
+                        : -price-clip.scroll-x;
                     y: 0px;
-                    width: max(price-clip.width, self.preferred-width + 4px);
+                    width: price-clip.is-right
+                        ? price-clip.content-width
+                        : max(price-clip.width, price-clip.content-width);
                     height: parent.height;
                     text <=> root.text;
                     single-line: true;
-                    horizontal-alignment: root.horizontal-alignment;
+                    horizontal-alignment: price-clip.is-right ? left : root.horizontal-alignment;
                     vertical-alignment: center;
                     color: root.invalid ? #721c24 : Palette.foreground;
                     accessible-role: text-input;
@@ -577,7 +623,7 @@ component PriceField inherits HorizontalBox {
                     accessible-description: root.tooltip;
 
                     cursor-position-changed(cursor-pos) => {
-                        if self.preferred-width + 4px <= price-clip.width {
+                        if price-clip.content-width <= price-clip.width {
                             price-clip.scroll-x = 0px;
                         } else {
                             if cursor-pos.x - price-clip.scroll-x > price-clip.width - 2px {
@@ -586,8 +632,8 @@ component PriceField inherits HorizontalBox {
                             if cursor-pos.x - price-clip.scroll-x < 0px {
                                 price-clip.scroll-x = cursor-pos.x;
                             }
-                            if price-clip.scroll-x > (self.preferred-width + 4px) - price-clip.width {
-                                price-clip.scroll-x = (self.preferred-width + 4px) - price-clip.width;
+                            if price-clip.scroll-x > price-clip.content-width - price-clip.width {
+                                price-clip.scroll-x = price-clip.content-width - price-clip.width;
                             }
                             if price-clip.scroll-x < 0px {
                                 price-clip.scroll-x = 0px;
@@ -597,7 +643,7 @@ component PriceField inherits HorizontalBox {
 
                     edited => {
                         root.edited(self.text);
-                        if self.preferred-width + 4px <= price-clip.width {
+                        if price-clip.content-width <= price-clip.width {
                             price-clip.scroll-x = 0px;
                         }
                     }
@@ -3492,6 +3538,26 @@ export component AppWindow inherits Window {
                                 border-radius: 4px;
                                 background: Math.mod(vi, 2) == 1 ? #f0f0f0 : #ffffff;
 
+                                property <string> synced-year: veh.year;
+                                property <string> synced-make: veh.make;
+                                property <string> synced-model: veh.model;
+
+                                changed synced-year => {
+                                    if veh-year-input.text != self.synced-year {
+                                        veh-year-input.text = self.synced-year;
+                                    }
+                                }
+                                changed synced-make => {
+                                    if veh-make-input.text != self.synced-make {
+                                        veh-make-input.text = self.synced-make;
+                                    }
+                                }
+                                changed synced-model => {
+                                    if veh-model-input.text != self.synced-model {
+                                        veh-model-input.text = self.synced-model;
+                                    }
+                                }
+
                                 HorizontalLayout {
                                     padding: 4px;
                                     spacing: 8px;
@@ -3515,7 +3581,7 @@ export component AppWindow inherits Window {
                                         }
                                     }
 
-                                    FormTextInput {
+                                    veh-year-input := FormTextInput {
                                         width: 72px;
                                         label: "Vehicle Year";
                                         placeholder: "Year";
@@ -3526,7 +3592,7 @@ export component AppWindow inherits Window {
                                         edited(v) => { root.person-vehicle-edited(vi, 0, v); }
                                     }
 
-                                    FormTextInput {
+                                    veh-make-input := FormTextInput {
                                         min-width: 0px;
                                         preferred-width: 0px;
                                         horizontal-stretch: 1;
@@ -3538,7 +3604,7 @@ export component AppWindow inherits Window {
                                         focus-lost => { root.person-vehicle-blur(vi, 1); }
                                     }
 
-                                    FormTextInput {
+                                    veh-model-input := FormTextInput {
                                         min-width: 0px;
                                         preferred-width: 0px;
                                         horizontal-stretch: 1;
@@ -3632,11 +3698,31 @@ export component AppWindow inherits Window {
                                 border-radius: 4px;
                                 background: Math.mod(bi, 2) == 1 ? #f0f0f0 : #ffffff;
 
+                                property <string> synced-quantity: booth.quantity;
+                                property <string> synced-company-name: booth.company-name;
+                                property <string> synced-description: booth.description;
+
+                                changed synced-quantity => {
+                                    if booth-qty-input.text != self.synced-quantity {
+                                        booth-qty-input.text = self.synced-quantity;
+                                    }
+                                }
+                                changed synced-company-name => {
+                                    if booth-company-input.text != self.synced-company-name {
+                                        booth-company-input.text = self.synced-company-name;
+                                    }
+                                }
+                                changed synced-description => {
+                                    if booth-desc-input.text != self.synced-description {
+                                        booth-desc-input.text = self.synced-description;
+                                    }
+                                }
+
                                 HorizontalLayout {
                                     padding: 4px;
                                     spacing: 8px;
 
-                                    FormTextInput {
+                                    booth-qty-input := FormTextInput {
                                         width: 60px;
                                         label: "Booth Quantity";
                                         placeholder: "Qty";
@@ -3647,7 +3733,7 @@ export component AppWindow inherits Window {
                                         edited(v) => { root.person-booth-edited(bi, 0, v); }
                                     }
 
-                                    FormTextInput {
+                                    booth-company-input := FormTextInput {
                                         min-width: 0px;
                                         preferred-width: 0px;
                                         horizontal-stretch: 1;
@@ -3658,7 +3744,7 @@ export component AppWindow inherits Window {
                                         focus-lost => { root.person-booth-blur(bi, 1); }
                                     }
 
-                                    FormTextInput {
+                                    booth-desc-input := FormTextInput {
                                         min-width: 0px;
                                         preferred-width: 0px;
                                         horizontal-stretch: 2;

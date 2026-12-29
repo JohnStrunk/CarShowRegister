@@ -1031,6 +1031,18 @@ impl PersonFormState {
     pub fn validate_all(&mut self) -> Result<ValidatedPersonSave, Vec<String>> {
         let mut errors = Vec::new();
 
+        self.first_name = capitalize_words(&self.first_name);
+        self.last_name = capitalize_words(&self.last_name);
+        self.street_address = capitalize_words(&self.street_address);
+        self.city = capitalize_words(&self.city);
+        for row in &mut self.vehicles {
+            row.make = capitalize_words(&row.make);
+            row.model = capitalize_words(&row.model);
+        }
+        for row in &mut self.booths {
+            row.company_name = capitalize_words(&row.company_name);
+        }
+
         self.first_name_invalid = self.first_name.trim().is_empty();
         if self.first_name_invalid {
             errors.push("First Name is required.".to_string());
@@ -1601,5 +1613,45 @@ mod tests {
         assert!(tshirt_form.is_dirty());
         tshirt_form.blur_tshirt_qty(1);
         assert_eq!(tshirt_form.tshirt_qtys[1], "3");
+    }
+
+    #[test]
+    fn save_without_blur_capitalizes_fields() {
+        let mut form = PersonFormState::new_add(sample_prices());
+        form.set_text_field(PersonTextField::FirstName, "jean-luc".to_string());
+        form.set_text_field(PersonTextField::LastName, "de la cruz".to_string());
+        form.set_text_field(
+            PersonTextField::StreetAddress,
+            "123 oak-ridge rd".to_string(),
+        );
+        form.set_text_field(PersonTextField::City, "bel-air".to_string());
+        form.set_text_field(PersonTextField::Zip, "32801".to_string());
+        form.set_text_field(PersonTextField::Phone, "3055550199".to_string());
+
+        form.add_vehicle();
+        form.set_vehicle_field(0, VehicleField::Year, "1995".to_string());
+        form.set_vehicle_field(0, VehicleField::Make, "ford".to_string());
+        form.set_vehicle_field(0, VehicleField::Model, "f-150 lightning".to_string());
+
+        form.add_booth();
+        form.set_booth_field(0, BoothField::Quantity, "1".to_string());
+        form.set_booth_field(0, BoothField::CompanyName, "acme auto-parts".to_string());
+        form.set_booth_field(0, BoothField::Description, "parts".to_string());
+
+        match form.validate_all().expect("valid save") {
+            ValidatedPersonSave::Create { person, items, .. } => {
+                assert_eq!(person.first_name, "Jean-Luc");
+                assert_eq!(person.last_name, "De La Cruz");
+                assert_eq!(person.street_address, "123 Oak-Ridge Rd");
+                assert_eq!(person.city, "Bel-Air");
+                assert_eq!(items.vehicles[0].make, "Ford");
+                assert_eq!(items.vehicles[0].model, "F-150 Lightning");
+                assert_eq!(
+                    items.vendor_booths[0].company_name.as_deref(),
+                    Some("Acme Auto-Parts")
+                );
+            }
+            other => panic!("expected Create, got {other:?}"),
+        }
     }
 }

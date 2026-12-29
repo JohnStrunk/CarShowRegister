@@ -205,8 +205,9 @@ their amount paid:
   places focus on the new row's `Year` field. Pressing `+ Add Booth` places
   focus on the new row's `Qty` field.
 - `First Name`, `Last Name`, `Street Address`, `City`, vehicle `Make` and
-  `Model`, and booth `Company` capitalize the first letter of each word on
-  blur.
+  `Model`, and booth `Company` capitalize the first letter of each word
+  separated by whitespace or a hyphen when focus leaves the field or when you
+  select `Save`, while preserving existing uppercase letters.
 - The `State` dropdown lists all 50 US states and the District of Columbia by
   full name and defaults to `Florida`. While focused, pressing a letter key
   jumps to the first state whose name begins with that letter. The database
@@ -220,7 +221,8 @@ their amount paid:
   on one row, display blank instead of `0`, and normalize an entered `0` to
   blank on blur.
 - Single-line text entry fields scroll horizontally when text exceeds the
-  visible field width.
+  visible field width. Right-aligned input fields keep the text cursor visible
+  when the field is empty or the cursor is after the rightmost character.
 - Payment Summary displays `Amount Owed`, `Amount Paid`, and `Amount Due` in
   that order. `Amount Paid` accepts non-negative dollars and cents with up to
   2 decimal places and normalizes on blur to whole dollars (or two decimal
