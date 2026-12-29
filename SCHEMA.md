@@ -10,7 +10,8 @@ schema change.
 > rejects negative `PRAGMA user_version` values as invalid databases, and
 > rejects higher schema versions. `registration-core` implements the data model
 > rules and dynamic fee calculation. `desktop-ui` implements the show
-> configuration and registration forms. PDF reports remain planned.
+> configuration and registration forms. `report-printing` formats and prints
+> reports through the native print dialog.
 
 ## Entity-Relationship Diagram
 

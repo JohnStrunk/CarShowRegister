@@ -928,6 +928,18 @@ export component AppWindow inherits Window {
     in property <string> tshirts-tab-label: "T-Shirts";
     in property <string> tshirts-tab-tooltip: "View t-shirt orders by person and size.";
 
+    in property <string> reports-tab-label: "Reports";
+    in property <string> reports-tab-tooltip: "Print formatted reports for the active show.";
+
+    in property <string> report-owners-label: "Registered Owners";
+    in property <string> report-owners-tooltip: "Print the Registered Owners report sorted by owner name.";
+    in property <string> report-vehicles-label: "Registered Vehicles";
+    in property <string> report-vehicles-tooltip: "Print the Registered Vehicles report sorted by vehicle number.";
+    in property <string> report-vendors-label: "Registered Vendors";
+    in property <string> report-vendors-tooltip: "Print the Registered Vendors report sorted by vendor name.";
+    in property <string> report-tshirts-label: "T-Shirts Ordered";
+    in property <string> report-tshirts-tooltip: "Print the T-Shirts Ordered report with quantities and amounts due.";
+
     in property <string> add-person-button-label: "Add Person...";
     in property <string> add-person-button-tooltip: "Add a new person registration.";
 
@@ -1002,6 +1014,7 @@ export component AppWindow inherits Window {
     callback tshirts-header-clicked(column: int);
     callback tshirts-row-clicked(person-id: string);
     callback add-person-clicked();
+    callback print-report-requested(index: int);
 
     callback person-text-edited(field: int, value: string);
     callback person-text-blur(field: int);
@@ -1210,6 +1223,16 @@ export component AppWindow inherits Window {
                     tooltip: root.tshirts-tab-tooltip;
                     selected: root.active-tab-index == 5;
                     clicked => { root.request-tab-switch(5); }
+                    hover-changed(hovered, text, ax, ay, ah) => {
+                        root.update-tooltip(hovered, text, ax, ay, ah);
+                    }
+                }
+
+                TabHeader {
+                    text: root.reports-tab-label;
+                    tooltip: root.reports-tab-tooltip;
+                    selected: root.active-tab-index == 6;
+                    clicked => { root.request-tab-switch(6); }
                     hover-changed(hovered, text, ax, ay, ah) => {
                         root.update-tooltip(hovered, text, ax, ay, ah);
                     }
@@ -3002,6 +3025,118 @@ export component AppWindow inherits Window {
                             accessible-role: text;
                             accessible-label: root.tshirts-empty-message;
                         }
+                    }
+                }
+            }
+        }
+
+        if root.active-tab-index == 6 : VerticalLayout {
+            vertical-stretch: 1;
+            padding: 14px;
+            spacing: 14px;
+            alignment: start;
+
+            Text {
+                text: "Reports";
+                font-size: 20px;
+                font-weight: 600;
+            }
+
+            Text {
+                text: "Select a report to open the print dialog (US Letter, portrait, 0.5\" margins).";
+                color: Palette.foreground;
+                opacity: 0.8;
+            }
+
+            VerticalLayout {
+                spacing: 10px;
+                alignment: start;
+
+                HorizontalLayout {
+                    spacing: 12px;
+                    alignment: start;
+
+                    TooltipButton {
+                        min-width: 190px;
+                        text: root.report-owners-label;
+                        tooltip: root.report-owners-tooltip;
+                        clicked => { root.print-report-requested(0); }
+                        hover-changed(hovered, text, ax, ay, ah) => {
+                            root.update-tooltip(hovered, text, ax, ay, ah);
+                        }
+                    }
+
+                    Text {
+                        text: "Owners with registered vehicles, membership, contact info, and car numbers.";
+                        vertical-alignment: center;
+                        color: Palette.foreground;
+                        opacity: 0.75;
+                    }
+                }
+
+                HorizontalLayout {
+                    spacing: 12px;
+                    alignment: start;
+
+                    TooltipButton {
+                        min-width: 190px;
+                        text: root.report-vehicles-label;
+                        tooltip: root.report-vehicles-tooltip;
+                        clicked => { root.print-report-requested(1); }
+                        hover-changed(hovered, text, ax, ay, ah) => {
+                            root.update-tooltip(hovered, text, ax, ay, ah);
+                        }
+                    }
+
+                    Text {
+                        text: "All registered vehicles sorted by vehicle number with owner contact info.";
+                        vertical-alignment: center;
+                        color: Palette.foreground;
+                        opacity: 0.75;
+                    }
+                }
+
+                HorizontalLayout {
+                    spacing: 12px;
+                    alignment: start;
+
+                    TooltipButton {
+                        min-width: 190px;
+                        text: root.report-vendors-label;
+                        tooltip: root.report-vendors-tooltip;
+                        clicked => { root.print-report-requested(2); }
+                        hover-changed(hovered, text, ax, ay, ah) => {
+                            root.update-tooltip(hovered, text, ax, ay, ah);
+                        }
+                    }
+
+                    Text {
+                        text: "One row per vendor booth with company, contact info, spaces, and products.";
+                        vertical-alignment: center;
+                        color: Palette.foreground;
+                        opacity: 0.75;
+                    }
+                }
+
+                HorizontalLayout {
+                    spacing: 12px;
+                    alignment: start;
+
+                    TooltipButton {
+                        min-width: 190px;
+                        text: root.report-tshirts-label;
+                        tooltip: root.report-tshirts-tooltip;
+                        clicked => { root.print-report-requested(3); }
+                        hover-changed(hovered, text, ax, ay, ah) => {
+                            root.update-tooltip(hovered, text, ax, ay, ah);
+                        }
+                    }
+
+                    Text {
+                        text: "T-shirt quantities (S-XXXL) and overall amount due per person.";
+                        vertical-alignment: center;
+                        color: Palette.foreground;
+                        opacity: 0.75;
                     }
                 }
             }

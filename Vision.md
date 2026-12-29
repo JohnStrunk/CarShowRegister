@@ -31,8 +31,9 @@ vehicles, vendor booths, and t-shirts.
   dollars and cents.
 - A **show database** is one local SQLite file that stores all records for one
   car show. The organizer can create, open, and save any show database.
-- A **PDF report** is a printable PDF file that the organizer takes to the car
-  show.
+- A **report** is a formatted, printable table that the organizer sends to
+  the operating system native print dialog (including printer drivers such as
+  Print to PDF).
 
 ## Target Audience
 
@@ -50,7 +51,8 @@ Car Show Register replaces those tools with a standalone desktop application.
 Its primary release target is one portable single-file Windows executable
 (`.exe`). It also builds for Linux and macOS. It requires no installer, no
 network connection, and no external runtime dependencies. It stores each car
-show in one self-contained show database and creates printable PDF reports.
+show in one self-contained show database and prints formatted reports through the native
+print dialog.
 
 ## Initial Scope
 
@@ -64,4 +66,5 @@ The initial scope covers five capabilities:
   fees, a fee per vendor booth space, and per-size t-shirt prices.
   Track dynamically calculated fees due and total fees paid per person.
 - Create, open, and save one show database per car show.
-- Create printable PDF reports to use at the car show.
+- Print formatted reports through the operating system native print dialog
+  for use at the car show.

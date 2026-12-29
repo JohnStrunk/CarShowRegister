@@ -4,7 +4,9 @@ use std::rc::Rc;
 
 use car_show_register::app::{AppController, AppWindow, wire_app};
 use car_show_register::dialogs::{DialogMode, FileFilter, SystemDialogs};
+use car_show_register::print_backend::PrintOutcome;
 use car_show_register::registration::{PersonRegistration, ShowPrices};
+use car_show_register::reports::PaginatedReport;
 use car_show_register::storage::{ShowDatabase, StorageError};
 use slint::ComponentHandle;
 use slint::platform::WindowEvent;
@@ -29,12 +31,28 @@ pub struct RecordedDialogCall {
     pub filters: Vec<FileFilter>,
 }
 
-#[derive(Debug, Default)]
 pub struct FakeDialogs {
     pub next_open: RefCell<Option<PathBuf>>,
     pub next_save: RefCell<Option<PathBuf>>,
     pub calls: RefCell<Vec<RecordedDialogCall>>,
     pub errors: RefCell<Vec<String>>,
+    pub info_messages: RefCell<Vec<String>>,
+    pub printed_reports: RefCell<Vec<PaginatedReport>>,
+    pub next_print_result: RefCell<Result<PrintOutcome, String>>,
+}
+
+impl Default for FakeDialogs {
+    fn default() -> Self {
+        Self {
+            next_open: RefCell::new(None),
+            next_save: RefCell::new(None),
+            calls: RefCell::new(Vec::new()),
+            errors: RefCell::new(Vec::new()),
+            info_messages: RefCell::new(Vec::new()),
+            printed_reports: RefCell::new(Vec::new()),
+            next_print_result: RefCell::new(Ok(PrintOutcome::Printed)),
+        }
+    }
 }
 
 impl SystemDialogs for FakeDialogs {
@@ -56,6 +74,15 @@ impl SystemDialogs for FakeDialogs {
 
     fn show_error(&self, message: &str) {
         self.errors.borrow_mut().push(message.to_string());
+    }
+
+    fn show_info(&self, message: &str) {
+        self.info_messages.borrow_mut().push(message.to_string());
+    }
+
+    fn print_report(&self, report: &PaginatedReport) -> Result<PrintOutcome, String> {
+        self.printed_reports.borrow_mut().push(report.clone());
+        self.next_print_result.borrow().clone()
     }
 }
 
@@ -82,6 +109,7 @@ pub struct AppWorld {
     pub controller: Option<AppController>,
     pub exit_completed: bool,
     pub last_hovered_label: Option<String>,
+    pub last_report: Option<PaginatedReport>,
 }
 
 impl Default for AppWorld {
@@ -109,6 +137,7 @@ impl Default for AppWorld {
             controller: None,
             exit_completed: false,
             last_hovered_label: None,
+            last_report: None,
         }
     }
 }

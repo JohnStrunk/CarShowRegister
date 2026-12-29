@@ -6,8 +6,8 @@ primary target is one portable single-file Windows executable (`.exe`). It also
 supports Linux and macOS. Its target user is one car club organizer who
 manages advance registrations for people, vehicles, vendor booths, and
 t-shirts. Each car show uses one local SQLite file, called a show database.
-Printable PDF reports and graphical registration forms are planned
-capabilities.
+The application supports graphical registration forms and native printing of
+formatted reports.
 
 This repository contains authoritative documentation, infrastructure
 specifications, and the initial Car Show Register application. It includes:
@@ -23,13 +23,13 @@ specifications, and the initial Car Show Register application. It includes:
 
 The initial application implements the launch window, database
 open/create/close, and a tabbed main screen with the `Configuration`,
-`People`, `Owners`, `Vehicles`, `Vendors`, and `T-Shirts` tabs.
+`People`, `Owners`, `Vehicles`, `Vendors`, `T-Shirts`, and `Reports` tabs.
 `show-storage` initializes the schema version 1 tables in
 [`SCHEMA.md`](SCHEMA.md) and enables `PRAGMA foreign_keys = ON`. It upgrades
 version `0` databases to version `1`, rejects negative `PRAGMA user_version`
 values, and rejects higher schema versions. `registration-core` implements the
-data model rules and dynamic fee calculation. Graphical registration forms and
-PDF reports are planned capabilities described in [`Vision.md`](Vision.md).
+data model rules and dynamic fee calculation. `report-printing` implements
+native printable reports described in [`Vision.md`](Vision.md).
 
 The application starts on a launch window titled `Car Show Register`. It uses
 Slint's `native` style without Qt to match the host platform while keeping one
@@ -49,10 +49,12 @@ standalone executable.
 
 Each launch window button shows a description next to the button. The
 `Open...`, `New...`, `Exit`, `Configuration`, `People`, `Owners`, `Vehicles`,
-`Vendors`, `T-Shirts`, `Save`, `Reset`, `Close Database`, and `Add Person...`
-controls show a floating tooltip near each control on hover. Each column
-header in the `People`, `Owners`, `Vehicles`, `Vendors`, and `T-Shirts` tables
-also shows a floating tooltip near the header on hover.
+`Vendors`, `T-Shirts`, `Reports`, `Save`, `Reset`, `Close Database`, and
+`Add Person...` controls show a floating tooltip near each control on hover.
+The four report buttons (`Registered Owners`, `Registered Vehicles`,
+`Registered Vendors`, and `T-Shirts Ordered`) also show floating tooltips on
+hover. Each column header in the `People`, `Owners`, `Vehicles`, `Vendors`,
+and `T-Shirts` tables also shows a floating tooltip near the header on hover.
 The modal buttons (`Cancel`, `Discard`, `Save`, and `OK`) also show floating
 hover tooltips. The nine price input fields expose tooltip text only as
 accessibility descriptions. Canceling a file dialog returns quietly to the
@@ -167,6 +169,33 @@ ascending, columns auto-size proportionally without a horizontal scrollbar,
 vertical scrolling appears when rows exceed the table height, each tab retains
 its own sort across tab switches while the database remains open, and opening,
 creating, or closing a database resets every tab to its first column ascending.
+
+The `Reports` tab is the last tab after `T-Shirts`. It provides buttons for
+four fixed tabular reports that open the operating system native print dialog
+(formatted for US Letter portrait pages with `0.5"` margins):
+
+- **`Registered Owners`**: `Owner Name` (`Last, First`), `Member` (`✓` or
+  blank), `Phone`, `Email`, and `Vehicle Numbers` (ascending comma-separated
+  car numbers). Sorted by owner name, with totals for owners, members, and
+  vehicles.
+- **`Registered Vehicles`**: `Vehicle Number`, `Year`, `Make`, `Model`,
+  `Owner Name`, `Member` (`✓` or blank), and `Phone`. Sorted numerically by
+  vehicle number, with totals for vehicles and member vehicles.
+- **`Registered Vendors`**: `Name`, `Company`, `Phone`, `Email`, `Spaces`, and
+  `Products` (one row per vendor booth record). Sorted by vendor name, with a
+  total for booth spaces.
+- **`T-Shirts Ordered`**: `Name`, `Phone`, quantities for `S` through `XXXL`
+  (`-` for zero), and overall `Amount Due`. Sorted by name, with totals per
+  size and for total amount due.
+
+Every page repeats the report title and column headings at the top. Every page
+footer shows the configured show name and dates (`MM/DD/YYYY`) on the left,
+the page number in `X/Y` format in the center, and the local generation
+timestamp (`MM/DD/YYYY h:mm AM/PM`) on the right. Long values wrap within their
+column width so all text stays visible. If a report has zero matching records,
+the application shows an informational dialog instead of opening the print
+dialog. If printing fails, the application shows an error alert and keeps the
+active database open.
 
 The Add/Edit Person dialog lets you add or update a person, their contact
 information, their items (vehicles, vendor booths, and t-shirt orders), and

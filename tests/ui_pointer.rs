@@ -55,6 +55,15 @@ impl SystemDialogs for StubDialogs {
     fn show_error(&self, message: &str) {
         self.errors.borrow_mut().push(message.to_string());
     }
+
+    fn show_info(&self, _message: &str) {}
+
+    fn print_report(
+        &self,
+        _report: &car_show_register::reports::PaginatedReport,
+    ) -> Result<car_show_register::print_backend::PrintOutcome, String> {
+        Ok(car_show_register::print_backend::PrintOutcome::Printed)
+    }
 }
 
 fn pointer_center(window: &AppWindow, label: &str) -> slint::LogicalPosition {
