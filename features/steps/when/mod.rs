@@ -62,6 +62,7 @@ pub mod rpt_click_btn;
 pub mod rpt_generate;
 pub mod rpt_prop_kind;
 pub mod rpt_prop_layout;
+pub mod rpt_prop_shading;
 pub mod save_neg_prices;
 pub mod save_show_info_bad;
 pub mod save_show_info_valid;

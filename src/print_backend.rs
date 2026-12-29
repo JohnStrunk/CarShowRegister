@@ -52,8 +52,8 @@ mod win32 {
     use crate::reports::{
         BODY_FONT_SIZE_PT, BODY_LINE_HEIGHT_PT, BODY_PADDING_Y_PT, CELL_PADDING_X_PT,
         FOOTER_AREA_HEIGHT_PT, FOOTER_FONT_SIZE_PT, HEADER_FONT_SIZE_PT, HEADER_LINE_HEIGHT_PT,
-        HEADER_PADDING_Y_PT, PaginatedReport, ReportPage, TITLE_BLOCK_HEIGHT_PT,
-        TITLE_FONT_SIZE_PT, TextAlign,
+        HEADER_PADDING_Y_PT, HEADER_TOTALS_FILL_RGB, PaginatedReport, ReportPage,
+        TITLE_BLOCK_HEIGHT_PT, TITLE_FONT_SIZE_PT, TextAlign, row_fill_rgb,
     };
 
     type Handle = *mut c_void;
@@ -499,13 +499,14 @@ mod win32 {
         let header_top_px = pt_to_px_y(header_top_pt, dpi_y, phys_offset_y);
         let header_bottom_px = pt_to_px_y(header_bottom_pt, dpi_y, phys_offset_y);
 
+        let (hr, hg, hb) = HEADER_TOTALS_FILL_RGB;
         fill_rect_color(
             hdc,
             left_px,
             header_top_px,
             table_right_px,
             header_bottom_px,
-            rgb(235, 235, 235),
+            rgb(hr, hg, hb),
         );
         draw_hline(
             hdc,
@@ -550,20 +551,23 @@ mod win32 {
 
         // Body and totals rows
         let mut cursor_y_pt = header_bottom_pt;
-        for row in &page.rows {
+        for (row_idx, row) in page.rows.iter().enumerate() {
             let row_bottom_pt = cursor_y_pt + row.height_pt;
             let row_top_px = pt_to_px_y(cursor_y_pt, dpi_y, phys_offset_y);
             let row_bottom_px = pt_to_px_y(row_bottom_pt, dpi_y, phys_offset_y);
 
-            if row.is_totals {
+            if let Some((r, g, b)) = row_fill_rgb(row_idx, row.is_totals) {
                 fill_rect_color(
                     hdc,
                     left_px,
                     row_top_px,
                     table_right_px,
                     row_bottom_px,
-                    rgb(242, 242, 242),
+                    rgb(r, g, b),
                 );
+            }
+
+            if row.is_totals {
                 draw_hline(
                     hdc,
                     left_px,
