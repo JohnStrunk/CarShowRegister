@@ -27,6 +27,16 @@ fn init_testing() {
     });
 }
 
+fn create_window() -> AppWindow {
+    let window = AppWindow::new().expect("window");
+    let initial_size = slint::LogicalSize::new(900.0, 640.0);
+    window.window().set_size(initial_size);
+    window
+        .window()
+        .dispatch_event(WindowEvent::Resized { size: initial_size });
+    window
+}
+
 struct StubDialogs {
     open_path: RefCell<Option<PathBuf>>,
     save_path: RefCell<Option<PathBuf>>,
@@ -163,7 +173,7 @@ fn run_launch_and_config_pointer_checks() {
         .close()
         .expect("close seeded db");
 
-    let window = AppWindow::new().expect("window");
+    let window = create_window();
     let exited = Rc::new(Cell::new(false));
     let exited_clone = exited.clone();
     let dialogs = Rc::new(StubDialogs {
@@ -451,7 +461,7 @@ fn run_people_tab_pointer_checks() {
     set_fees_paid(&mut db, p2.person.id, 1000).expect("partial pay p2");
     db.close().expect("close seeded db");
 
-    let window = AppWindow::new().expect("window");
+    let window = create_window();
     let dialogs = Rc::new(StubDialogs {
         open_path: RefCell::new(Some(empty_db_path)),
         save_path: RefCell::new(None),
@@ -673,7 +683,7 @@ fn pointer_view_tabs_tooltips_row_edit_and_live_refresh() {
     .expect("create person");
     db.close().expect("close db");
 
-    let window = AppWindow::new().expect("window");
+    let window = create_window();
     let dialogs = Rc::new(StubDialogs {
         open_path: RefCell::new(Some(db_path)),
         save_path: RefCell::new(None),
@@ -861,7 +871,7 @@ fn run_ui_polish_checks() {
         .close()
         .expect("close db");
 
-    let window = AppWindow::new().expect("window");
+    let window = create_window();
     let dialogs = Rc::new(StubDialogs {
         open_path: RefCell::new(Some(db_path)),
         save_path: RefCell::new(None),
