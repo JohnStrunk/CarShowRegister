@@ -2,7 +2,7 @@ use rstest_bdd_macros::then;
 
 use crate::steps::app_world::AppWorld;
 
-#[then("t-shirt size {idx:i32} shall be blank")]
+#[then("shirt size {idx:i32} shall be blank")]
 fn pf_tshirt_eq(app: &AppWorld, idx: i32) {
     let window = app.window();
     let got = match idx {

@@ -14,9 +14,9 @@ fn rpt_vendors_ok(app: &AppWorld) {
         .collect();
     assert_eq!(data_rows.len(), 3);
     assert_eq!(data_rows[0][0], "Adams, Bob");
-    assert_eq!(data_rows[0][4], "2");
+    assert_eq!(data_rows[0][3], "2");
     assert_eq!(data_rows[1][0], "Adams, Bob");
-    assert_eq!(data_rows[1][4], "1");
+    assert_eq!(data_rows[1][3], "1");
     assert_eq!(data_rows[2][0], "Zebra, Zack");
-    assert_eq!(data_rows[2][4], "4");
+    assert_eq!(data_rows[2][3], "4");
 }

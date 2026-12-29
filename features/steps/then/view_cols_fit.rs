@@ -16,7 +16,7 @@ fn view_cols_fit(app: &AppWorld, table: String) {
         "Owners" => OwnersSortColumn::ALL.iter().map(|c| c.label()).collect(),
         "Vehicles" => VehiclesSortColumn::ALL.iter().map(|c| c.label()).collect(),
         "Vendors" => VendorsSortColumn::ALL.iter().map(|c| c.label()).collect(),
-        "T-Shirts" => TShirtsSortColumn::ALL.iter().map(|c| c.label()).collect(),
+        "Shirts" => TShirtsSortColumn::ALL.iter().map(|c| c.label()).collect(),
         other => panic!("unknown view table '{other}'"),
     };
     let mut prev_right = f32::NEG_INFINITY;

@@ -41,8 +41,8 @@ Feature: While the "People" tab is selected, when the organizer clicks a column 
     When the organizer clicks the People column header "Booths"
     Then the People sort indicator shall be column "Booths" ascending
     And the People table row IDs shall be "3,5,1,4,2"
-    When the organizer clicks the People column header "T-Shirts"
-    Then the People sort indicator shall be column "T-Shirts" ascending
+    When the organizer clicks the People column header "Shirts"
+    Then the People sort indicator shall be column "Shirts" ascending
     And the People table row IDs shall be "4,1,3,2,5"
     When the organizer clicks the People column header "Owed"
     Then the People sort indicator shall be column "Owed" ascending

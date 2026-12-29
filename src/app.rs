@@ -16,7 +16,9 @@ use crate::registration::{
     delete_person, get_next_car_number, get_person, get_show_config, get_show_prices, list_people,
     save_person_registration, update_show_config,
 };
-use crate::reports::{LocalDateTime, PageSpec, ReportKind, build_report_table, paginate_report};
+use crate::reports::{
+    LocalDateTime, PageSpec, ReportKind, ReportSort, build_report_table_sorted, paginate_report,
+};
 use crate::storage::{ShowDatabase, StorageError};
 use crate::view_tables::{
     OwnerRowData, OwnersSortColumn, OwnersTableState, TShirtRowData, TShirtsSortColumn,
@@ -264,8 +266,7 @@ fn tab_label(index: i32) -> Option<&'static str> {
         2 => Some("Owners"),
         3 => Some("Vehicles"),
         4 => Some("Vendors"),
-        5 => Some("T-Shirts"),
-        6 => Some("Reports"),
+        5 => Some("Shirts"),
         _ => None,
     }
 }
@@ -303,6 +304,7 @@ fn sync_vehicles_to_window(window: &AppWindow, state: &VehiclesTableState) {
             model: row.model.clone().into(),
             name: row.display_name.clone().into(),
             is_club_member: row.is_club_member,
+            phone: row.phone_text.clone().into(),
         })
         .collect();
     window.set_vehicles_rows(ModelRc::new(VecModel::from(rows)));
@@ -319,7 +321,8 @@ fn sync_vendors_to_window(window: &AppWindow, state: &VendorsTableState) {
             person_id: row.person_id.to_string().into(),
             name: row.display_name.clone().into(),
             company: row.company_text.clone().into(),
-            quantity: row.quantity.to_string().into(),
+            phone: row.phone_text.clone().into(),
+            spaces: row.quantity.to_string().into(),
             description: row.description.clone().into(),
         })
         .collect();
@@ -343,6 +346,8 @@ fn sync_tshirts_to_window(window: &AppWindow, state: &TShirtsTableState) {
             xl: row.quantity_texts[3].clone().into(),
             xxl: row.quantity_texts[4].clone().into(),
             xxxl: row.quantity_texts[5].clone().into(),
+            amt_due: row.due_text.clone().into(),
+            due_overpaid: row.is_overpaid,
         })
         .collect();
     window.set_tshirts_rows(ModelRc::new(VecModel::from(rows)));
@@ -2218,11 +2223,34 @@ pub fn wire_app(
     }
 
     {
+        let window_weak = window.as_weak();
         let active_db = active_db.clone();
         let dialogs = dialogs.clone();
+        let tables = tables.clone();
         window.on_print_report_requested(move |index| {
             let Some(kind) = ReportKind::from_index(index) else {
                 return;
+            };
+            let sort = {
+                let state = tables.borrow();
+                match kind {
+                    ReportKind::RegisteredOwners => ReportSort::Owners(
+                        state.owners.sort_column(),
+                        state.owners.sort_direction(),
+                    ),
+                    ReportKind::RegisteredVehicles => ReportSort::Vehicles(
+                        state.vehicles.sort_column(),
+                        state.vehicles.sort_direction(),
+                    ),
+                    ReportKind::RegisteredVendors => ReportSort::Vendors(
+                        state.vendors.sort_column(),
+                        state.vendors.sort_direction(),
+                    ),
+                    ReportKind::TShirtsOrdered => ReportSort::Shirts(
+                        state.tshirts.sort_column(),
+                        state.tshirts.sort_direction(),
+                    ),
+                }
             };
             let borrow = active_db.borrow();
             let Some(db) = borrow.as_ref() else {
@@ -2244,9 +2272,14 @@ pub fn wire_app(
             };
             drop(borrow);
 
-            let Some(table) = build_report_table(kind, &config, &regs, LocalDateTime::now_local())
+            let Some(table) =
+                build_report_table_sorted(&config, &regs, LocalDateTime::now_local(), sort)
             else {
-                dialogs.show_info(kind.empty_message());
+                let mut state = tables.borrow_mut();
+                state.set_from_registrations(&regs);
+                if let Some(window) = window_weak.upgrade() {
+                    sync_all_tables_to_window(&window, &state);
+                }
                 return;
             };
 

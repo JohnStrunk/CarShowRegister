@@ -1,7 +1,7 @@
 @ears:complex
 @component:desktop-ui
 @interface:desktop-gui
-Feature: While the "Owners", "Vehicles", "Vendors", or "T-Shirts" tab is selected, when the organizer clicks a row in the table, the desktop-ui shall open the person dialog in edit mode populated with that row's person details, normalized phone number, and calculated fees
+Feature: While the "Owners", "Vehicles", "Vendors", or "Shirts" tab is selected, when the organizer clicks a row in the table, the desktop-ui shall open the person dialog in edit mode populated with that row's person details, normalized phone number, and calculated fees
 
   As a car club organizer
   I want clicking a row on any view tab to open that person's edit dialog
@@ -24,5 +24,5 @@ Feature: While the "Owners", "Vehicles", "Vendors", or "T-Shirts" tab is selecte
     Then the person dialog shall be visible in Edit mode for "Adams, Bob"
     When the organizer clicks Cancel in the person dialog
     And the organizer requests switching to tab index 5
-    When the organizer clicks "T-Shirts" row 2
+    When the organizer clicks "Shirts" row 2
     Then the person dialog shall be visible in Edit mode for "Zebra, Zack"

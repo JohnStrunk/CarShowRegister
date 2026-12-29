@@ -4,14 +4,15 @@ use slint::Model;
 use crate::steps::app_world::AppWorld;
 
 #[then(
-    "Vendors row {idx:usize} shall show name \"{name}\", company \"{company}\", qty \"{qty}\", desc \"{desc}\""
+    "Vendors row {idx:usize} shall show name \"{name}\", company \"{company}\", phone \"{phone}\", spaces \"{spaces}\", desc \"{desc}\""
 )]
 fn view_vendor_row(
     app: &AppWorld,
     idx: usize,
     name: String,
     company: String,
-    qty: String,
+    phone: String,
+    spaces: String,
     desc: String,
 ) {
     let row = app
@@ -24,8 +25,14 @@ fn view_vendor_row(
     } else {
         company.as_str()
     };
+    let expected_phone = if phone == "<blank>" {
+        ""
+    } else {
+        phone.as_str()
+    };
     assert_eq!(row.name.as_str(), name);
     assert_eq!(row.company.as_str(), expected_company);
-    assert_eq!(row.quantity.as_str(), qty);
+    assert_eq!(row.phone.as_str(), expected_phone);
+    assert_eq!(row.spaces.as_str(), spaces);
     assert_eq!(row.description.as_str(), desc);
 }

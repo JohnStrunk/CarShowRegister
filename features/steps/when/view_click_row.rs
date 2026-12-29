@@ -28,11 +28,11 @@ fn view_click_row(app: &mut AppWorld, table: String, row_idx: usize) {
                 .unwrap_or_else(|| panic!("missing Vendors row {row_idx}"));
             window.invoke_vendors_row_clicked(row.person_id);
         }
-        "T-Shirts" => {
+        "Shirts" => {
             let row = window
                 .get_tshirts_rows()
                 .row_data(row_idx)
-                .unwrap_or_else(|| panic!("missing T-Shirts row {row_idx}"));
+                .unwrap_or_else(|| panic!("missing Shirts row {row_idx}"));
             window.invoke_tshirts_row_clicked(row.person_id);
         }
         other => panic!("unknown view table '{other}'"),

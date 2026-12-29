@@ -46,8 +46,6 @@ impl SystemDialogs for StubDialogs {
 
     fn show_error(&self, _message: &str) {}
 
-    fn show_info(&self, _message: &str) {}
-
     fn print_report(
         &self,
         _report: &car_show_register::reports::PaginatedReport,
@@ -297,8 +295,8 @@ fn right_aligned_inputs_render_visible_cursor_when_empty_and_at_end() {
         &window,
         &sw_win,
         &clock,
-        "T-Shirt S Quantity",
-        "T-Shirt M Quantity",
+        "Shirt S Quantity",
+        "Shirt M Quantity",
         "",
     );
 
@@ -308,8 +306,8 @@ fn right_aligned_inputs_render_visible_cursor_when_empty_and_at_end() {
         &window,
         &sw_win,
         &clock,
-        "T-Shirt S Quantity",
-        "T-Shirt M Quantity",
+        "Shirt S Quantity",
+        "Shirt M Quantity",
         "3",
     );
 }

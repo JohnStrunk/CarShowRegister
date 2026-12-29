@@ -18,7 +18,7 @@ fn view_vscroll_needed(app: &AppWorld, table: String) {
         "Owners" => window.get_owners_rows().row_count(),
         "Vehicles" => window.get_vehicles_rows().row_count(),
         "Vendors" => window.get_vendors_rows().row_count(),
-        "T-Shirts" => window.get_tshirts_rows().row_count(),
+        "Shirts" => window.get_tshirts_rows().row_count(),
         other => panic!("unknown view table '{other}'"),
     };
     let content_height = row_count as f32 * ROW_HEIGHT_PX;

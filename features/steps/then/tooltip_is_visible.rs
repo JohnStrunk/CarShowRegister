@@ -17,22 +17,30 @@ fn tooltip_is_visible(app: &AppWorld) {
         "Close Database" => window.get_close_button_tooltip().to_string(),
         "Configuration" => window.get_config_tab_tooltip().to_string(),
         "People" => window.get_people_tab_tooltip().to_string(),
+        "Owners" => window.get_owners_tab_tooltip().to_string(),
+        "Vehicles" => window.get_vehicles_tab_tooltip().to_string(),
+        "Vendors" => window.get_vendors_tab_tooltip().to_string(),
+        "Shirts" if window.get_active_tab_index() == 1 => {
+            "Sort by total shirts ordered.".to_string()
+        }
+        "Shirts" => window.get_tshirts_tab_tooltip().to_string(),
         "Add Person..." => window.get_add_person_button_tooltip().to_string(),
         "Name" => "Sort by person name (Last, First).".to_string(),
         "Member" => "Sort by club membership status.".to_string(),
         "Cars" => "Sort by total registered vehicles.".to_string(),
         "Booths" => "Sort by total vendor booth spaces.".to_string(),
-        "T-Shirts" => "Sort by total t-shirts ordered.".to_string(),
         "Owed" => "Sort by total fees owed.".to_string(),
         "Paid" => "Sort by total fees paid.".to_string(),
         "Due" => "Sort by remaining balance due.".to_string(),
         "Save" => window.get_save_button_tooltip().to_string(),
         "Reset" => window.get_reset_button_tooltip().to_string(),
-        "Reports" => window.get_reports_tab_tooltip().to_string(),
-        "Registered Owners" => window.get_report_owners_tooltip().to_string(),
-        "Registered Vehicles" => window.get_report_vehicles_tooltip().to_string(),
-        "Registered Vendors" => window.get_report_vendors_tooltip().to_string(),
-        "T-Shirts Ordered" => window.get_report_tshirts_tooltip().to_string(),
+        "Print..." => match window.get_active_tab_index() {
+            2 => window.get_print_owners_tooltip().to_string(),
+            3 => window.get_print_vehicles_tooltip().to_string(),
+            4 => window.get_print_vendors_tooltip().to_string(),
+            5 => window.get_print_shirts_tooltip().to_string(),
+            other => panic!("unexpected active tab {other} for Print... tooltip"),
+        },
         other => panic!("unexpected hovered button label '{other}'"),
     };
     assert!(

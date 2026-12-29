@@ -130,16 +130,16 @@ impl fmt::Display for RegistrationError {
             Self::VehicleNotFound(id) => write!(f, "Vehicle {id} was not found."),
             Self::VendorBoothNotFound(id) => write!(f, "Vendor booth {id} was not found."),
             Self::TShirtOrderNotFound(person_id, size) => {
-                write!(f, "T-shirt order ({person_id}, {size}) was not found.")
+                write!(f, "Shirt order ({person_id}, {size}) was not found.")
             }
             Self::DuplicateTShirtSize(person_id, size) => {
                 write!(
                     f,
-                    "Person {person_id} already has a t-shirt order line for size {size}."
+                    "Person {person_id} already has a shirt order line for size {size}."
                 )
             }
             Self::InvalidTShirtSize(value) => {
-                write!(f, "Invalid t-shirt size '{value}'.")
+                write!(f, "Invalid shirt size '{value}'.")
             }
             Self::FeeOverflow => write!(f, "Fee calculation overflowed i64 cents."),
         }

@@ -62,12 +62,12 @@ impl ConfigField {
             Self::MemberVehicle => "Member Vehicle Fee",
             Self::NonMemberVehicle => "Non-Member Vehicle Fee",
             Self::BoothSpace => "Vendor Booth Space Fee",
-            Self::TShirtS => "T-Shirt Price (S)",
-            Self::TShirtM => "T-Shirt Price (M)",
-            Self::TShirtL => "T-Shirt Price (L)",
-            Self::TShirtXl => "T-Shirt Price (XL)",
-            Self::TShirtXxl => "T-Shirt Price (XXL)",
-            Self::TShirtXxxl => "T-Shirt Price (XXXL)",
+            Self::TShirtS => "Shirt Price (S)",
+            Self::TShirtM => "Shirt Price (M)",
+            Self::TShirtL => "Shirt Price (L)",
+            Self::TShirtXl => "Shirt Price (XL)",
+            Self::TShirtXxl => "Shirt Price (XXL)",
+            Self::TShirtXxxl => "Shirt Price (XXXL)",
         }
     }
 

@@ -33,6 +33,7 @@ export struct VehiclesTableRow {
     model: string,
     name: string,
     is-club-member: bool,
+    phone: string,
 }
 
 export struct VendorsTableRow {
@@ -40,7 +41,8 @@ export struct VendorsTableRow {
     person-id: string,
     name: string,
     company: string,
-    quantity: string,
+    phone: string,
+    spaces: string,
     description: string,
 }
 
@@ -55,6 +57,8 @@ export struct TShirtsTableRow {
     xl: string,
     xxl: string,
     xxxl: string,
+    amt-due: string,
+    due-overpaid: bool,
 }
 
 export struct PersonVehicleRow {
@@ -969,22 +973,16 @@ export component AppWindow inherits Window {
     in property <string> vehicles-tab-tooltip: "View all registered vehicles, featured status, and owner details.";
 
     in property <string> vendors-tab-label: "Vendors";
-    in property <string> vendors-tab-tooltip: "View all vendor booth records, quantities, and descriptions.";
+    in property <string> vendors-tab-tooltip: "View all vendor booth records, spaces, and descriptions.";
 
-    in property <string> tshirts-tab-label: "T-Shirts";
-    in property <string> tshirts-tab-tooltip: "View t-shirt orders by person and size.";
+    in property <string> tshirts-tab-label: "Shirts";
+    in property <string> tshirts-tab-tooltip: "View shirt orders by person and size.";
 
-    in property <string> reports-tab-label: "Reports";
-    in property <string> reports-tab-tooltip: "Print formatted reports for the active show.";
-
-    in property <string> report-owners-label: "Registered Owners";
-    in property <string> report-owners-tooltip: "Print the Registered Owners report sorted by owner name.";
-    in property <string> report-vehicles-label: "Registered Vehicles";
-    in property <string> report-vehicles-tooltip: "Print the Registered Vehicles report sorted by vehicle number.";
-    in property <string> report-vendors-label: "Registered Vendors";
-    in property <string> report-vendors-tooltip: "Print the Registered Vendors report sorted by vendor name.";
-    in property <string> report-tshirts-label: "T-Shirts Ordered";
-    in property <string> report-tshirts-tooltip: "Print the T-Shirts Ordered report with quantities and amounts due.";
+    in property <string> print-button-label: "Print...";
+    in property <string> print-owners-tooltip: "Print the Registered Owners report in the current order.";
+    in property <string> print-vehicles-tooltip: "Print the Registered Vehicles report in the current order.";
+    in property <string> print-vendors-tooltip: "Print the Registered Vendors report in the current order.";
+    in property <string> print-shirts-tooltip: "Print the Shirts Ordered report in the current order.";
 
     in property <string> add-person-button-label: "Add Person...";
     in property <string> add-person-button-tooltip: "Add a new person registration.";
@@ -1012,7 +1010,7 @@ export component AppWindow inherits Window {
     in-out property <[TShirtsTableRow]> tshirts-rows: [];
     in-out property <int> tshirts-sort-column: 0;
     in-out property <bool> tshirts-sort-ascending: true;
-    in property <string> tshirts-empty-message: "No t-shirts ordered.";
+    in property <string> tshirts-empty-message: "No shirts ordered.";
 
     in property <string> save-button-label: "Save";
     in property <string> save-button-tooltip: "Save buffered configuration changes to the show database.";
@@ -1273,16 +1271,6 @@ export component AppWindow inherits Window {
                         root.update-tooltip(hovered, text, ax, ay, ah);
                     }
                 }
-
-                TabHeader {
-                    text: root.reports-tab-label;
-                    tooltip: root.reports-tab-tooltip;
-                    selected: root.active-tab-index == 6;
-                    clicked => { root.request-tab-switch(6); }
-                    hover-changed(hovered, text, ax, ay, ah) => {
-                        root.update-tooltip(hovered, text, ax, ay, ah);
-                    }
-                }
             }
         }
 
@@ -1448,13 +1436,13 @@ export component AppWindow inherits Window {
                         }
                     }
 
-                    // T-Shirt Prices (2 columns, increasing left-to-right then top-to-bottom)
+                    // Shirt Prices (2 columns, increasing left-to-right then top-to-bottom)
                     VerticalBox {
                         padding: 0px;
                         spacing: 4px;
 
                         Text {
-                            text: "T-Shirt Unit Prices";
+                            text: "Shirt Unit Prices";
                             font-size: 14px;
                             font-weight: 600;
                             color: Palette.foreground;
@@ -1465,21 +1453,21 @@ export component AppWindow inherits Window {
                             spacing: 24px;
 
                             PriceField {
-                                label: "T-Shirt Price (S)";
+                                label: "Shirt Price (S)";
                                 label-width: 155px;
                                 text <=> root.config-tshirt-s;
                                 invalid: root.config-tshirt-s-invalid;
-                                tooltip: "Unit price for size S t-shirts (dollars and cents).";
+                                tooltip: "Unit price for size S shirts (dollars and cents).";
                                 edited(value) => { root.config-field-edited(3, value); }
                                 focus-lost => { root.config-field-blur(3); }
                             }
 
                             PriceField {
-                                label: "T-Shirt Price (M)";
+                                label: "Shirt Price (M)";
                                 label-width: 155px;
                                 text <=> root.config-tshirt-m;
                                 invalid: root.config-tshirt-m-invalid;
-                                tooltip: "Unit price for size M t-shirts (dollars and cents).";
+                                tooltip: "Unit price for size M shirts (dollars and cents).";
                                 edited(value) => { root.config-field-edited(4, value); }
                                 focus-lost => { root.config-field-blur(4); }
                             }
@@ -1490,21 +1478,21 @@ export component AppWindow inherits Window {
                             spacing: 24px;
 
                             PriceField {
-                                label: "T-Shirt Price (L)";
+                                label: "Shirt Price (L)";
                                 label-width: 155px;
                                 text <=> root.config-tshirt-l;
                                 invalid: root.config-tshirt-l-invalid;
-                                tooltip: "Unit price for size L t-shirts (dollars and cents).";
+                                tooltip: "Unit price for size L shirts (dollars and cents).";
                                 edited(value) => { root.config-field-edited(5, value); }
                                 focus-lost => { root.config-field-blur(5); }
                             }
 
                             PriceField {
-                                label: "T-Shirt Price (XL)";
+                                label: "Shirt Price (XL)";
                                 label-width: 155px;
                                 text <=> root.config-tshirt-xl;
                                 invalid: root.config-tshirt-xl-invalid;
-                                tooltip: "Unit price for size XL t-shirts (dollars and cents).";
+                                tooltip: "Unit price for size XL shirts (dollars and cents).";
                                 edited(value) => { root.config-field-edited(6, value); }
                                 focus-lost => { root.config-field-blur(6); }
                             }
@@ -1515,21 +1503,21 @@ export component AppWindow inherits Window {
                             spacing: 24px;
 
                             PriceField {
-                                label: "T-Shirt Price (XXL)";
+                                label: "Shirt Price (XXL)";
                                 label-width: 155px;
                                 text <=> root.config-tshirt-xxl;
                                 invalid: root.config-tshirt-xxl-invalid;
-                                tooltip: "Unit price for size XXL t-shirts (dollars and cents).";
+                                tooltip: "Unit price for size XXL shirts (dollars and cents).";
                                 edited(value) => { root.config-field-edited(7, value); }
                                 focus-lost => { root.config-field-blur(7); }
                             }
 
                             PriceField {
-                                label: "T-Shirt Price (XXXL)";
+                                label: "Shirt Price (XXXL)";
                                 label-width: 155px;
                                 text <=> root.config-tshirt-xxxl;
                                 invalid: root.config-tshirt-xxxl-invalid;
-                                tooltip: "Unit price for size XXXL t-shirts (dollars and cents).";
+                                tooltip: "Unit price for size XXXL shirts (dollars and cents).";
                                 edited(value) => { root.config-field-edited(8, value); }
                                 focus-lost => { root.config-field-blur(8); }
                             }
@@ -1761,8 +1749,8 @@ export component AppWindow inherits Window {
                                 min-width: 0px;
                                 preferred-width: 0px;
                                 horizontal-stretch: 10;
-                                label: "T-Shirts";
-                                tooltip: "Sort by total t-shirts ordered.";
+                                label: "Shirts";
+                                tooltip: "Sort by total shirts ordered.";
                                 column-index: 4;
                                 sort-column: root.people-sort-column;
                                 sort-ascending: root.people-sort-ascending;
@@ -1995,11 +1983,29 @@ export component AppWindow inherits Window {
             padding: 14px;
             spacing: 12px;
 
-            Text {
-                text: "Owners";
-                font-size: 20px;
-                font-weight: 600;
-                vertical-alignment: center;
+            HorizontalLayout {
+                spacing: 12px;
+
+                Text {
+                    text: "Owners";
+                    font-size: 20px;
+                    font-weight: 600;
+                    vertical-alignment: center;
+                }
+
+                Rectangle {
+                    horizontal-stretch: 1;
+                }
+
+                TooltipButton {
+                    text: root.print-button-label;
+                    tooltip: root.print-owners-tooltip;
+                    enabled: root.owners-rows.length > 0;
+                    clicked => { root.print-report-requested(0); }
+                    hover-changed(hovered, text, ax, ay, ah) => {
+                        root.update-tooltip(hovered, text, ax, ay, ah);
+                    }
+                }
             }
 
             Rectangle {
@@ -2240,11 +2246,29 @@ export component AppWindow inherits Window {
             padding: 14px;
             spacing: 12px;
 
-            Text {
-                text: "Vehicles";
-                font-size: 20px;
-                font-weight: 600;
-                vertical-alignment: center;
+            HorizontalLayout {
+                spacing: 12px;
+
+                Text {
+                    text: "Vehicles";
+                    font-size: 20px;
+                    font-weight: 600;
+                    vertical-alignment: center;
+                }
+
+                Rectangle {
+                    horizontal-stretch: 1;
+                }
+
+                TooltipButton {
+                    text: root.print-button-label;
+                    tooltip: root.print-vehicles-tooltip;
+                    enabled: root.vehicles-rows.length > 0;
+                    clicked => { root.print-report-requested(1); }
+                    hover-changed(hovered, text, ax, ay, ah) => {
+                        root.update-tooltip(hovered, text, ax, ay, ah);
+                    }
+                }
             }
 
             Rectangle {
@@ -2270,7 +2294,7 @@ export component AppWindow inherits Window {
                             SortableHeaderCell {
                                 min-width: 0px;
                                 preferred-width: 0px;
-                                horizontal-stretch: 12;
+                                horizontal-stretch: 11;
                                 label: "Car Number";
                                 tooltip: "Sort by assigned car number.";
                                 column-index: 0;
@@ -2286,7 +2310,7 @@ export component AppWindow inherits Window {
                             SortableHeaderCell {
                                 min-width: 0px;
                                 preferred-width: 0px;
-                                horizontal-stretch: 8;
+                                horizontal-stretch: 7;
                                 label: "Year";
                                 tooltip: "Sort by vehicle year.";
                                 column-index: 1;
@@ -2302,7 +2326,7 @@ export component AppWindow inherits Window {
                             SortableHeaderCell {
                                 min-width: 0px;
                                 preferred-width: 0px;
-                                horizontal-stretch: 16;
+                                horizontal-stretch: 13;
                                 label: "Make";
                                 tooltip: "Sort by vehicle make.";
                                 column-index: 2;
@@ -2318,7 +2342,7 @@ export component AppWindow inherits Window {
                             SortableHeaderCell {
                                 min-width: 0px;
                                 preferred-width: 0px;
-                                horizontal-stretch: 18;
+                                horizontal-stretch: 15;
                                 label: "Model";
                                 tooltip: "Sort by vehicle model.";
                                 column-index: 3;
@@ -2334,7 +2358,7 @@ export component AppWindow inherits Window {
                             SortableHeaderCell {
                                 min-width: 0px;
                                 preferred-width: 0px;
-                                horizontal-stretch: 27;
+                                horizontal-stretch: 21;
                                 label: "Name";
                                 tooltip: "Sort by owner name (Last, First).";
                                 column-index: 4;
@@ -2366,7 +2390,7 @@ export component AppWindow inherits Window {
                             SortableHeaderCell {
                                 min-width: 0px;
                                 preferred-width: 0px;
-                                horizontal-stretch: 10;
+                                horizontal-stretch: 9;
                                 label: "Member";
                                 tooltip: "Sort by owner club membership status.";
                                 column-index: 6;
@@ -2374,6 +2398,22 @@ export component AppWindow inherits Window {
                                 sort-ascending: root.vehicles-sort-ascending;
                                 align: center;
                                 clicked => { root.vehicles-header-clicked(6); }
+                                hover-changed(hovered, text, ax, ay, ah) => {
+                                    root.update-tooltip(hovered, text, ax, ay, ah);
+                                }
+                            }
+
+                            SortableHeaderCell {
+                                min-width: 0px;
+                                preferred-width: 0px;
+                                horizontal-stretch: 15;
+                                label: "Phone";
+                                tooltip: "Sort by owner phone number.";
+                                column-index: 7;
+                                sort-column: root.vehicles-sort-column;
+                                sort-ascending: root.vehicles-sort-ascending;
+                                align: left;
+                                clicked => { root.vehicles-header-clicked(7); }
                                 hover-changed(hovered, text, ax, ay, ah) => {
                                     root.update-tooltip(hovered, text, ax, ay, ah);
                                 }
@@ -2431,7 +2471,7 @@ export component AppWindow inherits Window {
                                     Text {
                                         min-width: 0px;
                                         preferred-width: 0px;
-                                        horizontal-stretch: 12;
+                                        horizontal-stretch: 11;
                                         text: row.car-number;
                                         vertical-alignment: center;
                                         horizontal-alignment: right;
@@ -2442,7 +2482,7 @@ export component AppWindow inherits Window {
                                     Text {
                                         min-width: 0px;
                                         preferred-width: 0px;
-                                        horizontal-stretch: 8;
+                                        horizontal-stretch: 7;
                                         text: row.year;
                                         vertical-alignment: center;
                                         horizontal-alignment: right;
@@ -2453,7 +2493,7 @@ export component AppWindow inherits Window {
                                     Text {
                                         min-width: 0px;
                                         preferred-width: 0px;
-                                        horizontal-stretch: 16;
+                                        horizontal-stretch: 13;
                                         text: row.make;
                                         vertical-alignment: center;
                                         horizontal-alignment: left;
@@ -2464,7 +2504,7 @@ export component AppWindow inherits Window {
                                     Text {
                                         min-width: 0px;
                                         preferred-width: 0px;
-                                        horizontal-stretch: 18;
+                                        horizontal-stretch: 15;
                                         text: row.model;
                                         vertical-alignment: center;
                                         horizontal-alignment: left;
@@ -2475,7 +2515,7 @@ export component AppWindow inherits Window {
                                     Text {
                                         min-width: 0px;
                                         preferred-width: 0px;
-                                        horizontal-stretch: 27;
+                                        horizontal-stretch: 21;
                                         text: row.name;
                                         vertical-alignment: center;
                                         horizontal-alignment: left;
@@ -2499,7 +2539,7 @@ export component AppWindow inherits Window {
                                     Rectangle {
                                         min-width: 0px;
                                         preferred-width: 0px;
-                                        horizontal-stretch: 10;
+                                        horizontal-stretch: 9;
 
                                         ReadOnlyCheckbox {
                                             x: (parent.width - self.width) / 2;
@@ -2507,6 +2547,17 @@ export component AppWindow inherits Window {
                                             checked: row.is-club-member;
                                             label: "Member";
                                         }
+                                    }
+
+                                    Text {
+                                        min-width: 0px;
+                                        preferred-width: 0px;
+                                        horizontal-stretch: 15;
+                                        text: row.phone;
+                                        vertical-alignment: center;
+                                        horizontal-alignment: left;
+                                        overflow: elide;
+                                        color: #1a1a1a;
                                     }
                                 }
 
@@ -2541,11 +2592,29 @@ export component AppWindow inherits Window {
             padding: 14px;
             spacing: 12px;
 
-            Text {
-                text: "Vendors";
-                font-size: 20px;
-                font-weight: 600;
-                vertical-alignment: center;
+            HorizontalLayout {
+                spacing: 12px;
+
+                Text {
+                    text: "Vendors";
+                    font-size: 20px;
+                    font-weight: 600;
+                    vertical-alignment: center;
+                }
+
+                Rectangle {
+                    horizontal-stretch: 1;
+                }
+
+                TooltipButton {
+                    text: root.print-button-label;
+                    tooltip: root.print-vendors-tooltip;
+                    enabled: root.vendors-rows.length > 0;
+                    clicked => { root.print-report-requested(2); }
+                    hover-changed(hovered, text, ax, ay, ah) => {
+                        root.update-tooltip(hovered, text, ax, ay, ah);
+                    }
+                }
             }
 
             Rectangle {
@@ -2571,7 +2640,7 @@ export component AppWindow inherits Window {
                             SortableHeaderCell {
                                 min-width: 0px;
                                 preferred-width: 0px;
-                                horizontal-stretch: 24;
+                                horizontal-stretch: 22;
                                 label: "Name";
                                 tooltip: "Sort by vendor name (Last, First).";
                                 column-index: 0;
@@ -2587,7 +2656,7 @@ export component AppWindow inherits Window {
                             SortableHeaderCell {
                                 min-width: 0px;
                                 preferred-width: 0px;
-                                horizontal-stretch: 24;
+                                horizontal-stretch: 20;
                                 label: "Company";
                                 tooltip: "Sort by company name.";
                                 column-index: 1;
@@ -2603,13 +2672,13 @@ export component AppWindow inherits Window {
                             SortableHeaderCell {
                                 min-width: 0px;
                                 preferred-width: 0px;
-                                horizontal-stretch: 10;
-                                label: "Quantity";
-                                tooltip: "Sort by booth space quantity.";
+                                horizontal-stretch: 15;
+                                label: "Phone";
+                                tooltip: "Sort by phone number.";
                                 column-index: 2;
                                 sort-column: root.vendors-sort-column;
                                 sort-ascending: root.vendors-sort-ascending;
-                                align: right;
+                                align: left;
                                 clicked => { root.vendors-header-clicked(2); }
                                 hover-changed(hovered, text, ax, ay, ah) => {
                                     root.update-tooltip(hovered, text, ax, ay, ah);
@@ -2619,14 +2688,30 @@ export component AppWindow inherits Window {
                             SortableHeaderCell {
                                 min-width: 0px;
                                 preferred-width: 0px;
-                                horizontal-stretch: 42;
-                                label: "Description";
-                                tooltip: "Sort by booth description.";
+                                horizontal-stretch: 9;
+                                label: "Spaces";
+                                tooltip: "Sort by booth space count.";
                                 column-index: 3;
                                 sort-column: root.vendors-sort-column;
                                 sort-ascending: root.vendors-sort-ascending;
-                                align: left;
+                                align: right;
                                 clicked => { root.vendors-header-clicked(3); }
+                                hover-changed(hovered, text, ax, ay, ah) => {
+                                    root.update-tooltip(hovered, text, ax, ay, ah);
+                                }
+                            }
+
+                            SortableHeaderCell {
+                                min-width: 0px;
+                                preferred-width: 0px;
+                                horizontal-stretch: 34;
+                                label: "Description";
+                                tooltip: "Sort by booth description.";
+                                column-index: 4;
+                                sort-column: root.vendors-sort-column;
+                                sort-ascending: root.vendors-sort-ascending;
+                                align: left;
+                                clicked => { root.vendors-header-clicked(4); }
                                 hover-changed(hovered, text, ax, ay, ah) => {
                                     root.update-tooltip(hovered, text, ax, ay, ah);
                                 }
@@ -2684,7 +2769,7 @@ export component AppWindow inherits Window {
                                     Text {
                                         min-width: 0px;
                                         preferred-width: 0px;
-                                        horizontal-stretch: 24;
+                                        horizontal-stretch: 22;
                                         text: row.name;
                                         vertical-alignment: center;
                                         horizontal-alignment: left;
@@ -2695,7 +2780,7 @@ export component AppWindow inherits Window {
                                     Text {
                                         min-width: 0px;
                                         preferred-width: 0px;
-                                        horizontal-stretch: 24;
+                                        horizontal-stretch: 20;
                                         text: row.company;
                                         vertical-alignment: center;
                                         horizontal-alignment: left;
@@ -2706,8 +2791,19 @@ export component AppWindow inherits Window {
                                     Text {
                                         min-width: 0px;
                                         preferred-width: 0px;
-                                        horizontal-stretch: 10;
-                                        text: row.quantity;
+                                        horizontal-stretch: 15;
+                                        text: row.phone;
+                                        vertical-alignment: center;
+                                        horizontal-alignment: left;
+                                        overflow: elide;
+                                        color: #1a1a1a;
+                                    }
+
+                                    Text {
+                                        min-width: 0px;
+                                        preferred-width: 0px;
+                                        horizontal-stretch: 9;
+                                        text: row.spaces;
                                         vertical-alignment: center;
                                         horizontal-alignment: right;
                                         overflow: elide;
@@ -2717,7 +2813,7 @@ export component AppWindow inherits Window {
                                     Text {
                                         min-width: 0px;
                                         preferred-width: 0px;
-                                        horizontal-stretch: 42;
+                                        horizontal-stretch: 34;
                                         text: row.description;
                                         vertical-alignment: center;
                                         horizontal-alignment: left;
@@ -2757,11 +2853,29 @@ export component AppWindow inherits Window {
             padding: 14px;
             spacing: 12px;
 
-            Text {
-                text: "T-Shirts";
-                font-size: 20px;
-                font-weight: 600;
-                vertical-alignment: center;
+            HorizontalLayout {
+                spacing: 12px;
+
+                Text {
+                    text: "Shirts";
+                    font-size: 20px;
+                    font-weight: 600;
+                    vertical-alignment: center;
+                }
+
+                Rectangle {
+                    horizontal-stretch: 1;
+                }
+
+                TooltipButton {
+                    text: root.print-button-label;
+                    tooltip: root.print-shirts-tooltip;
+                    enabled: root.tshirts-rows.length > 0;
+                    clicked => { root.print-report-requested(3); }
+                    hover-changed(hovered, text, ax, ay, ah) => {
+                        root.update-tooltip(hovered, text, ax, ay, ah);
+                    }
+                }
             }
 
             Rectangle {
@@ -2787,7 +2901,7 @@ export component AppWindow inherits Window {
                             SortableHeaderCell {
                                 min-width: 0px;
                                 preferred-width: 0px;
-                                horizontal-stretch: 30;
+                                horizontal-stretch: 26;
                                 label: "Name";
                                 tooltip: "Sort by person name (Last, First).";
                                 column-index: 0;
@@ -2803,7 +2917,7 @@ export component AppWindow inherits Window {
                             SortableHeaderCell {
                                 min-width: 0px;
                                 preferred-width: 0px;
-                                horizontal-stretch: 18;
+                                horizontal-stretch: 16;
                                 label: "Phone";
                                 tooltip: "Sort by phone number.";
                                 column-index: 1;
@@ -2819,9 +2933,9 @@ export component AppWindow inherits Window {
                             SortableHeaderCell {
                                 min-width: 0px;
                                 preferred-width: 0px;
-                                horizontal-stretch: 8;
+                                horizontal-stretch: 7;
                                 label: "S";
-                                tooltip: "Sort by size S t-shirt quantity.";
+                                tooltip: "Sort by size S shirt quantity.";
                                 column-index: 2;
                                 sort-column: root.tshirts-sort-column;
                                 sort-ascending: root.tshirts-sort-ascending;
@@ -2835,9 +2949,9 @@ export component AppWindow inherits Window {
                             SortableHeaderCell {
                                 min-width: 0px;
                                 preferred-width: 0px;
-                                horizontal-stretch: 8;
+                                horizontal-stretch: 7;
                                 label: "M";
-                                tooltip: "Sort by size M t-shirt quantity.";
+                                tooltip: "Sort by size M shirt quantity.";
                                 column-index: 3;
                                 sort-column: root.tshirts-sort-column;
                                 sort-ascending: root.tshirts-sort-ascending;
@@ -2851,9 +2965,9 @@ export component AppWindow inherits Window {
                             SortableHeaderCell {
                                 min-width: 0px;
                                 preferred-width: 0px;
-                                horizontal-stretch: 8;
+                                horizontal-stretch: 7;
                                 label: "L";
-                                tooltip: "Sort by size L t-shirt quantity.";
+                                tooltip: "Sort by size L shirt quantity.";
                                 column-index: 4;
                                 sort-column: root.tshirts-sort-column;
                                 sort-ascending: root.tshirts-sort-ascending;
@@ -2867,9 +2981,9 @@ export component AppWindow inherits Window {
                             SortableHeaderCell {
                                 min-width: 0px;
                                 preferred-width: 0px;
-                                horizontal-stretch: 9;
+                                horizontal-stretch: 7;
                                 label: "XL";
-                                tooltip: "Sort by size XL t-shirt quantity.";
+                                tooltip: "Sort by size XL shirt quantity.";
                                 column-index: 5;
                                 sort-column: root.tshirts-sort-column;
                                 sort-ascending: root.tshirts-sort-ascending;
@@ -2883,9 +2997,9 @@ export component AppWindow inherits Window {
                             SortableHeaderCell {
                                 min-width: 0px;
                                 preferred-width: 0px;
-                                horizontal-stretch: 9;
+                                horizontal-stretch: 8;
                                 label: "XXL";
-                                tooltip: "Sort by size XXL t-shirt quantity.";
+                                tooltip: "Sort by size XXL shirt quantity.";
                                 column-index: 6;
                                 sort-column: root.tshirts-sort-column;
                                 sort-ascending: root.tshirts-sort-ascending;
@@ -2899,14 +3013,30 @@ export component AppWindow inherits Window {
                             SortableHeaderCell {
                                 min-width: 0px;
                                 preferred-width: 0px;
-                                horizontal-stretch: 10;
+                                horizontal-stretch: 9;
                                 label: "XXXL";
-                                tooltip: "Sort by size XXXL t-shirt quantity.";
+                                tooltip: "Sort by size XXXL shirt quantity.";
                                 column-index: 7;
                                 sort-column: root.tshirts-sort-column;
                                 sort-ascending: root.tshirts-sort-ascending;
                                 align: right;
                                 clicked => { root.tshirts-header-clicked(7); }
+                                hover-changed(hovered, text, ax, ay, ah) => {
+                                    root.update-tooltip(hovered, text, ax, ay, ah);
+                                }
+                            }
+
+                            SortableHeaderCell {
+                                min-width: 0px;
+                                preferred-width: 0px;
+                                horizontal-stretch: 13;
+                                label: "Amt Due";
+                                tooltip: "Sort by overall amount due.";
+                                column-index: 8;
+                                sort-column: root.tshirts-sort-column;
+                                sort-ascending: root.tshirts-sort-ascending;
+                                align: right;
+                                clicked => { root.tshirts-header-clicked(8); }
                                 hover-changed(hovered, text, ax, ay, ah) => {
                                     root.update-tooltip(hovered, text, ax, ay, ah);
                                 }
@@ -2931,7 +3061,7 @@ export component AppWindow inherits Window {
                             vertical-scrollbar-policy: ScrollBarPolicy.as-needed;
                             horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
                             accessible-role: list;
-                            accessible-label: "T-Shirts rows";
+                            accessible-label: "Shirts rows";
 
                             for row[idx] in root.tshirts-rows : Rectangle {
                                 height: 34px;
@@ -2946,7 +3076,7 @@ export component AppWindow inherits Window {
                                     height: 100%;
                                     mouse-cursor: pointer;
                                     accessible-role: button;
-                                    accessible-label: "T-Shirts row " + idx;
+                                    accessible-label: "Shirts row " + idx;
                                     accessible-description: "Edit " + row.name;
                                     accessible-action-default => {
                                         root.tshirts-row-clicked(row.person-id);
@@ -2964,7 +3094,7 @@ export component AppWindow inherits Window {
                                     Text {
                                         min-width: 0px;
                                         preferred-width: 0px;
-                                        horizontal-stretch: 30;
+                                        horizontal-stretch: 26;
                                         text: row.name;
                                         vertical-alignment: center;
                                         horizontal-alignment: left;
@@ -2975,7 +3105,7 @@ export component AppWindow inherits Window {
                                     Text {
                                         min-width: 0px;
                                         preferred-width: 0px;
-                                        horizontal-stretch: 18;
+                                        horizontal-stretch: 16;
                                         text: row.phone;
                                         vertical-alignment: center;
                                         horizontal-alignment: left;
@@ -2986,7 +3116,7 @@ export component AppWindow inherits Window {
                                     Text {
                                         min-width: 0px;
                                         preferred-width: 0px;
-                                        horizontal-stretch: 8;
+                                        horizontal-stretch: 7;
                                         text: row.s;
                                         vertical-alignment: center;
                                         horizontal-alignment: right;
@@ -2997,7 +3127,7 @@ export component AppWindow inherits Window {
                                     Text {
                                         min-width: 0px;
                                         preferred-width: 0px;
-                                        horizontal-stretch: 8;
+                                        horizontal-stretch: 7;
                                         text: row.m;
                                         vertical-alignment: center;
                                         horizontal-alignment: right;
@@ -3008,7 +3138,7 @@ export component AppWindow inherits Window {
                                     Text {
                                         min-width: 0px;
                                         preferred-width: 0px;
-                                        horizontal-stretch: 8;
+                                        horizontal-stretch: 7;
                                         text: row.l;
                                         vertical-alignment: center;
                                         horizontal-alignment: right;
@@ -3019,7 +3149,7 @@ export component AppWindow inherits Window {
                                     Text {
                                         min-width: 0px;
                                         preferred-width: 0px;
-                                        horizontal-stretch: 9;
+                                        horizontal-stretch: 7;
                                         text: row.xl;
                                         vertical-alignment: center;
                                         horizontal-alignment: right;
@@ -3030,7 +3160,7 @@ export component AppWindow inherits Window {
                                     Text {
                                         min-width: 0px;
                                         preferred-width: 0px;
-                                        horizontal-stretch: 9;
+                                        horizontal-stretch: 8;
                                         text: row.xxl;
                                         vertical-alignment: center;
                                         horizontal-alignment: right;
@@ -3041,12 +3171,24 @@ export component AppWindow inherits Window {
                                     Text {
                                         min-width: 0px;
                                         preferred-width: 0px;
-                                        horizontal-stretch: 10;
+                                        horizontal-stretch: 9;
                                         text: row.xxxl;
                                         vertical-alignment: center;
                                         horizontal-alignment: right;
                                         overflow: elide;
                                         color: #1a1a1a;
+                                    }
+
+                                    Text {
+                                        min-width: 0px;
+                                        preferred-width: 0px;
+                                        horizontal-stretch: 13;
+                                        text: row.amt-due;
+                                        vertical-alignment: center;
+                                        horizontal-alignment: right;
+                                        overflow: elide;
+                                        font-weight: row.due-overpaid ? 700 : 400;
+                                        color: row.due-overpaid ? #c0392b : #1a1a1a;
                                     }
                                 }
 
@@ -3071,118 +3213,6 @@ export component AppWindow inherits Window {
                             accessible-role: text;
                             accessible-label: root.tshirts-empty-message;
                         }
-                    }
-                }
-            }
-        }
-
-        if root.active-tab-index == 6 : VerticalLayout {
-            vertical-stretch: 1;
-            padding: 14px;
-            spacing: 14px;
-            alignment: start;
-
-            Text {
-                text: "Reports";
-                font-size: 20px;
-                font-weight: 600;
-            }
-
-            Text {
-                text: "Select a report to open the print dialog (US Letter, portrait, 0.5\" margins).";
-                color: Palette.foreground;
-                opacity: 0.8;
-            }
-
-            VerticalLayout {
-                spacing: 10px;
-                alignment: start;
-
-                HorizontalLayout {
-                    spacing: 12px;
-                    alignment: start;
-
-                    TooltipButton {
-                        min-width: 190px;
-                        text: root.report-owners-label;
-                        tooltip: root.report-owners-tooltip;
-                        clicked => { root.print-report-requested(0); }
-                        hover-changed(hovered, text, ax, ay, ah) => {
-                            root.update-tooltip(hovered, text, ax, ay, ah);
-                        }
-                    }
-
-                    Text {
-                        text: "Owners with registered vehicles, membership, contact info, and car numbers.";
-                        vertical-alignment: center;
-                        color: Palette.foreground;
-                        opacity: 0.75;
-                    }
-                }
-
-                HorizontalLayout {
-                    spacing: 12px;
-                    alignment: start;
-
-                    TooltipButton {
-                        min-width: 190px;
-                        text: root.report-vehicles-label;
-                        tooltip: root.report-vehicles-tooltip;
-                        clicked => { root.print-report-requested(1); }
-                        hover-changed(hovered, text, ax, ay, ah) => {
-                            root.update-tooltip(hovered, text, ax, ay, ah);
-                        }
-                    }
-
-                    Text {
-                        text: "All registered vehicles sorted by vehicle number with owner contact info.";
-                        vertical-alignment: center;
-                        color: Palette.foreground;
-                        opacity: 0.75;
-                    }
-                }
-
-                HorizontalLayout {
-                    spacing: 12px;
-                    alignment: start;
-
-                    TooltipButton {
-                        min-width: 190px;
-                        text: root.report-vendors-label;
-                        tooltip: root.report-vendors-tooltip;
-                        clicked => { root.print-report-requested(2); }
-                        hover-changed(hovered, text, ax, ay, ah) => {
-                            root.update-tooltip(hovered, text, ax, ay, ah);
-                        }
-                    }
-
-                    Text {
-                        text: "One row per vendor booth with company, contact info, spaces, and products.";
-                        vertical-alignment: center;
-                        color: Palette.foreground;
-                        opacity: 0.75;
-                    }
-                }
-
-                HorizontalLayout {
-                    spacing: 12px;
-                    alignment: start;
-
-                    TooltipButton {
-                        min-width: 190px;
-                        text: root.report-tshirts-label;
-                        tooltip: root.report-tshirts-tooltip;
-                        clicked => { root.print-report-requested(3); }
-                        hover-changed(hovered, text, ax, ay, ah) => {
-                            root.update-tooltip(hovered, text, ax, ay, ah);
-                        }
-                    }
-
-                    Text {
-                        text: "T-shirt quantities (S-XXXL) and overall amount due per person.";
-                        vertical-alignment: center;
-                        color: Palette.foreground;
-                        opacity: 0.75;
                     }
                 }
             }
@@ -3766,9 +3796,9 @@ export component AppWindow inherits Window {
                             // Divider
                             Rectangle { height: 1px; background: Palette.border; opacity: 0.6; }
 
-                            // T-Shirt Orders (single row of 6 sizes)
+                            // Shirt Orders (single row of 6 sizes)
                             Text {
-                                text: "T-Shirt Orders";
+                                text: "Shirt Orders";
                                 font-size: 14px;
                                 font-weight: 600;
                                 color: Palette.foreground;
@@ -3781,7 +3811,7 @@ export component AppWindow inherits Window {
                                     spacing: 4px;
                                     Text { text: "S"; font-size: 12px; horizontal-alignment: center; color: Palette.foreground; }
                                     FormTextInput {
-                                        label: "T-Shirt S Quantity";
+                                        label: "Shirt S Quantity";
                                         horizontal-alignment: right;
                                         text <=> root.person-tshirt-s;
                                         invalid: root.person-tshirt-s-invalid;
@@ -3794,7 +3824,7 @@ export component AppWindow inherits Window {
                                     spacing: 4px;
                                     Text { text: "M"; font-size: 12px; horizontal-alignment: center; color: Palette.foreground; }
                                     FormTextInput {
-                                        label: "T-Shirt M Quantity";
+                                        label: "Shirt M Quantity";
                                         horizontal-alignment: right;
                                         text <=> root.person-tshirt-m;
                                         invalid: root.person-tshirt-m-invalid;
@@ -3807,7 +3837,7 @@ export component AppWindow inherits Window {
                                     spacing: 4px;
                                     Text { text: "L"; font-size: 12px; horizontal-alignment: center; color: Palette.foreground; }
                                     FormTextInput {
-                                        label: "T-Shirt L Quantity";
+                                        label: "Shirt L Quantity";
                                         horizontal-alignment: right;
                                         text <=> root.person-tshirt-l;
                                         invalid: root.person-tshirt-l-invalid;
@@ -3820,7 +3850,7 @@ export component AppWindow inherits Window {
                                     spacing: 4px;
                                     Text { text: "XL"; font-size: 12px; horizontal-alignment: center; color: Palette.foreground; }
                                     FormTextInput {
-                                        label: "T-Shirt XL Quantity";
+                                        label: "Shirt XL Quantity";
                                         horizontal-alignment: right;
                                         text <=> root.person-tshirt-xl;
                                         invalid: root.person-tshirt-xl-invalid;
@@ -3833,7 +3863,7 @@ export component AppWindow inherits Window {
                                     spacing: 4px;
                                     Text { text: "XXL"; font-size: 12px; horizontal-alignment: center; color: Palette.foreground; }
                                     FormTextInput {
-                                        label: "T-Shirt XXL Quantity";
+                                        label: "Shirt XXL Quantity";
                                         horizontal-alignment: right;
                                         text <=> root.person-tshirt-xxl;
                                         invalid: root.person-tshirt-xxl-invalid;
@@ -3846,7 +3876,7 @@ export component AppWindow inherits Window {
                                     spacing: 4px;
                                     Text { text: "XXXL"; font-size: 12px; horizontal-alignment: center; color: Palette.foreground; }
                                     FormTextInput {
-                                        label: "T-Shirt XXXL Quantity";
+                                        label: "Shirt XXXL Quantity";
                                         horizontal-alignment: right;
                                         text <=> root.person-tshirt-xxxl;
                                         invalid: root.person-tshirt-xxxl-invalid;

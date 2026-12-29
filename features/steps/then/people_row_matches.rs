@@ -5,7 +5,7 @@ use crate::steps::app_world::AppWorld;
 
 #[allow(clippy::too_many_arguments)]
 #[then(
-    "People row {index:usize} shall show \"{name}\", member {member}, cars \"{cars}\", booths \"{booths}\", tshirts \"{tshirts}\", owed \"{owed}\", paid \"{paid}\", due \"{due}\", overpaid {overpaid}"
+    "People row {index:usize} shall show \"{name}\", member {member}, cars \"{cars}\", booths \"{booths}\", shirts \"{tshirts}\", owed \"{owed}\", paid \"{paid}\", due \"{due}\", overpaid {overpaid}"
 )]
 fn people_row_matches(
     app: &AppWorld,

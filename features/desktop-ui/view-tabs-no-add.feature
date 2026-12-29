@@ -1,7 +1,7 @@
 @ears:state-driven
 @component:desktop-ui
 @interface:desktop-gui
-Feature: While the "Owners", "Vehicles", "Vendors", or "T-Shirts" tab is selected, the desktop-ui shall omit the "Add Person..." button
+Feature: While the "Owners", "Vehicles", "Vendors", or "Shirts" tab is selected, the desktop-ui shall omit the "Add Person..." button
 
   As a car club organizer
   I want the Add Person button omitted on the filtered view tabs

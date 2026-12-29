@@ -1217,7 +1217,7 @@ impl PersonFormState {
                 None => {
                     self.tshirt_invalid[i] = true;
                     errors.push(format!(
-                        "T-Shirt ({size}): Quantity must be a non-negative integer."
+                        "Shirt ({size}): Quantity must be a non-negative integer."
                     ));
                 }
             }
@@ -1228,7 +1228,7 @@ impl PersonFormState {
         let no_items = self.vehicles.is_empty() && self.booths.is_empty() && tshirts.is_empty();
         if matches!(self.mode, PersonDialogMode::Add) && no_items {
             errors.push(
-                "A person must have at least one vehicle, vendor booth, or t-shirt order."
+                "A person must have at least one vehicle, vendor booth, or shirt order."
                     .to_string(),
             );
         }

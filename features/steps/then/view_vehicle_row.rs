@@ -5,7 +5,7 @@ use crate::steps::app_world::AppWorld;
 
 #[allow(clippy::too_many_arguments)]
 #[then(
-    "Vehicles row {idx:usize} shall show number \"{num}\", featured {featured}, year \"{year}\", make \"{make}\", model \"{model}\", name \"{name}\", member {member}"
+    "Vehicles row {idx:usize} shall show number \"{num}\", featured {featured}, year \"{year}\", make \"{make}\", model \"{model}\", name \"{name}\", member {member}, phone \"{phone}\""
 )]
 fn view_vehicle_row(
     app: &AppWorld,
@@ -17,6 +17,7 @@ fn view_vehicle_row(
     model: String,
     name: String,
     member: String,
+    phone: String,
 ) {
     let row = app
         .window()
@@ -25,6 +26,11 @@ fn view_vehicle_row(
         .unwrap_or_else(|| panic!("missing Vehicles row {idx}"));
     let expected_featured = featured.parse::<bool>().expect("invalid featured bool");
     let expected_member = member.parse::<bool>().expect("invalid member bool");
+    let expected_phone = if phone == "<blank>" {
+        ""
+    } else {
+        phone.as_str()
+    };
     assert_eq!(row.car_number.as_str(), num);
     assert_eq!(row.is_featured, expected_featured);
     assert_eq!(row.year.as_str(), year);
@@ -32,4 +38,5 @@ fn view_vehicle_row(
     assert_eq!(row.model.as_str(), model);
     assert_eq!(row.name.as_str(), name);
     assert_eq!(row.is_club_member, expected_member);
+    assert_eq!(row.phone.as_str(), expected_phone);
 }

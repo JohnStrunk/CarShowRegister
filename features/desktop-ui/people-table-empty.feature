@@ -12,6 +12,6 @@ Feature: While the "People" tab is selected and no people are registered, the de
     And the Car Show Register application is initialized
     When the organizer selects "Open..." and confirms that database file
     And the organizer requests switching to tab index 1
-    Then the People table shall display headers "Name, Member, Cars, Booths, T-Shirts, Owed, Paid, Due"
+    Then the People table shall display headers "Name, Member, Cars, Booths, Shirts, Owed, Paid, Due"
     And the People table shall display 0 rows
     And the People table shall show "No people registered." centered in the empty body

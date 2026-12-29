@@ -13,7 +13,7 @@ Feature: While the organizer edits Configuration form fields without pressing Sa
     And the Car Show Register application is initialized
     When the organizer selects "Open..." and confirms that database file
     And the organizer edits "Member Vehicle Fee" to "42.50"
-    And the organizer edits "T-Shirt Price (XL)" to "28"
+    And the organizer edits "Shirt Price (XL)" to "28"
     Then the Configuration field "Member Vehicle Fee" shall equal "42.50"
-    And the Configuration field "T-Shirt Price (XL)" shall equal "28"
+    And the Configuration field "Shirt Price (XL)" shall equal "28"
     And the active show database prices shall remain unchanged from the baseline
