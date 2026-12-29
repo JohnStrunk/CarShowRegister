@@ -61,6 +61,11 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          # Temporarily disabled macos-latest until GitHub resolves its macOS runner capacity shortage.
+          # - platform: macos
+          #   os: macos-latest
+          #   binary: target/release/car-show-register
+          #   artifact_name: car-show-register-macos
           - platform: windows
             os: windows-latest
             binary: target/release/car-show-register.exe
@@ -69,11 +74,6 @@ jobs:
             os: ubuntu-latest
             binary: target/release/car-show-register
             artifact_name: car-show-register-linux
-          # Temporarily disabled macos-latest until GitHub resolves its macOS runner capacity shortage.
-          # - platform: macos
-          #   os: macos-latest
-          #   binary: target/release/car-show-register
-          #   artifact_name: car-show-register-macos
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
@@ -130,7 +130,7 @@ jobs:
 
       - name: Run yamllint
         run: |
-          pipx run yamllint==1.38.0 .
+          pipx run yamllint==1.38.0 --strict .
 
       - name: Run zizmor
         uses: zizmorcore/zizmor-action@1b4550e929643b8b26a62303c6bd64814271a4f1  # v0.9.2
