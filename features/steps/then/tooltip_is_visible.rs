@@ -28,6 +28,11 @@ fn tooltip_is_visible(app: &AppWorld) {
         "Due" => "Sort by remaining balance due.".to_string(),
         "Save" => window.get_save_button_tooltip().to_string(),
         "Reset" => window.get_reset_button_tooltip().to_string(),
+        "Reports" => window.get_reports_tab_tooltip().to_string(),
+        "Registered Owners" => window.get_report_owners_tooltip().to_string(),
+        "Registered Vehicles" => window.get_report_vehicles_tooltip().to_string(),
+        "Registered Vendors" => window.get_report_vendors_tooltip().to_string(),
+        "T-Shirts Ordered" => window.get_report_tshirts_tooltip().to_string(),
         other => panic!("unexpected hovered button label '{other}'"),
     };
     assert!(

@@ -43,6 +43,15 @@ impl SystemDialogs for StubDialogs {
     }
 
     fn show_error(&self, _message: &str) {}
+
+    fn show_info(&self, _message: &str) {}
+
+    fn print_report(
+        &self,
+        _report: &car_show_register::reports::PaginatedReport,
+    ) -> Result<car_show_register::print_backend::PrintOutcome, String> {
+        Ok(car_show_register::print_backend::PrintOutcome::Printed)
+    }
 }
 
 type SoftwarePlatformState = (Rc<MinimalSoftwareWindow>, Rc<Cell<Duration>>);

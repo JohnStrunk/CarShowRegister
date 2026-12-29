@@ -16,6 +16,7 @@ use crate::registration::{
     delete_person, get_next_car_number, get_person, get_show_config, get_show_prices, list_people,
     save_person_registration, update_show_config,
 };
+use crate::reports::{LocalDateTime, PageSpec, ReportKind, build_report_table, paginate_report};
 use crate::storage::{ShowDatabase, StorageError};
 use crate::view_tables::{
     OwnerRowData, OwnersSortColumn, OwnersTableState, TShirtRowData, TShirtsSortColumn,
@@ -264,6 +265,7 @@ fn tab_label(index: i32) -> Option<&'static str> {
         3 => Some("Vehicles"),
         4 => Some("Vendors"),
         5 => Some("T-Shirts"),
+        6 => Some("Reports"),
         _ => None,
     }
 }
@@ -2211,6 +2213,46 @@ pub fn wire_app(
                 window.set_error_modal_visible(false);
                 window.set_error_modal_message("".into());
                 clear_tooltip(&window);
+            }
+        });
+    }
+
+    {
+        let active_db = active_db.clone();
+        let dialogs = dialogs.clone();
+        window.on_print_report_requested(move |index| {
+            let Some(kind) = ReportKind::from_index(index) else {
+                return;
+            };
+            let borrow = active_db.borrow();
+            let Some(db) = borrow.as_ref() else {
+                return;
+            };
+            let config = match get_show_config(db) {
+                Ok(cfg) => cfg,
+                Err(err) => {
+                    dialogs.show_error(&format!("Could not load show details: {err}"));
+                    return;
+                }
+            };
+            let regs = match list_people(db) {
+                Ok(people) => people,
+                Err(err) => {
+                    dialogs.show_error(&format!("Could not load registrations: {err}"));
+                    return;
+                }
+            };
+            drop(borrow);
+
+            let Some(table) = build_report_table(kind, &config, &regs, LocalDateTime::now_local())
+            else {
+                dialogs.show_info(kind.empty_message());
+                return;
+            };
+
+            let paginated = paginate_report(&table, PageSpec::US_LETTER_PORTRAIT);
+            if let Err(err) = dialogs.print_report(&paginated) {
+                dialogs.show_error(&err);
             }
         });
     }

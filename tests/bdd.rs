@@ -35,3 +35,8 @@ scenarios!(
     "features/registration-core",
     fixtures = [app: AppWorld]
 );
+
+scenarios!(
+    "features/report-printing",
+    fixtures = [app: AppWorld]
+);

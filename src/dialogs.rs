@@ -1,5 +1,8 @@
 use std::path::PathBuf;
 
+use crate::print_backend::{PrintOutcome, print_report_native};
+use crate::reports::PaginatedReport;
+
 /// Display name for the primary SQLite database file filter.
 pub const SQLITE_FILTER_NAME: &str = "SQLite Databases";
 /// Allowed extensions for the primary SQLite database file filter.
@@ -43,7 +46,7 @@ pub fn database_file_filters() -> Vec<FileFilter> {
     ]
 }
 
-/// Abstraction over native OS file dialogs and error alerts for testing.
+/// Abstraction over native OS file dialogs, alerts, and report printing for testing.
 pub trait SystemDialogs {
     /// Opens a native single-file Open dialog with the provided filters.
     fn open_sqlite_file(&self, filters: &[FileFilter]) -> Option<PathBuf>;
@@ -53,9 +56,15 @@ pub trait SystemDialogs {
 
     /// Displays a native OS error alert with the given message.
     fn show_error(&self, message: &str);
+
+    /// Displays a native OS informational dialog with the given message.
+    fn show_info(&self, message: &str);
+
+    /// Opens the native OS print dialog for the paginated report.
+    fn print_report(&self, report: &PaginatedReport) -> Result<PrintOutcome, String>;
 }
 
-/// Production dialog adapter backed by `rfd`.
+/// Production dialog adapter backed by `rfd` and native print backends.
 #[derive(Debug, Default)]
 pub struct NativeDialogs;
 
@@ -85,5 +94,18 @@ impl SystemDialogs for NativeDialogs {
             .set_level(rfd::MessageLevel::Error)
             .set_buttons(rfd::MessageButtons::Ok)
             .show();
+    }
+
+    fn show_info(&self, message: &str) {
+        rfd::MessageDialog::new()
+            .set_title("Car Show Register")
+            .set_description(message)
+            .set_level(rfd::MessageLevel::Info)
+            .set_buttons(rfd::MessageButtons::Ok)
+            .show();
+    }
+
+    fn print_report(&self, report: &PaginatedReport) -> Result<PrintOutcome, String> {
+        print_report_native(report)
     }
 }

@@ -14,6 +14,12 @@ rfd = { version = "=0.18.0", default-features = false, features = ["xdg-portal"]
 rusqlite = { version = "=0.44.0", default-features = false, features = ["bundled"] }
 slint = { version = "=1.16.1", default-features = false, features = ["compat-1-2", "std", "backend-winit", "renderer-femtovg-wgpu", "renderer-software"] }
 
+[target.'cfg(unix)'.dependencies]
+libc = "=0.2.191"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+zbus = { version = "=5.19.0", default-features = false, features = ["blocking-api"] }
+
 [build-dependencies]
 slint-build = "=1.16.1"
 

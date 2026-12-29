@@ -19,16 +19,17 @@
   types, keys, relationships, and field descriptions
   (<https://mermaid.js.org/syntax/entityRelationshipDiagram.html#attribute-keys-and-comments>).
 - Car Show Register runs fully offline. It manages registrations, stores the
-  show database, and creates PDF reports locally.
+  show database, and formats printable reports locally for the native print
+  dialog.
 
 ## Main Components
 
 - **`desktop-ui`**: Cross-platform Slint graphical interface, with Windows as
   the primary target and support for Linux and macOS. The organizer uses it to
-  create, open, or save a show database and to create PDF reports. The
-  organizer also uses it to configure per-show prices and manage people and
-  their items (vehicles, vendor booths, and t-shirt orders). The organizer also
-  views fees due and fees paid.
+  create, open, or save a show database and to print reports. The organizer
+  also uses it to configure per-show prices and manage people and their items
+  (vehicles, vendor booths, and t-shirt orders). The organizer also views fees
+  due and fees paid.
 - **`registration-core`**: Domain logic and rules for people, vehicles, vendor
   booths, t-shirts, per-show unit pricing, dynamically calculated fees due,
   and fees paid. One person can hold any combination of items. When the
@@ -41,8 +42,9 @@
   refuses to open show databases with a newer unsupported schema version.
   [`SCHEMA.md`](SCHEMA.md) documents its SQLite schema and stays up to date
   with every schema change.
-- **`pdf-reporting`**: Reporting component. It formats registration data from
-  the active show database into printable PDF reports.
+- **`report-printing`**: Reporting component. It formats and paginates
+  registration data from the active show database for the operating system
+  native print dialog.
 - **`repo-infrastructure`**: Repository automation, continuous integration (CI)
   workflows, cross-platform builds and binary artifact uploads, automated
   dependency updates, verification pipelines, code-quality linters, and
@@ -57,7 +59,10 @@
   one car show as a show database. The organizer can create, open, save,
   copy, or archive each show database independently.
 - **`filesystem`**: Local filesystem interface. Car Show Register uses it to
-  browse, open, and save show databases and PDF reports.
+  browse, open, and save show databases.
+- **`native-print`**: Operating system native print dialog and print-job
+  interface on Windows, Linux, and macOS. Car Show Register uses it to print
+  formatted show reports.
 - **`github-actions`**: GitHub Actions event hooks (pull requests, branch
   pushes, and workflow dispatches) and the GitHub Checks API. It reports job
   conclusions and enforces merge gates for branch protection.
@@ -82,10 +87,10 @@ flowchart LR
     desktop_ui --> filesystem["filesystem"]
     desktop_ui --> show_storage["show-storage"]
     desktop_ui --> registration_core["registration-core"]
-    desktop_ui --> pdf_reporting["pdf-reporting"]
+    desktop_ui --> report_printing["report-printing"]
     registration_core --> show_storage
-    pdf_reporting --> registration_core
-    pdf_reporting --> filesystem
+    report_printing --> registration_core
+    report_printing --> native_print["native-print"]
     show_storage --> sqlite_file["sqlite-file"]
 ```
 
@@ -96,7 +101,8 @@ flowchart LR
   person, vehicle, vendor booth, and t-shirt records to `registration-core`.
   `registration-core` enforces domain rules, calculates fees due, and saves
   the show database through `show-storage` and `sqlite-file`.
-- **Create printable PDF reports**: `desktop-ui` calls `pdf-reporting`.
-  `pdf-reporting` reads registration data from the show database through
-  `registration-core` (which reads from `show-storage`) and writes PDF reports
-  through `filesystem`.
+- **Print formatted reports**: `desktop-ui` calls `report-printing`.
+  `report-printing` reads registration data and show metadata from the active
+  show database through `registration-core` (which reads from `show-storage`),
+  paginates the report, and sends it to the operating system print dialog
+  through `native-print`.

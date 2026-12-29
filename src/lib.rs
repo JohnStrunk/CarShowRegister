@@ -6,6 +6,8 @@ pub mod date_util;
 pub mod dialogs;
 pub mod people_table;
 pub mod person_form;
+pub mod print_backend;
 pub mod registration;
+pub mod reports;
 pub mod storage;
 pub mod view_tables;
