@@ -14,7 +14,7 @@ Feature: While the "Owners", "Vehicles", "Vendors", or "Shirts" tab is selected,
     And the organizer requests switching to tab index 1
     Then the "People" table shall have filter icons on columns "none"
     When the organizer requests switching to tab index 2
-    Then the "Owners" table shall have filter icons on columns "Member, Phone, Email"
+    Then the "Owners" table shall have filter icons on columns "Member, Phone, Email, Amt Due"
     And the "Owners" filter icon for "Member" shall be inactive
     When the organizer hovers over the "Owners" filter icon for "Member"
     Then a non-empty filter tooltip shall be visible containing "Filter Member"
@@ -27,6 +27,6 @@ Feature: While the "Owners", "Vehicles", "Vendors", or "Shirts" tab is selected,
     When the organizer requests switching to tab index 3
     Then the "Vehicles" table shall have filter icons on columns "Year, Make, Model, Featured, Member, Phone"
     When the organizer requests switching to tab index 4
-    Then the "Vendors" table shall have filter icons on columns "Phone"
+    Then the "Vendors" table shall have filter icons on columns "Phone, Amt Due"
     When the organizer requests switching to tab index 5
     Then the "Shirts" table shall have filter icons on columns "Phone, Amt Due"

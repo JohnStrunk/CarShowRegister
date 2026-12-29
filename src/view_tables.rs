@@ -266,12 +266,16 @@ pub struct OwnersFilter {
     pub member: YesNoFilter,
     pub phone: YesNoFilter,
     pub email: YesNoFilter,
+    pub amt_due: AmtDueFilter,
 }
 
 impl OwnersFilter {
     /// Returns true if any Owners column filter is active.
     pub const fn is_active(&self) -> bool {
-        self.member.is_active() || self.phone.is_active() || self.email.is_active()
+        self.member.is_active()
+            || self.phone.is_active()
+            || self.email.is_active()
+            || self.amt_due.is_active()
     }
 
     /// Clears all Owners filters.
@@ -285,6 +289,7 @@ impl OwnersFilter {
             OwnersSortColumn::Member => self.member = YesNoFilter::All,
             OwnersSortColumn::Phone => self.phone = YesNoFilter::All,
             OwnersSortColumn::Email => self.email = YesNoFilter::All,
+            OwnersSortColumn::AmtDue => self.amt_due = AmtDueFilter::All,
             OwnersSortColumn::Name | OwnersSortColumn::VehicleNumbers => {}
         }
     }
@@ -295,6 +300,7 @@ impl OwnersFilter {
             OwnersSortColumn::Member => self.member.is_active(),
             OwnersSortColumn::Phone => self.phone.is_active(),
             OwnersSortColumn::Email => self.email.is_active(),
+            OwnersSortColumn::AmtDue => self.amt_due.is_active(),
             OwnersSortColumn::Name | OwnersSortColumn::VehicleNumbers => false,
         }
     }
@@ -305,6 +311,7 @@ impl OwnersFilter {
             OwnersSortColumn::Member => self.member.summary_value().map(str::to_string),
             OwnersSortColumn::Phone => self.phone.summary_value().map(str::to_string),
             OwnersSortColumn::Email => self.email.summary_value().map(str::to_string),
+            OwnersSortColumn::AmtDue => self.amt_due.summary_value().map(str::to_string),
             OwnersSortColumn::Name | OwnersSortColumn::VehicleNumbers => None,
         }
     }
@@ -319,6 +326,7 @@ impl OwnersFilter {
         self.member.matches_bool(row.is_club_member)
             && self.phone.matches_presence(&row.phone_text)
             && self.email.matches_presence(&row.email_text)
+            && self.amt_due.matches_cents(row.due_cents)
     }
 
     /// Returns the full report header filter summary, or `None` when clear.
@@ -328,6 +336,7 @@ impl OwnersFilter {
             OwnersSortColumn::Member,
             OwnersSortColumn::Phone,
             OwnersSortColumn::Email,
+            OwnersSortColumn::AmtDue,
         ] {
             if let Some(val) = self.column_summary(col) {
                 parts.push((col.label(), val));
@@ -441,12 +450,13 @@ impl VehiclesFilter {
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct VendorsFilter {
     pub phone: YesNoFilter,
+    pub amt_due: AmtDueFilter,
 }
 
 impl VendorsFilter {
     /// Returns true if any Vendors column filter is active.
     pub const fn is_active(&self) -> bool {
-        self.phone.is_active()
+        self.phone.is_active() || self.amt_due.is_active()
     }
 
     /// Clears all Vendors filters.
@@ -456,20 +466,27 @@ impl VendorsFilter {
 
     /// Clears the filter for a single column.
     pub fn clear_column(&mut self, column: VendorsSortColumn) {
-        if column == VendorsSortColumn::Phone {
-            self.phone = YesNoFilter::All;
+        match column {
+            VendorsSortColumn::Phone => self.phone = YesNoFilter::All,
+            VendorsSortColumn::AmtDue => self.amt_due = AmtDueFilter::All,
+            _ => {}
         }
     }
 
     /// Returns whether `column` has an active filter.
     pub const fn column_is_active(&self, column: VendorsSortColumn) -> bool {
-        matches!(column, VendorsSortColumn::Phone) && self.phone.is_active()
+        match column {
+            VendorsSortColumn::Phone => self.phone.is_active(),
+            VendorsSortColumn::AmtDue => self.amt_due.is_active(),
+            _ => false,
+        }
     }
 
     /// Returns the short summary value for `column` when active.
     pub fn column_summary(&self, column: VendorsSortColumn) -> Option<String> {
         match column {
             VendorsSortColumn::Phone => self.phone.summary_value().map(str::to_string),
+            VendorsSortColumn::AmtDue => self.amt_due.summary_value().map(str::to_string),
             _ => None,
         }
     }
@@ -479,16 +496,18 @@ impl VendorsFilter {
         filter_tooltip(column.label(), self.column_summary(column))
     }
 
-    /// Matches a vendor row against all active filters.
+    /// Matches a vendor row against all active filters (logical AND).
     pub fn matches(&self, row: &VendorRowData) -> bool {
-        self.phone.matches_presence(&row.phone_text)
+        self.phone.matches_presence(&row.phone_text) && self.amt_due.matches_cents(row.due_cents)
     }
 
     /// Returns the full report header filter summary, or `None` when clear.
     pub fn summary_text(&self) -> Option<String> {
         let mut parts = Vec::new();
-        if let Some(val) = self.column_summary(VendorsSortColumn::Phone) {
-            parts.push((VendorsSortColumn::Phone.label(), val));
+        for col in [VendorsSortColumn::Phone, VendorsSortColumn::AmtDue] {
+            if let Some(val) = self.column_summary(col) {
+                parts.push((col.label(), val));
+            }
         }
         format_filter_summary(&parts)
     }
@@ -598,19 +617,21 @@ pub enum OwnersSortColumn {
     Phone = 2,
     Email = 3,
     VehicleNumbers = 4,
+    AmtDue = 5,
 }
 
 impl OwnersSortColumn {
     /// All Owners table columns in display order.
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 6] = [
         Self::Name,
         Self::Member,
         Self::Phone,
         Self::Email,
         Self::VehicleNumbers,
+        Self::AmtDue,
     ];
 
-    /// Converts a Slint column index (`0..=4`) to an `OwnersSortColumn`.
+    /// Converts a Slint column index (`0..=5`) to an `OwnersSortColumn`.
     pub const fn from_index(index: i32) -> Option<Self> {
         match index {
             0 => Some(Self::Name),
@@ -618,6 +639,7 @@ impl OwnersSortColumn {
             2 => Some(Self::Phone),
             3 => Some(Self::Email),
             4 => Some(Self::VehicleNumbers),
+            5 => Some(Self::AmtDue),
             _ => None,
         }
     }
@@ -635,6 +657,7 @@ impl OwnersSortColumn {
             Self::Phone => "Phone",
             Self::Email => "Email",
             Self::VehicleNumbers => "Vehicle Numbers",
+            Self::AmtDue => "Amt Due",
         }
     }
 
@@ -646,12 +669,16 @@ impl OwnersSortColumn {
             Self::Phone => "Sort by phone number.",
             Self::Email => "Sort by email address.",
             Self::VehicleNumbers => "Sort by assigned car numbers.",
+            Self::AmtDue => "Sort by overall amount due.",
         }
     }
 
     /// Returns true if this column supports filtering.
     pub const fn is_filterable(self) -> bool {
-        matches!(self, Self::Member | Self::Phone | Self::Email)
+        matches!(
+            self,
+            Self::Member | Self::Phone | Self::Email | Self::AmtDue
+        )
     }
 }
 
@@ -667,6 +694,9 @@ pub struct OwnerRowData {
     pub email_text: String,
     pub car_numbers: Vec<i64>,
     pub vehicle_numbers_text: String,
+    pub due_cents: i128,
+    pub due_text: String,
+    pub is_overpaid: bool,
 }
 
 impl OwnerRowData {
@@ -683,6 +713,10 @@ impl OwnerRowData {
                     .map(i64::to_string)
                     .collect::<Vec<_>>()
                     .join(", ");
+                let due_cents =
+                    i128::from(reg.fees_due_cents) - i128::from(reg.person.fees_paid_cents);
+                let due_text = format_due_usd(due_cents);
+                let is_overpaid = due_cents < 0;
                 Self {
                     person_id: reg.person.id,
                     first_name: reg.person.first_name.clone(),
@@ -693,6 +727,9 @@ impl OwnerRowData {
                     email_text: reg.person.email.clone().unwrap_or_default(),
                     car_numbers,
                     vehicle_numbers_text,
+                    due_cents,
+                    due_text,
+                    is_overpaid,
                 }
             })
             .collect()
@@ -715,6 +752,7 @@ fn compare_owner_rows(
         OwnersSortColumn::Phone => a.phone_text.cmp(&b.phone_text),
         OwnersSortColumn::Email => a.email_text.cmp(&b.email_text),
         OwnersSortColumn::VehicleNumbers => a.car_numbers.cmp(&b.car_numbers),
+        OwnersSortColumn::AmtDue => a.due_cents.cmp(&b.due_cents),
     };
     compare_direction(primary, direction).then_with(|| {
         compare_name_then_id(
@@ -1167,19 +1205,21 @@ pub enum VendorsSortColumn {
     Phone = 2,
     Spaces = 3,
     Description = 4,
+    AmtDue = 5,
 }
 
 impl VendorsSortColumn {
     /// All Vendors table columns in display order.
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 6] = [
         Self::Name,
         Self::Company,
         Self::Phone,
         Self::Spaces,
         Self::Description,
+        Self::AmtDue,
     ];
 
-    /// Converts a Slint column index (`0..=4`) to a `VendorsSortColumn`.
+    /// Converts a Slint column index (`0..=5`) to a `VendorsSortColumn`.
     pub const fn from_index(index: i32) -> Option<Self> {
         match index {
             0 => Some(Self::Name),
@@ -1187,6 +1227,7 @@ impl VendorsSortColumn {
             2 => Some(Self::Phone),
             3 => Some(Self::Spaces),
             4 => Some(Self::Description),
+            5 => Some(Self::AmtDue),
             _ => None,
         }
     }
@@ -1204,6 +1245,7 @@ impl VendorsSortColumn {
             Self::Phone => "Phone",
             Self::Spaces => "Spaces",
             Self::Description => "Description",
+            Self::AmtDue => "Amt Due",
         }
     }
 
@@ -1215,12 +1257,13 @@ impl VendorsSortColumn {
             Self::Phone => "Sort by phone number.",
             Self::Spaces => "Sort by booth space count.",
             Self::Description => "Sort by booth description.",
+            Self::AmtDue => "Sort by overall amount due.",
         }
     }
 
     /// Returns true if this column supports filtering.
     pub const fn is_filterable(self) -> bool {
-        matches!(self, Self::Phone)
+        matches!(self, Self::Phone | Self::AmtDue)
     }
 }
 
@@ -1236,6 +1279,9 @@ pub struct VendorRowData {
     pub phone_text: String,
     pub quantity: i64,
     pub description: String,
+    pub due_cents: i128,
+    pub due_text: String,
+    pub is_overpaid: bool,
 }
 
 impl VendorRowData {
@@ -1245,6 +1291,9 @@ impl VendorRowData {
         for reg in registrations {
             let display_name = format!("{}, {}", reg.person.last_name, reg.person.first_name);
             let phone_text = format_optional_phone(reg.person.phone.as_deref());
+            let due_cents = i128::from(reg.fees_due_cents) - i128::from(reg.person.fees_paid_cents);
+            let due_text = format_due_usd(due_cents);
+            let is_overpaid = due_cents < 0;
             for booth in &reg.vendor_booths {
                 rows.push(Self {
                     booth_id: booth.id,
@@ -1256,6 +1305,9 @@ impl VendorRowData {
                     phone_text: phone_text.clone(),
                     quantity: booth.quantity,
                     description: booth.description.clone(),
+                    due_cents,
+                    due_text: due_text.clone(),
+                    is_overpaid,
                 });
             }
         }
@@ -1278,6 +1330,7 @@ fn compare_vendor_rows(
         VendorsSortColumn::Phone => a.phone_text.cmp(&b.phone_text),
         VendorsSortColumn::Spaces => a.quantity.cmp(&b.quantity),
         VendorsSortColumn::Description => a.description.cmp(&b.description),
+        VendorsSortColumn::AmtDue => a.due_cents.cmp(&b.due_cents),
     };
     compare_direction(primary, direction).then_with(|| {
         compare_name_then_id(
@@ -2089,7 +2142,7 @@ mod tests {
             assert_eq!(OwnersSortColumn::from_index(i as i32), Some(c));
             assert!(!c.tooltip().trim().is_empty());
         }
-        assert_eq!(OwnersSortColumn::from_index(5), None);
+        assert_eq!(OwnersSortColumn::from_index(6), None);
 
         for (i, c) in VehiclesSortColumn::ALL.into_iter().enumerate() {
             assert_eq!(VehiclesSortColumn::from_index(i as i32), Some(c));
@@ -2101,7 +2154,7 @@ mod tests {
             assert_eq!(VendorsSortColumn::from_index(i as i32), Some(c));
             assert!(!c.tooltip().trim().is_empty());
         }
-        assert_eq!(VendorsSortColumn::from_index(5), None);
+        assert_eq!(VendorsSortColumn::from_index(6), None);
 
         for (i, c) in TShirtsSortColumn::ALL.into_iter().enumerate() {
             assert_eq!(TShirtsSortColumn::from_index(i as i32), Some(c));
@@ -2256,8 +2309,46 @@ mod tests {
             Some("Filter applied \u{2013} Amt Due: Needs refund")
         );
 
+        let mut owners = OwnersTableState::default();
+        owners.set_rows(OwnerRowData::from_registrations(&regs));
+        owners.filter_mut().amt_due = AmtDueFilter::OwesMoney;
+        owners.refresh();
+        assert_eq!(
+            owners
+                .rows()
+                .iter()
+                .map(|r| r.person_id)
+                .collect::<Vec<_>>(),
+            vec![2]
+        );
+        owners.filter_mut().amt_due = AmtDueFilter::NeedsRefund;
+        owners.refresh();
+        assert_eq!(
+            owners
+                .rows()
+                .iter()
+                .map(|r| r.person_id)
+                .collect::<Vec<_>>(),
+            vec![3]
+        );
+
         let mut vendors = VendorsTableState::default();
         vendors.set_rows(VendorRowData::from_registrations(&regs));
+        vendors.filter_mut().amt_due = AmtDueFilter::OwesMoney;
+        vendors.refresh();
+        assert_eq!(
+            vendors
+                .rows()
+                .iter()
+                .map(|r| r.booth_id)
+                .collect::<Vec<_>>(),
+            vec![1, 2]
+        );
+        vendors.filter_mut().amt_due = AmtDueFilter::NeedsRefund;
+        vendors.refresh();
+        assert!(vendors.rows().is_empty());
+        assert_eq!(vendors.empty_message(), NO_MATCHING_RECORDS);
+        vendors.filter_mut().amt_due = AmtDueFilter::All;
         vendors.filter_mut().phone = YesNoFilter::No;
         vendors.refresh();
         assert!(vendors.rows().is_empty());

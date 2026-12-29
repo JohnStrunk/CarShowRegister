@@ -1,6 +1,7 @@
 //! Pure report building, text wrapping, pagination, and PDF vector generation
 //! for the four fixed Car Show Register printable reports.
 
+use std::collections::BTreeSet;
 use std::fmt::Write as _;
 
 use crate::date_util::CalendarDate;
@@ -87,31 +88,36 @@ pub struct ColumnSpec {
     pub align: TextAlign,
 }
 
-const OWNERS_COLUMNS: [ColumnSpec; 5] = [
+const OWNERS_COLUMNS: [ColumnSpec; 6] = [
     ColumnSpec {
         label: "Name",
-        width_pt: 125.0,
+        width_pt: 115.0,
         align: TextAlign::Left,
     },
     ColumnSpec {
         label: "Member",
-        width_pt: 48.0,
+        width_pt: 46.0,
         align: TextAlign::Center,
     },
     ColumnSpec {
         label: "Phone",
-        width_pt: 88.0,
+        width_pt: 82.0,
         align: TextAlign::Left,
     },
     ColumnSpec {
         label: "Email",
-        width_pt: 169.0,
+        width_pt: 147.0,
         align: TextAlign::Left,
     },
     ColumnSpec {
         label: "Vehicle Numbers",
-        width_pt: 110.0,
+        width_pt: 84.0,
         align: TextAlign::Left,
+    },
+    ColumnSpec {
+        label: "Amt Due",
+        width_pt: 66.0,
+        align: TextAlign::Right,
     },
 ];
 
@@ -158,31 +164,36 @@ const VEHICLES_COLUMNS: [ColumnSpec; 8] = [
     },
 ];
 
-const VENDORS_COLUMNS: [ColumnSpec; 5] = [
+const VENDORS_COLUMNS: [ColumnSpec; 6] = [
     ColumnSpec {
         label: "Name",
-        width_pt: 115.0,
-        align: TextAlign::Left,
-    },
-    ColumnSpec {
-        label: "Company",
         width_pt: 105.0,
         align: TextAlign::Left,
     },
     ColumnSpec {
+        label: "Company",
+        width_pt: 95.0,
+        align: TextAlign::Left,
+    },
+    ColumnSpec {
         label: "Phone",
-        width_pt: 84.0,
+        width_pt: 80.0,
         align: TextAlign::Left,
     },
     ColumnSpec {
         label: "Spaces",
-        width_pt: 46.0,
+        width_pt: 44.0,
         align: TextAlign::Right,
     },
     ColumnSpec {
         label: "Description",
-        width_pt: 190.0,
+        width_pt: 150.0,
         align: TextAlign::Left,
+    },
+    ColumnSpec {
+        label: "Amt Due",
+        width_pt: 66.0,
+        align: TextAlign::Right,
     },
 ];
 
@@ -251,6 +262,26 @@ impl ReportSort {
             Self::Vehicles(_, _) => ReportKind::RegisteredVehicles,
             Self::Vendors(_, _) => ReportKind::RegisteredVendors,
             Self::Shirts(_, _) => ReportKind::TShirtsOrdered,
+        }
+    }
+
+    /// Returns the zero-based column index sorted by this specification.
+    pub const fn sort_column_index(self) -> usize {
+        match self {
+            Self::Owners(col, _) => col.index() as usize,
+            Self::Vehicles(col, _) => col.index() as usize,
+            Self::Vendors(col, _) => col.index() as usize,
+            Self::Shirts(col, _) => col.index() as usize,
+        }
+    }
+
+    /// Returns the sort direction of this specification.
+    pub const fn direction(self) -> SortDirection {
+        match self {
+            Self::Owners(_, dir)
+            | Self::Vehicles(_, dir)
+            | Self::Vendors(_, dir)
+            | Self::Shirts(_, dir) => dir,
         }
     }
 }
@@ -599,6 +630,7 @@ pub fn format_show_footer(config: &ShowConfig) -> String {
 pub struct ReportTable {
     pub kind: ReportKind,
     pub title: String,
+    pub sort: ReportSort,
     pub filter_summary: Option<String>,
     pub columns: Vec<ColumnSpec>,
     pub rows: Vec<Vec<String>>,
@@ -621,6 +653,8 @@ pub struct ReportPage {
     pub page_number: usize,
     pub total_pages: usize,
     pub title: String,
+    pub sort_column_index: usize,
+    pub sort_direction: SortDirection,
     pub filter_lines: Vec<String>,
     pub filter_block_height_pt: f32,
     pub columns: Vec<ColumnSpec>,
@@ -712,6 +746,7 @@ pub fn build_report_table_sorted_filtered(
     Some(ReportTable {
         kind,
         title: kind.title().to_string(),
+        sort,
         filter_summary,
         columns: kind.columns().to_vec(),
         rows,
@@ -740,6 +775,7 @@ fn build_owners_rows(
     let owner_count = state.rows().len();
     let member_count = state.rows().iter().filter(|r| r.is_club_member).count();
     let vehicle_count: usize = state.rows().iter().map(|r| r.car_numbers.len()).sum();
+    let total_due_cents: i128 = state.rows().iter().map(|r| r.due_cents).sum();
 
     let rows = state
         .rows()
@@ -751,6 +787,7 @@ fn build_owners_rows(
                 r.phone_text.clone(),
                 r.email_text.clone(),
                 r.vehicle_numbers_text.clone(),
+                r.due_text.clone(),
             ]
         })
         .collect();
@@ -760,6 +797,7 @@ fn build_owners_rows(
         String::new(),
         String::new(),
         format_vehicle_count(vehicle_count),
+        format_due_usd(total_due_cents),
     ];
     Some((rows, totals, state.filter().summary_text()))
 }
@@ -826,6 +864,13 @@ fn build_vendors_rows(
 
     let booth_count = state.rows().len();
     let total_spaces: i128 = state.rows().iter().map(|r| i128::from(r.quantity)).sum();
+    let mut seen_people = BTreeSet::new();
+    let total_due_cents: i128 = state
+        .rows()
+        .iter()
+        .filter(|r| seen_people.insert(r.person_id))
+        .map(|r| r.due_cents)
+        .sum();
     let rows = state
         .rows()
         .iter()
@@ -836,6 +881,7 @@ fn build_vendors_rows(
                 r.phone_text.clone(),
                 r.quantity.to_string(),
                 r.description.clone(),
+                r.due_text.clone(),
             ]
         })
         .collect();
@@ -845,6 +891,7 @@ fn build_vendors_rows(
         String::new(),
         total_spaces.to_string(),
         String::new(),
+        format_due_usd(total_due_cents),
     ];
     Some((rows, totals, state.filter().summary_text()))
 }
@@ -907,6 +954,7 @@ pub fn estimate_char_width_pt(ch: char, font_size_pt: f32) -> f32 {
         'i' | 'l' | 'I' | '|' | '!' | '.' | ',' | ':' | ';' | '\'' | '`' => 0.28,
         ' ' | '-' | '(' | ')' | '[' | ']' | '{' | '}' | '/' | '\\' | 't' | 'f' | 'j' | 'r' => 0.36,
         'm' | 'w' | 'M' | 'W' | '@' | '%' | '✓' => 0.86,
+        '▲' | '▼' => 0.72,
         'A'..='Z' => 0.68,
         '0'..='9' | '$' | '+' | '=' | '#' | '&' => 0.58,
         _ => 0.54,
@@ -1021,12 +1069,20 @@ fn wrap_row(
 /// Paginates `table` onto pages sized by `page_spec`, repeating the title, column headings,
 /// and three-part footer on every page without splitting any row across pages.
 pub fn paginate_report(table: &ReportTable, page_spec: PageSpec) -> PaginatedReport {
+    let sort_column_index = table.sort.sort_column_index();
+    let sort_direction = table.sort.direction();
     let wrapped_headers: Vec<Vec<String>> = table
         .columns
         .iter()
-        .map(|col| {
+        .enumerate()
+        .map(|(idx, col)| {
             let inner_width = (col.width_pt - 2.0 * CELL_PADDING_X_PT).max(1.0);
-            wrap_text(col.label, inner_width, HEADER_FONT_SIZE_PT)
+            if idx == sort_column_index {
+                let heading = format!("{} {}", col.label, sort_direction.arrow());
+                wrap_text(&heading, inner_width, HEADER_FONT_SIZE_PT)
+            } else {
+                wrap_text(col.label, inner_width, HEADER_FONT_SIZE_PT)
+            }
         })
         .collect();
     let header_lines = wrapped_headers
@@ -1113,6 +1169,8 @@ pub fn paginate_report(table: &ReportTable, page_spec: PageSpec) -> PaginatedRep
                 page_number,
                 total_pages,
                 title: table.title.clone(),
+                sort_column_index,
+                sort_direction,
                 filter_lines: filter_lines.clone(),
                 filter_block_height_pt,
                 columns: table.columns.clone(),
@@ -1246,7 +1304,32 @@ fn build_page_content_stream(page: &ReportPage, spec: PageSpec) -> String {
                 - HEADER_FONT_SIZE_PT
                 - (line_idx as f32) * HEADER_LINE_HEIGHT_PT;
             let x = aligned_x_pdf(col_x, col.width_pt, line, HEADER_FONT_SIZE_PT, col.align);
-            emit_pdf_text(&mut s, "F2", HEADER_FONT_SIZE_PT, x, y, line);
+            if let Some(arrow_ch) = line.chars().last().filter(|c| *c == '▲' || *c == '▼') {
+                let text_part = &line[..line.len() - arrow_ch.len_utf8()];
+                emit_pdf_text(&mut s, "F2", HEADER_FONT_SIZE_PT, x, y, text_part);
+                let arrow_x = x + estimate_text_width_pt(text_part, HEADER_FONT_SIZE_PT);
+                let avail_w = estimate_char_width_pt(arrow_ch, HEADER_FONT_SIZE_PT);
+                let tri_w = HEADER_FONT_SIZE_PT * 0.55;
+                let tri_h = HEADER_FONT_SIZE_PT * 0.50;
+                let tri_left = arrow_x + (avail_w - tri_w) * 0.5;
+                let tri_right = tri_left + tri_w;
+                let tri_mid = tri_left + tri_w * 0.5;
+                let tri_bottom = y + HEADER_FONT_SIZE_PT * 0.08;
+                let tri_top = tri_bottom + tri_h;
+                if arrow_ch == '▲' {
+                    let _ = writeln!(
+                        s,
+                        "{tri_left:.2} {tri_bottom:.2} m {tri_right:.2} {tri_bottom:.2} l {tri_mid:.2} {tri_top:.2} l f"
+                    );
+                } else {
+                    let _ = writeln!(
+                        s,
+                        "{tri_left:.2} {tri_top:.2} m {tri_right:.2} {tri_top:.2} l {tri_mid:.2} {tri_bottom:.2} l f"
+                    );
+                }
+            } else {
+                emit_pdf_text(&mut s, "F2", HEADER_FONT_SIZE_PT, x, y, line);
+            }
         }
         col_x += col.width_pt;
     }
@@ -1647,11 +1730,13 @@ mod tests {
         assert_eq!(owners.rows[0][1], "");
         assert_eq!(owners.rows[0][2], "555-222-3333");
         assert_eq!(owners.rows[0][4], "2, 12");
+        assert_eq!(owners.rows[0][5], "$15");
         assert_eq!(owners.rows[1][0], "Adams, Carol");
         assert_eq!(owners.rows[1][1], "✓");
+        assert_eq!(owners.rows[1][5], "($10)");
         assert_eq!(
             owners.totals_row,
-            vec!["Total (2)", "1", "", "", "3 vehicles"]
+            vec!["Total (2)", "1", "", "", "3 vehicles", "$5"]
         );
 
         let vehicles = build_report_table(ReportKind::RegisteredVehicles, &cfg, &regs, dt).unwrap();
@@ -1690,7 +1775,13 @@ mod tests {
         let vendors = build_report_table(ReportKind::RegisteredVendors, &cfg, &regs, dt).unwrap();
         assert_eq!(vendors.rows.len(), 2);
         assert_eq!(vendors.rows[0][2], "555-222-3333");
-        assert_eq!(vendors.totals_row, vec!["Total (2)", "", "", "3", ""]);
+        assert_eq!(vendors.rows[0][5], "$15");
+        assert_eq!(vendors.rows[1][5], "$15");
+        // Bob Adams has 2 booth rows, so Amt Due ($15) is counted only once.
+        assert_eq!(
+            vendors.totals_row,
+            vec!["Total (2)", "", "", "3", "", "$15"]
+        );
 
         let shirts = build_report_table(ReportKind::TShirtsOrdered, &cfg, &regs, dt).unwrap();
         assert_eq!(shirts.rows.len(), 2);
@@ -1882,5 +1973,66 @@ mod tests {
         let pdf = render_report_pdf(&paginated);
         let pdf_str = String::from_utf8_lossy(&pdf);
         assert!(pdf_str.contains("Filter applied \\226 "));
+    }
+
+    #[test]
+    fn pdf_header_renders_vector_sort_triangle_without_question_mark() {
+        let dt = LocalDateTime {
+            year: 2026,
+            month: 12,
+            day: 28,
+            hour: 20,
+            minute: 11,
+        };
+        let regs = vec![PersonRegistration {
+            person: person(
+                1,
+                "Alice",
+                "Adams",
+                true,
+                Some("5551112222"),
+                Some("alice@example.com"),
+                1500,
+            ),
+            vehicles: vec![Vehicle {
+                id: 1,
+                person_id: 1,
+                car_number: 1,
+                year: 1965,
+                make: "Ford".to_string(),
+                model: "Mustang".to_string(),
+                is_featured: true,
+            }],
+            vendor_booths: vec![],
+            tshirt_orders: vec![],
+            fees_due_cents: 1500,
+            refund_due_cents: 0,
+        }];
+
+        for dir in [SortDirection::Ascending, SortDirection::Descending] {
+            let table = build_report_table_sorted(
+                &sample_config(),
+                &regs,
+                dt,
+                ReportSort::Owners(OwnersSortColumn::Name, dir),
+            )
+            .unwrap();
+            let paginated = paginate_report(&table, PageSpec::US_LETTER_PORTRAIT);
+            assert_eq!(paginated.pages[0].sort_column_index, 0);
+            assert_eq!(paginated.pages[0].sort_direction, dir);
+            assert_eq!(
+                paginated.pages[0].wrapped_headers[0].join(" "),
+                format!("Name {}", dir.arrow())
+            );
+            let stream = build_page_content_stream(&paginated.pages[0], paginated.page_spec);
+            assert!(
+                stream.contains(" l f\n"),
+                "expected vector triangle path in PDF header stream for {dir:?}"
+            );
+            assert!(
+                !stream.contains('?'),
+                "unexpected '?' replacement character in PDF header stream for {dir:?}"
+            );
+        }
     }
 }

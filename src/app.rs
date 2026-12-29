@@ -174,7 +174,9 @@ impl ActiveFilterPopup {
 
     const fn mode(self) -> i32 {
         match self {
-            Self::Shirts(TShirtsSortColumn::AmtDue) => 1,
+            Self::Owners(OwnersSortColumn::AmtDue)
+            | Self::Vendors(VendorsSortColumn::AmtDue)
+            | Self::Shirts(TShirtsSortColumn::AmtDue) => 1,
             Self::Vehicles(VehiclesSortColumn::Year) => 2,
             Self::Vehicles(VehiclesSortColumn::Make | VehiclesSortColumn::Model) => 3,
             _ => 0,
@@ -220,6 +222,12 @@ fn sync_filter_popup_contents(window: &AppWindow, tables: &TableStates, target: 
         }
         ActiveFilterPopup::Shirts(TShirtsSortColumn::Phone) => {
             window.set_filter_yes_no_value(tables.tshirts.filter().phone.index());
+        }
+        ActiveFilterPopup::Owners(OwnersSortColumn::AmtDue) => {
+            window.set_filter_amt_due_value(tables.owners.filter().amt_due.index());
+        }
+        ActiveFilterPopup::Vendors(VendorsSortColumn::AmtDue) => {
+            window.set_filter_amt_due_value(tables.vendors.filter().amt_due.index());
         }
         ActiveFilterPopup::Shirts(TShirtsSortColumn::AmtDue) => {
             window.set_filter_amt_due_value(tables.tshirts.filter().amt_due.index());
@@ -439,6 +447,8 @@ fn sync_owners_to_window(window: &AppWindow, state: &OwnersTableState) {
             phone: row.phone_text.clone().into(),
             email: row.email_text.clone().into(),
             vehicle_numbers: row.vehicle_numbers_text.clone().into(),
+            amt_due: row.due_text.clone().into(),
+            due_overpaid: row.is_overpaid,
         })
         .collect();
     window.set_owners_rows(ModelRc::new(VecModel::from(rows)));
@@ -452,6 +462,8 @@ fn sync_owners_to_window(window: &AppWindow, state: &OwnersTableState) {
     window.set_owners_filter_phone_tooltip(f.column_tooltip(OwnersSortColumn::Phone).into());
     window.set_owners_filter_email_active(f.column_is_active(OwnersSortColumn::Email));
     window.set_owners_filter_email_tooltip(f.column_tooltip(OwnersSortColumn::Email).into());
+    window.set_owners_filter_amt_due_active(f.column_is_active(OwnersSortColumn::AmtDue));
+    window.set_owners_filter_amt_due_tooltip(f.column_tooltip(OwnersSortColumn::AmtDue).into());
 }
 
 fn sync_vehicles_to_window(window: &AppWindow, state: &VehiclesTableState) {
@@ -504,6 +516,8 @@ fn sync_vendors_to_window(window: &AppWindow, state: &VendorsTableState) {
             phone: row.phone_text.clone().into(),
             spaces: row.quantity.to_string().into(),
             description: row.description.clone().into(),
+            amt_due: row.due_text.clone().into(),
+            due_overpaid: row.is_overpaid,
         })
         .collect();
     window.set_vendors_rows(ModelRc::new(VecModel::from(rows)));
@@ -513,6 +527,8 @@ fn sync_vendors_to_window(window: &AppWindow, state: &VendorsTableState) {
     let f = state.filter();
     window.set_vendors_filter_phone_active(f.column_is_active(VendorsSortColumn::Phone));
     window.set_vendors_filter_phone_tooltip(f.column_tooltip(VendorsSortColumn::Phone).into());
+    window.set_vendors_filter_amt_due_active(f.column_is_active(VendorsSortColumn::AmtDue));
+    window.set_vendors_filter_amt_due_tooltip(f.column_tooltip(VendorsSortColumn::AmtDue).into());
 }
 
 fn sync_tshirts_to_window(window: &AppWindow, state: &TShirtsTableState) {
@@ -2540,16 +2556,29 @@ pub fn wire_app(
             if !window.get_filter_popup_visible() {
                 return;
             }
-            let Some(ActiveFilterPopup::Shirts(TShirtsSortColumn::AmtDue)) =
-                *active_filter_popup.borrow()
-            else {
+            let Some(target) = *active_filter_popup.borrow() else {
                 return;
             };
             let val = AmtDueFilter::from_index(value_idx);
             let mut state = tables.borrow_mut();
-            state.tshirts.filter_mut().amt_due = val;
-            state.tshirts.refresh();
-            sync_tshirts_to_window(&window, &state.tshirts);
+            match target {
+                ActiveFilterPopup::Owners(OwnersSortColumn::AmtDue) => {
+                    state.owners.filter_mut().amt_due = val;
+                    state.owners.refresh();
+                    sync_owners_to_window(&window, &state.owners);
+                }
+                ActiveFilterPopup::Vendors(VendorsSortColumn::AmtDue) => {
+                    state.vendors.filter_mut().amt_due = val;
+                    state.vendors.refresh();
+                    sync_vendors_to_window(&window, &state.vendors);
+                }
+                ActiveFilterPopup::Shirts(TShirtsSortColumn::AmtDue) => {
+                    state.tshirts.filter_mut().amt_due = val;
+                    state.tshirts.refresh();
+                    sync_tshirts_to_window(&window, &state.tshirts);
+                }
+                _ => return,
+            }
             window.set_filter_amt_due_value(val.index());
         });
     }

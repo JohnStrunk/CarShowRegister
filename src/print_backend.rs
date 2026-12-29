@@ -1584,6 +1584,7 @@ mod linux {
             let table = ReportTable {
                 kind: ReportKind::RegisteredOwners,
                 title: "Registered Owners".to_string(),
+                sort: ReportKind::RegisteredOwners.default_sort(),
                 filter_summary: None,
                 columns: vec![ColumnSpec {
                     label: "Owner Name",
