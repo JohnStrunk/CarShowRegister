@@ -1063,11 +1063,18 @@ export component AppWindow inherits Window {
     in property <string> tshirts-tab-label: "Shirts";
     in property <string> tshirts-tab-tooltip: "View shirt orders by person and size.";
 
+    in property <string> cards-tab-label: "Cards";
+    in property <string> cards-tab-tooltip: "Print windshield cards for registered vehicles.";
+
     in property <string> print-button-label: "Print...";
     in property <string> print-owners-tooltip: "Print the Registered Owners report in the current order.";
     in property <string> print-vehicles-tooltip: "Print the Registered Vehicles report in the current order.";
     in property <string> print-vendors-tooltip: "Print the Registered Vendors report in the current order.";
     in property <string> print-shirts-tooltip: "Print the Shirts Ordered report in the current order.";
+    in property <string> print-cards-tooltip: "Print the selected windshield cards.";
+
+    in-out property <int> cards-selection-index: 0;
+    in property <[string]> cards-selection-options: ["All", "Blank", "Featured Only", "Member Only"];
 
     in property <string> add-person-button-label: "Add Person...";
     in property <string> add-person-button-tooltip: "Add a new person registration.";
@@ -1199,6 +1206,7 @@ export component AppWindow inherits Window {
     callback filter-reset-clicked();
     callback filter-popup-closed();
     callback print-report-requested(index: int);
+    callback print-cards-requested();
 
     callback person-text-edited(field: int, value: string);
     callback person-text-blur(field: int);
@@ -1407,6 +1415,16 @@ export component AppWindow inherits Window {
                     tooltip: root.tshirts-tab-tooltip;
                     selected: root.active-tab-index == 5;
                     clicked => { root.request-tab-switch(5); }
+                    hover-changed(hovered, text, ax, ay, ah) => {
+                        root.update-tooltip(hovered, text, ax, ay, ah);
+                    }
+                }
+
+                TabHeader {
+                    text: root.cards-tab-label;
+                    tooltip: root.cards-tab-tooltip;
+                    selected: root.active-tab-index == 6;
+                    clicked => { root.request-tab-switch(6); }
                     hover-changed(hovered, text, ax, ay, ah) => {
                         root.update-tooltip(hovered, text, ax, ay, ah);
                     }
@@ -3401,6 +3419,82 @@ export component AppWindow inherits Window {
                             accessible-role: text;
                             accessible-label: root.tshirts-empty-message;
                         }
+                    }
+                }
+            }
+        }
+
+        if root.active-tab-index == 6 : VerticalLayout {
+            vertical-stretch: 1;
+            padding: 14px;
+            spacing: 12px;
+
+            HorizontalLayout {
+                spacing: 12px;
+
+                Text {
+                    text: "Cards";
+                    font-size: 20px;
+                    font-weight: 600;
+                    vertical-alignment: center;
+                }
+
+                Rectangle {
+                    horizontal-stretch: 1;
+                }
+
+                TooltipButton {
+                    text: root.print-button-label;
+                    tooltip: root.print-cards-tooltip;
+                    enabled: true;
+                    clicked => { root.print-cards-requested(); }
+                    hover-changed(hovered, text, ax, ay, ah) => {
+                        root.update-tooltip(hovered, text, ax, ay, ah);
+                    }
+                }
+            }
+
+            Rectangle {
+                vertical-stretch: 1;
+                border-width: 1px;
+                border-color: Palette.border;
+                border-radius: 4px;
+                background: Palette.control-background;
+
+                VerticalLayout {
+                    padding: 20px;
+                    spacing: 16px;
+                    alignment: start;
+
+                    HorizontalLayout {
+                        spacing: 12px;
+                        alignment: start;
+
+                        Text {
+                            text: "Cards to Print:";
+                            font-size: 14px;
+                            font-weight: 500;
+                            color: Palette.foreground;
+                            vertical-alignment: center;
+                        }
+
+                        StateDropdown {
+                            width: 180px;
+                            model: root.cards-selection-options;
+                            current-index <=> root.cards-selection-index;
+                            label: "Cards to Print";
+                            selected(idx) => {
+                                root.cards-selection-index = idx;
+                            }
+                        }
+                    }
+
+                    Text {
+                        text: "Windshield cards print in US Letter landscape orientation, one card per page. \"All\" prints one blank card first, followed by all registered vehicles in ascending car-number order. Member vehicle cards include \"Member Vehicle\" and \"Do Not Judge\".";
+                        font-size: 13px;
+                        color: Palette.foreground;
+                        opacity: 0.78;
+                        wrap: word-wrap;
                     }
                 }
             }

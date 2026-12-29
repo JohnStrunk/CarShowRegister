@@ -52,6 +52,13 @@ impl SystemDialogs for StubDialogs {
     ) -> Result<car_show_register::print_backend::PrintOutcome, String> {
         Ok(car_show_register::print_backend::PrintOutcome::Printed)
     }
+
+    fn print_cards(
+        &self,
+        _deck: &car_show_register::cards::WindshieldCardDeck,
+    ) -> Result<car_show_register::print_backend::PrintOutcome, String> {
+        Ok(car_show_register::print_backend::PrintOutcome::Printed)
+    }
 }
 
 type SoftwarePlatformState = (Rc<MinimalSoftwareWindow>, Rc<Cell<Duration>>);

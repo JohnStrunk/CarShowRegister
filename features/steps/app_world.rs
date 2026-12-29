@@ -3,6 +3,7 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 use car_show_register::app::{AppController, AppWindow, wire_app};
+use car_show_register::cards::WindshieldCardDeck;
 use car_show_register::dialogs::{DialogMode, FileFilter, SystemDialogs};
 use car_show_register::print_backend::PrintOutcome;
 use car_show_register::registration::{PersonRegistration, ShowPrices};
@@ -37,6 +38,7 @@ pub struct FakeDialogs {
     pub calls: RefCell<Vec<RecordedDialogCall>>,
     pub errors: RefCell<Vec<String>>,
     pub printed_reports: RefCell<Vec<PaginatedReport>>,
+    pub printed_cards: RefCell<Vec<WindshieldCardDeck>>,
     pub next_print_result: RefCell<Result<PrintOutcome, String>>,
 }
 
@@ -48,6 +50,7 @@ impl Default for FakeDialogs {
             calls: RefCell::new(Vec::new()),
             errors: RefCell::new(Vec::new()),
             printed_reports: RefCell::new(Vec::new()),
+            printed_cards: RefCell::new(Vec::new()),
             next_print_result: RefCell::new(Ok(PrintOutcome::Printed)),
         }
     }
@@ -78,6 +81,11 @@ impl SystemDialogs for FakeDialogs {
         self.printed_reports.borrow_mut().push(report.clone());
         self.next_print_result.borrow().clone()
     }
+
+    fn print_cards(&self, deck: &WindshieldCardDeck) -> Result<PrintOutcome, String> {
+        self.printed_cards.borrow_mut().push(deck.clone());
+        self.next_print_result.borrow().clone()
+    }
 }
 
 pub struct AppWorld {
@@ -104,6 +112,7 @@ pub struct AppWorld {
     pub exit_completed: bool,
     pub last_hovered_label: Option<String>,
     pub last_report: Option<PaginatedReport>,
+    pub last_cards: Option<WindshieldCardDeck>,
 }
 
 impl Default for AppWorld {
@@ -132,6 +141,7 @@ impl Default for AppWorld {
             exit_completed: false,
             last_hovered_label: None,
             last_report: None,
+            last_cards: None,
         }
     }
 }

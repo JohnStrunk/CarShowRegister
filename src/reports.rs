@@ -402,6 +402,13 @@ impl PageSpec {
         margin_pt: DEFAULT_MARGIN_PT,
     };
 
+    /// US Letter (`11.0" x 8.5"`), Landscape orientation, `0.5"` margins on all sides.
+    pub const US_LETTER_LANDSCAPE: Self = Self {
+        width_pt: US_LETTER_HEIGHT_PT,
+        height_pt: US_LETTER_WIDTH_PT,
+        margin_pt: DEFAULT_MARGIN_PT,
+    };
+
     /// Printable width inside left and right margins.
     pub fn content_width_pt(self) -> f32 {
         (self.width_pt - 2.0 * self.margin_pt).max(1.0)
@@ -1131,7 +1138,7 @@ pub fn paginate_report(table: &ReportTable, page_spec: PageSpec) -> PaginatedRep
 // Pure-Rust PDF 1.4 vector generator (used for Linux/macOS native printing)
 // ============================================================================
 
-fn pdf_escape_winansi(text: &str) -> String {
+pub(crate) fn pdf_escape_winansi(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     for ch in text.chars() {
         match ch {

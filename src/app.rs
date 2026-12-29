@@ -3,6 +3,7 @@ use std::rc::Rc;
 
 use slint::{ComponentHandle, Model, ModelRc, VecModel};
 
+use crate::cards::{CardSelection, build_windshield_cards};
 use crate::config_form::{ConfigField, ConfigFormState, DatePickerState, DatePickerTarget};
 use crate::date_util::{CalendarDate, today_utc};
 use crate::dialogs::{SystemDialogs, database_file_filters};
@@ -421,6 +422,7 @@ fn tab_label(index: i32) -> Option<&'static str> {
         3 => Some("Vehicles"),
         4 => Some("Vendors"),
         5 => Some("Shirts"),
+        6 => Some("Cards"),
         _ => None,
     }
 }
@@ -803,6 +805,7 @@ fn activate_database(
     window.set_active_database_path(display_path.into());
     window.set_active_tab_index(0);
     window.set_active_tab_label("Configuration".into());
+    window.set_cards_selection_index(0);
     window.set_filter_popup_visible(false);
     window.set_filter_popup_table(-1);
     window.set_filter_popup_column(-1);
@@ -845,6 +848,7 @@ fn reset_to_launch(
     window.set_active_database_path("".into());
     window.set_active_tab_index(0);
     window.set_active_tab_label("Configuration".into());
+    window.set_cards_selection_index(0);
     window.set_filter_popup_visible(false);
     window.set_filter_popup_table(-1);
     window.set_filter_popup_column(-1);
@@ -2754,6 +2758,54 @@ pub fn wire_app(
 
             let paginated = paginate_report(&table, PageSpec::US_LETTER_PORTRAIT);
             if let Err(err) = dialogs.print_report(&paginated) {
+                dialogs.show_error(&err);
+            }
+        });
+    }
+
+    {
+        let window_weak = window.as_weak();
+        let active_db = active_db.clone();
+        let dialogs = dialogs.clone();
+        window.on_print_cards_requested(move || {
+            let selection = window_weak
+                .upgrade()
+                .and_then(|w| CardSelection::from_index(w.get_cards_selection_index()))
+                .unwrap_or(CardSelection::All);
+
+            let borrow = active_db.borrow();
+            let Some(db) = borrow.as_ref() else {
+                return;
+            };
+            let config = match get_show_config(db) {
+                Ok(cfg) => cfg,
+                Err(err) => {
+                    dialogs.show_error(&format!("Could not load show details: {err}"));
+                    return;
+                }
+            };
+            let regs = match list_people(db) {
+                Ok(people) => people,
+                Err(err) => {
+                    dialogs.show_error(&format!("Could not load registrations: {err}"));
+                    return;
+                }
+            };
+            drop(borrow);
+
+            let deck = build_windshield_cards(&config, &regs, selection);
+            if deck.cards.is_empty() {
+                if let Some(window) = window_weak.upgrade() {
+                    show_error_modal_titled(
+                        &window,
+                        "No Cards to Print",
+                        "There are no matching cards to print.".to_string(),
+                    );
+                }
+                return;
+            }
+
+            if let Err(err) = dialogs.print_cards(&deck) {
                 dialogs.show_error(&err);
             }
         });

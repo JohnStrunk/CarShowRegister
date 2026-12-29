@@ -24,6 +24,7 @@ fn tooltip_is_visible(app: &AppWorld) {
             "Sort by total shirts ordered.".to_string()
         }
         "Shirts" => window.get_tshirts_tab_tooltip().to_string(),
+        "Cards" => window.get_cards_tab_tooltip().to_string(),
         "Add Person..." => window.get_add_person_button_tooltip().to_string(),
         "Name" => "Sort by person name (Last, First).".to_string(),
         "Member" => "Sort by club membership status.".to_string(),
@@ -39,6 +40,7 @@ fn tooltip_is_visible(app: &AppWorld) {
             3 => window.get_print_vehicles_tooltip().to_string(),
             4 => window.get_print_vendors_tooltip().to_string(),
             5 => window.get_print_shirts_tooltip().to_string(),
+            6 => window.get_print_cards_tooltip().to_string(),
             other => panic!("unexpected active tab {other} for Print... tooltip"),
         },
         other => panic!("unexpected hovered button label '{other}'"),

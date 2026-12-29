@@ -3,13 +3,14 @@ use rstest_bdd_macros::then;
 
 use crate::steps::app_world::AppWorld;
 
-const TAB_ORDER: [&str; 6] = [
+const TAB_ORDER: [&str; 7] = [
     "Configuration",
     "People",
     "Owners",
     "Vehicles",
     "Vendors",
     "Shirts",
+    "Cards",
 ];
 
 #[then("the main screen shall display the \"{label}\" tab at index {index:i32}")]

@@ -1,6 +1,7 @@
 use std::path::PathBuf;
 
-use crate::print_backend::{PrintOutcome, print_report_native};
+use crate::cards::WindshieldCardDeck;
+use crate::print_backend::{PrintOutcome, print_cards_native, print_report_native};
 use crate::reports::PaginatedReport;
 
 /// Display name for the primary SQLite database file filter.
@@ -59,6 +60,9 @@ pub trait SystemDialogs {
 
     /// Opens the native OS print dialog for the paginated report.
     fn print_report(&self, report: &PaginatedReport) -> Result<PrintOutcome, String>;
+
+    /// Opens the native OS print dialog for the windshield card deck.
+    fn print_cards(&self, deck: &WindshieldCardDeck) -> Result<PrintOutcome, String>;
 }
 
 /// Production dialog adapter backed by `rfd` and native print backends.
@@ -95,5 +99,9 @@ impl SystemDialogs for NativeDialogs {
 
     fn print_report(&self, report: &PaginatedReport) -> Result<PrintOutcome, String> {
         print_report_native(report)
+    }
+
+    fn print_cards(&self, deck: &WindshieldCardDeck) -> Result<PrintOutcome, String> {
+        print_cards_native(deck)
     }
 }

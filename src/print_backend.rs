@@ -1,5 +1,6 @@
 //! Native cross-platform print dialog and report rendering backends.
 
+use crate::cards::WindshieldCardDeck;
 use crate::reports::PaginatedReport;
 
 /// Outcome of invoking the operating system's native print dialog.
@@ -19,9 +20,22 @@ pub fn print_report_native(report: &PaginatedReport) -> Result<PrintOutcome, Str
     platform_print_report(report)
 }
 
+/// Launches the platform native print dialog and prints `deck` if confirmed.
+pub fn print_cards_native(deck: &WindshieldCardDeck) -> Result<PrintOutcome, String> {
+    if deck.cards.is_empty() {
+        return Err("There are no matching cards to print.".to_string());
+    }
+    platform_print_cards(deck)
+}
+
 #[cfg(target_os = "windows")]
 fn platform_print_report(report: &PaginatedReport) -> Result<PrintOutcome, String> {
     win32::print_report_win32(report)
+}
+
+#[cfg(target_os = "windows")]
+fn platform_print_cards(deck: &WindshieldCardDeck) -> Result<PrintOutcome, String> {
+    win32::print_cards_win32(deck)
 }
 
 #[cfg(target_os = "linux")]
@@ -29,13 +43,28 @@ fn platform_print_report(report: &PaginatedReport) -> Result<PrintOutcome, Strin
     linux::print_report_linux(report)
 }
 
+#[cfg(target_os = "linux")]
+fn platform_print_cards(deck: &WindshieldCardDeck) -> Result<PrintOutcome, String> {
+    linux::print_cards_linux(deck)
+}
+
 #[cfg(target_os = "macos")]
 fn platform_print_report(report: &PaginatedReport) -> Result<PrintOutcome, String> {
     macos::print_report_macos(report)
 }
 
+#[cfg(target_os = "macos")]
+fn platform_print_cards(deck: &WindshieldCardDeck) -> Result<PrintOutcome, String> {
+    macos::print_cards_macos(deck)
+}
+
 #[cfg(not(any(target_os = "windows", target_os = "linux", target_os = "macos")))]
 fn platform_print_report(_report: &PaginatedReport) -> Result<PrintOutcome, String> {
+    Err("Native printing is not supported on this operating system.".to_string())
+}
+
+#[cfg(not(any(target_os = "windows", target_os = "linux", target_os = "macos")))]
+fn platform_print_cards(_deck: &WindshieldCardDeck) -> Result<PrintOutcome, String> {
     Err("Native printing is not supported on this operating system.".to_string())
 }
 
@@ -48,13 +77,17 @@ mod win32 {
     use std::ffi::c_void;
     use std::ptr;
 
+    use crate::cards::{
+        REGISTRATION_BOX_HEADING, WindshieldCard, WindshieldCardDeck, fit_serif_font_size_pt,
+        layout as card_layout,
+    };
     use crate::print_backend::PrintOutcome;
     use crate::reports::{
         BODY_FONT_SIZE_PT, BODY_LINE_HEIGHT_PT, BODY_PADDING_Y_PT, CELL_PADDING_X_PT,
         FILTER_FONT_SIZE_PT, FILTER_LINE_HEIGHT_PT, FOOTER_AREA_HEIGHT_PT, FOOTER_FONT_SIZE_PT,
         HEADER_FONT_SIZE_PT, HEADER_LINE_HEIGHT_PT, HEADER_PADDING_Y_PT, HEADER_TOTALS_FILL_RGB,
-        PaginatedReport, ReportPage, TITLE_BLOCK_HEIGHT_PT, TITLE_FONT_SIZE_PT, TextAlign,
-        row_fill_rgb,
+        PageSpec, PaginatedReport, ReportPage, TITLE_BLOCK_HEIGHT_PT, TITLE_FONT_SIZE_PT,
+        TextAlign, row_fill_rgb,
     };
 
     type Handle = *mut c_void;
@@ -80,6 +113,7 @@ mod win32 {
     const DM_ORIENTATION: Dword = 0x0000_0001;
     const DM_PAPERSIZE: Dword = 0x0000_0002;
     const DMORIENT_PORTRAIT: Short = 1;
+    const DMORIENT_LANDSCAPE: Short = 2;
     const DMPAPER_LETTER: Short = 1;
 
     const LOGPIXELSX: Int = 88;
@@ -284,7 +318,7 @@ mod win32 {
         }
     }
 
-    fn create_letter_portrait_devmode() -> Hglobal {
+    fn create_letter_devmode(orientation: Short) -> Hglobal {
         let size = std::mem::size_of::<DevModeW>();
         // SAFETY: Allocates zero-initialized moveable global memory for `DEVMODEW`.
         let hmem = unsafe { GlobalAlloc(GHND, size) };
@@ -298,12 +332,20 @@ mod win32 {
             unsafe {
                 (*ptr_raw).dm_size = size as u16;
                 (*ptr_raw).dm_fields = DM_ORIENTATION | DM_PAPERSIZE;
-                (*ptr_raw).dm_orientation = DMORIENT_PORTRAIT;
+                (*ptr_raw).dm_orientation = orientation;
                 (*ptr_raw).dm_paper_size = DMPAPER_LETTER;
                 GlobalUnlock(hmem);
             }
         }
         hmem
+    }
+
+    fn create_letter_portrait_devmode() -> Hglobal {
+        create_letter_devmode(DMORIENT_PORTRAIT)
+    }
+
+    fn create_letter_landscape_devmode() -> Hglobal {
+        create_letter_devmode(DMORIENT_LANDSCAPE)
     }
 
     fn pt_to_px_x(pt: f32, dpi_x: f32, phys_offset_x: f32) -> i32 {
@@ -345,6 +387,104 @@ mod win32 {
             return Err("Failed to create printer font.".to_string());
         }
         Ok(GdiObjGuard(hfont))
+    }
+
+    fn make_serif_font(
+        pt: f32,
+        dpi_y: f32,
+        bold: bool,
+        escapement_tenths_deg: i32,
+    ) -> Result<GdiObjGuard, String> {
+        let height = -((pt * dpi_y / 72.0).round().max(1.0) as i32);
+        let weight = if bold { FW_BOLD } else { FW_NORMAL };
+        let face = to_wide("Times New Roman");
+        // SAFETY: `face` is a valid null-terminated UTF-16 string.
+        let hfont = unsafe {
+            CreateFontW(
+                height,
+                0,
+                escapement_tenths_deg,
+                escapement_tenths_deg,
+                weight,
+                0,
+                0,
+                0,
+                DEFAULT_CHARSET,
+                OUT_DEFAULT_PRECIS,
+                CLIP_DEFAULT_PRECIS,
+                CLEARTYPE_QUALITY,
+                DEFAULT_PITCH,
+                face.as_ptr(),
+            )
+        };
+        if hfont.is_null() {
+            return Err("Failed to create printer serif font.".to_string());
+        }
+        Ok(GdiObjGuard(hfont))
+    }
+
+    fn draw_centered_text_baseline(hdc: Hdc, center_x_px: i32, baseline_y_px: i32, text: &str) {
+        if text.is_empty() {
+            return;
+        }
+        let w = measure_text_px(hdc, text);
+        // Estimate baseline-to-top using text extent height * 0.80.
+        let wide: Vec<u16> = text.encode_utf16().collect();
+        let mut sz = Size { cx: 0, cy: 0 };
+        // SAFETY: `hdc` is valid and `wide`/`sz` are valid pointers.
+        unsafe {
+            GetTextExtentPoint32W(hdc, wide.as_ptr(), wide.len() as i32, &mut sz);
+        }
+        let top_y_px = baseline_y_px - ((sz.cy as f32) * 0.80).round() as i32;
+        let x_px = center_x_px - w / 2;
+        // SAFETY: `hdc` is valid and `wide` is live for the call.
+        unsafe {
+            TextOutW(hdc, x_px, top_y_px, wide.as_ptr(), wide.len() as i32);
+        }
+    }
+
+    fn draw_text_baseline(hdc: Hdc, x_px: i32, baseline_y_px: i32, text: &str) {
+        if text.is_empty() {
+            return;
+        }
+        let wide: Vec<u16> = text.encode_utf16().collect();
+        let mut sz = Size { cx: 0, cy: 0 };
+        // SAFETY: `hdc` is valid and `wide`/`sz` are valid pointers.
+        unsafe {
+            GetTextExtentPoint32W(hdc, wide.as_ptr(), wide.len() as i32, &mut sz);
+        }
+        let top_y_px = baseline_y_px - ((sz.cy as f32) * 0.80).round() as i32;
+        // SAFETY: `hdc` is valid and `wide` is live for the call.
+        unsafe {
+            TextOutW(hdc, x_px, top_y_px, wide.as_ptr(), wide.len() as i32);
+        }
+    }
+
+    fn draw_rect_outline(
+        hdc: Hdc,
+        left: i32,
+        top: i32,
+        right: i32,
+        bottom: i32,
+        width_px: i32,
+        color: ColorRef,
+    ) {
+        // SAFETY: Creating, selecting, drawing with, and deleting a temporary pen on `hdc`.
+        unsafe {
+            let pen = CreatePen(PS_SOLID, width_px.max(1), color);
+            if pen.is_null() {
+                return;
+            }
+            let old_pen = SelectObject(hdc, pen);
+            let mut prev = Point { x: 0, y: 0 };
+            MoveToEx(hdc, left, top, &mut prev);
+            LineTo(hdc, right, top);
+            LineTo(hdc, right, bottom);
+            LineTo(hdc, left, bottom);
+            LineTo(hdc, left, top);
+            SelectObject(hdc, old_pen);
+            DeleteObject(pen);
+        }
     }
 
     fn draw_aligned_text(
@@ -779,6 +919,353 @@ mod win32 {
 
         Ok(PrintOutcome::Printed)
     }
+
+    fn render_card_page(
+        hdc: Hdc,
+        card: &WindshieldCard,
+        _spec: PageSpec,
+        metrics: DeviceMetrics,
+    ) -> Result<(), String> {
+        let DeviceMetrics {
+            dpi_x,
+            dpi_y,
+            phys_offset_x,
+            phys_offset_y,
+        } = metrics;
+
+        let border_px = (card_layout::BOX_BORDER_PT * dpi_y / 72.0).round().max(1.0) as i32;
+        let line_px = (card_layout::FIELD_LINE_WIDTH_PT * dpi_y / 72.0)
+            .round()
+            .max(1.0) as i32;
+
+        // SAFETY: `hdc` is an active printer DC inside StartPage/EndPage.
+        unsafe {
+            SetBkMode(hdc, TRANSPARENT);
+            SetTextColor(hdc, rgb(0, 0, 0));
+        }
+
+        // 1. Optional show title (top-left, bold serif)
+        if let Some(ref show_name) = card.show_name {
+            let size = fit_serif_font_size_pt(
+                show_name,
+                card_layout::TITLE_FONT_SIZE_PT,
+                card_layout::TITLE_MAX_WIDTH_PT,
+                true,
+            );
+            let font = make_serif_font(size, dpi_y, true, 0)?;
+            // SAFETY: Restores previous font before `font` is dropped.
+            unsafe {
+                let prev = SelectObject(hdc, font.0);
+                draw_text_baseline(
+                    hdc,
+                    pt_to_px_x(card_layout::TITLE_X_PT, dpi_x, phys_offset_x),
+                    pt_to_px_y(card_layout::TITLE_BASELINE_Y_PT, dpi_y, phys_offset_y),
+                    show_name,
+                );
+                SelectObject(hdc, prev);
+            }
+        }
+
+        // 2. Bordered registration number box
+        let box_left_px = pt_to_px_x(card_layout::BOX_LEFT_PT, dpi_x, phys_offset_x);
+        let box_right_px = pt_to_px_x(card_layout::BOX_RIGHT_PT, dpi_x, phys_offset_x);
+        let box_top_px = pt_to_px_y(card_layout::BOX_TOP_PT, dpi_y, phys_offset_y);
+        let box_bottom_px = pt_to_px_y(card_layout::BOX_BOTTOM_PT, dpi_y, phys_offset_y);
+        let box_center_x_px = (box_left_px + box_right_px) / 2;
+
+        draw_rect_outline(
+            hdc,
+            box_left_px,
+            box_top_px,
+            box_right_px,
+            box_bottom_px,
+            border_px,
+            rgb(0, 0, 0),
+        );
+
+        let heading_font = make_serif_font(card_layout::BOX_HEADING_FONT_SIZE_PT, dpi_y, true, 0)?;
+        // SAFETY: Restores previous font before `heading_font` is dropped.
+        unsafe {
+            let prev = SelectObject(hdc, heading_font.0);
+            draw_centered_text_baseline(
+                hdc,
+                box_center_x_px,
+                pt_to_px_y(card_layout::BOX_HEADING_BASELINE_Y_PT, dpi_y, phys_offset_y),
+                REGISTRATION_BOX_HEADING,
+            );
+            SelectObject(hdc, prev);
+        }
+
+        // 3. Car number inside box
+        if let Some(car_number) = card.car_number {
+            let car_str = car_number.to_string();
+            let car_size = fit_serif_font_size_pt(
+                &car_str,
+                card_layout::CAR_NUMBER_FONT_SIZE_PT,
+                card_layout::CAR_NUMBER_MAX_WIDTH_PT,
+                false,
+            );
+            let car_y_pt = if card.show_member_text() {
+                card_layout::CAR_NUMBER_BASELINE_Y_MEMBER_PT
+            } else {
+                card_layout::CAR_NUMBER_BASELINE_Y_STD_PT
+            };
+            let car_font = make_serif_font(car_size, dpi_y, false, 0)?;
+            // SAFETY: Restores previous font before `car_font` is dropped.
+            unsafe {
+                let prev = SelectObject(hdc, car_font.0);
+                draw_centered_text_baseline(
+                    hdc,
+                    box_center_x_px,
+                    pt_to_px_y(car_y_pt, dpi_y, phys_offset_y),
+                    &car_str,
+                );
+                SelectObject(hdc, prev);
+            }
+        }
+
+        // 4. Member markings (`Do Not Judge` inside box, `Member Vehicle` below box)
+        if let Some(note) = card.registration_box_note() {
+            let note_size = fit_serif_font_size_pt(
+                note,
+                card_layout::DO_NOT_JUDGE_FONT_SIZE_PT,
+                card_layout::CAR_NUMBER_MAX_WIDTH_PT,
+                true,
+            );
+            let note_font = make_serif_font(note_size, dpi_y, true, 0)?;
+            // SAFETY: Restores previous font before `note_font` is dropped.
+            unsafe {
+                let prev = SelectObject(hdc, note_font.0);
+                draw_centered_text_baseline(
+                    hdc,
+                    box_center_x_px,
+                    pt_to_px_y(
+                        card_layout::DO_NOT_JUDGE_BASELINE_Y_PT,
+                        dpi_y,
+                        phys_offset_y,
+                    ),
+                    note,
+                );
+                SelectObject(hdc, prev);
+            }
+        }
+
+        if let Some(banner) = card.member_banner() {
+            let banner_font =
+                make_serif_font(card_layout::MEMBER_BANNER_FONT_SIZE_PT, dpi_y, true, 0)?;
+            // SAFETY: Restores previous font before `banner_font` is dropped.
+            unsafe {
+                let prev = SelectObject(hdc, banner_font.0);
+                draw_centered_text_baseline(
+                    hdc,
+                    pt_to_px_x(card_layout::MEMBER_BANNER_CENTER_X_PT, dpi_x, phys_offset_x),
+                    pt_to_px_y(
+                        card_layout::MEMBER_BANNER_BASELINE_Y_PT,
+                        dpi_y,
+                        phys_offset_y,
+                    ),
+                    banner,
+                );
+                SelectObject(hdc, prev);
+            }
+        }
+
+        // 5. Rotated owner name starting at the lower-left 0.5" margin (90° CCW, bottom-to-top)
+        if let Some(ref owner) = card.person_name {
+            let owner_size = fit_serif_font_size_pt(
+                owner,
+                card_layout::OWNER_NAME_FONT_SIZE_PT,
+                card_layout::OWNER_NAME_MAX_SPAN_PT,
+                false,
+            );
+            let owner_font = make_serif_font(owner_size, dpi_y, false, 900)?;
+            let wide: Vec<u16> = owner.encode_utf16().collect();
+            let x_px = pt_to_px_x(card_layout::OWNER_NAME_LEFT_X_PT, dpi_x, phys_offset_x);
+            let start_y_px = pt_to_px_y(card_layout::OWNER_NAME_BOTTOM_Y_PT, dpi_y, phys_offset_y);
+            // SAFETY: Restores previous font before `owner_font` is dropped.
+            unsafe {
+                let prev = SelectObject(hdc, owner_font.0);
+                TextOutW(hdc, x_px, start_y_px, wide.as_ptr(), wide.len() as i32);
+                SelectObject(hdc, prev);
+            }
+        }
+
+        // 6. Bottom labeled underlined fields
+        let label_font = make_serif_font(card_layout::FIELD_LABEL_FONT_SIZE_PT, dpi_y, true, 0)?;
+        let label_x_px = pt_to_px_x(card_layout::FIELD_LABEL_X_PT, dpi_x, phys_offset_x);
+        let line_end_x_px = pt_to_px_x(card_layout::FIELD_LINE_END_X_PT, dpi_x, phys_offset_x);
+        let fields = [
+            (
+                "YEAR/MAKE:",
+                card_layout::YEAR_MAKE_Y_PT,
+                card_layout::YEAR_MAKE_LINE_START_X_PT,
+                card.year_make.as_deref(),
+            ),
+            (
+                "MODEL:",
+                card_layout::MODEL_Y_PT,
+                card_layout::MODEL_LINE_START_X_PT,
+                card.model.as_deref(),
+            ),
+            (
+                "CITY:",
+                card_layout::CITY_Y_PT,
+                card_layout::CITY_LINE_START_X_PT,
+                card.city_state.as_deref(),
+            ),
+        ];
+
+        for (label, y_top_pt, line_start_x_pt, value_opt) in fields {
+            let y_px = pt_to_px_y(y_top_pt, dpi_y, phys_offset_y);
+            let line_start_x_px = pt_to_px_x(line_start_x_pt, dpi_x, phys_offset_x);
+            // SAFETY: Restores previous font before next iteration or drop.
+            unsafe {
+                let prev = SelectObject(hdc, label_font.0);
+                draw_text_baseline(hdc, label_x_px, y_px, label);
+                SelectObject(hdc, prev);
+            }
+            draw_hline(
+                hdc,
+                line_start_x_px,
+                line_end_x_px,
+                y_px,
+                line_px,
+                rgb(0, 0, 0),
+            );
+
+            if let Some(value) = value_opt {
+                let max_w_pt = card_layout::FIELD_LINE_END_X_PT - line_start_x_pt - 8.0;
+                let val_size = fit_serif_font_size_pt(
+                    value,
+                    card_layout::FIELD_VALUE_FONT_SIZE_PT,
+                    max_w_pt,
+                    false,
+                );
+                let val_font = make_serif_font(val_size, dpi_y, false, 0)?;
+                let val_baseline_px = pt_to_px_y(
+                    y_top_pt - card_layout::FIELD_VALUE_GAP_PT,
+                    dpi_y,
+                    phys_offset_y,
+                );
+                // SAFETY: Restores previous font before `val_font` is dropped.
+                unsafe {
+                    let prev = SelectObject(hdc, val_font.0);
+                    draw_text_baseline(
+                        hdc,
+                        pt_to_px_x(line_start_x_pt + 4.0, dpi_x, phys_offset_x),
+                        val_baseline_px,
+                        value,
+                    );
+                    SelectObject(hdc, prev);
+                }
+            }
+        }
+
+        Ok(())
+    }
+
+    pub fn print_cards_win32(deck: &WindshieldCardDeck) -> Result<PrintOutcome, String> {
+        let initial_devmode = create_letter_landscape_devmode();
+        let mut pd = PrintDlgW {
+            l_struct_size: std::mem::size_of::<PrintDlgW>() as Dword,
+            hwnd_owner: ptr::null_mut(),
+            h_dev_mode: initial_devmode,
+            h_dev_names: ptr::null_mut(),
+            h_dc: ptr::null_mut(),
+            flags: PD_RETURNDC | PD_NOPAGENUMS | PD_NOSELECTION,
+            n_from_page: 1,
+            n_to_page: deck.cards.len().min(u16::MAX as usize) as u16,
+            n_min_page: 1,
+            n_max_page: deck.cards.len().min(u16::MAX as usize) as u16,
+            n_copies: 1,
+            h_instance: ptr::null_mut(),
+            l_cust_data: 0,
+            lpfn_print_hook: None,
+            lpfn_setup_hook: None,
+            lp_print_template_name: ptr::null(),
+            lp_setup_template_name: ptr::null(),
+            h_print_template: ptr::null_mut(),
+            h_setup_template: ptr::null_mut(),
+        };
+
+        // SAFETY: `pd` has accurate `l_struct_size` and valid fields.
+        let ok = unsafe { PrintDlgW(&mut pd) };
+        let _dev_mode_guard = GlobalGuard(pd.h_dev_mode);
+        let _dev_names_guard = GlobalGuard(pd.h_dev_names);
+
+        if ok == 0 {
+            // SAFETY: Safe query immediately after `PrintDlgW` returned 0.
+            let err_code = unsafe { CommDlgExtendedError() };
+            if err_code == 0 {
+                return Ok(PrintOutcome::Cancelled);
+            }
+            return Err(format!(
+                "Could not open the print dialog (error 0x{err_code:X})."
+            ));
+        }
+
+        if pd.h_dc.is_null() {
+            return Err("The print dialog did not return a printer device context.".to_string());
+        }
+        let hdc_guard = DcGuard(pd.h_dc);
+        let hdc = hdc_guard.0;
+
+        // SAFETY: `hdc` is a valid printer DC.
+        let metrics = unsafe {
+            DeviceMetrics {
+                dpi_x: GetDeviceCaps(hdc, LOGPIXELSX).max(72) as f32,
+                dpi_y: GetDeviceCaps(hdc, LOGPIXELSY).max(72) as f32,
+                phys_offset_x: GetDeviceCaps(hdc, PHYSICALOFFSETX).max(0) as f32,
+                phys_offset_y: GetDeviceCaps(hdc, PHYSICALOFFSETY).max(0) as f32,
+            }
+        };
+
+        let doc_name = to_wide(&deck.title);
+        let doc_info = DocInfoW {
+            cb_size: std::mem::size_of::<DocInfoW>() as Int,
+            lpsz_doc_name: doc_name.as_ptr(),
+            lpsz_output: ptr::null(),
+            lpsz_datatype: ptr::null(),
+            fw_type: 0,
+        };
+
+        // SAFETY: `hdc` and `doc_info` (with live `doc_name`) are valid for `StartDocW`.
+        if unsafe { StartDocW(hdc, &doc_info) } <= 0 {
+            return Err("Failed to start the print job.".to_string());
+        }
+
+        for (idx, card) in deck.cards.iter().enumerate() {
+            // SAFETY: Inside an active `StartDocW` session.
+            if unsafe { StartPage(hdc) } <= 0 {
+                unsafe {
+                    AbortDoc(hdc);
+                }
+                return Err(format!("Failed to start card page {}.", idx + 1));
+            }
+
+            if let Err(err) = render_card_page(hdc, card, deck.page_spec, metrics) {
+                unsafe {
+                    AbortDoc(hdc);
+                }
+                return Err(err);
+            }
+
+            // SAFETY: Matches the preceding `StartPage` call.
+            if unsafe { EndPage(hdc) } <= 0 {
+                unsafe {
+                    AbortDoc(hdc);
+                }
+                return Err(format!("Failed to finish card page {}.", idx + 1));
+            }
+        }
+
+        // SAFETY: Matches the preceding `StartDocW` call.
+        if unsafe { EndDoc(hdc) } <= 0 {
+            return Err("Failed to finish the print job.".to_string());
+        }
+
+        Ok(PrintOutcome::Printed)
+    }
 }
 
 // ============================================================================
@@ -802,6 +1289,7 @@ mod linux {
     use zbus::proxy::{Builder as ProxyBuilder, CacheProperties, SignalStream};
     use zbus::{Connection, Fd, OwnedObjectPath, OwnedVariant, Proxy, Variant};
 
+    use crate::cards::{WindshieldCardDeck, render_cards_pdf};
     use crate::print_backend::PrintOutcome;
     use crate::reports::{PaginatedReport, render_report_pdf};
 
@@ -886,9 +1374,12 @@ mod linux {
         }
     }
 
-    fn default_print_settings<'a>() -> HashMap<&'a str, Variant<'a>> {
+    fn default_print_settings<'a>(landscape: bool) -> HashMap<&'a str, Variant<'a>> {
         let mut settings = HashMap::new();
-        settings.insert("orientation", Variant::from("portrait"));
+        settings.insert(
+            "orientation",
+            Variant::from(if landscape { "landscape" } else { "portrait" }),
+        );
         settings
     }
 
@@ -956,6 +1447,7 @@ mod linux {
         conn: &Connection,
         portal: &Proxy<'_>,
         title: &str,
+        landscape: bool,
     ) -> Result<Option<u32>, String> {
         let prepare_token = unique_token("prepare");
         let pre_subscribed = pre_subscribe_for_token(conn, &prepare_token).await?;
@@ -970,7 +1462,7 @@ mod linux {
                 &(
                     "",
                     title,
-                    default_print_settings(),
+                    default_print_settings(landscape),
                     default_letter_page_setup(),
                     prepare_opts,
                 ),
@@ -1015,9 +1507,11 @@ mod linux {
         }
     }
 
-    async fn print_report_on_connection(
+    async fn print_pdf_on_connection(
         conn: &Connection,
-        report: &PaginatedReport,
+        title: &str,
+        landscape: bool,
+        pdf_bytes: Vec<u8>,
         temp_dir: &Path,
     ) -> Result<PrintOutcome, String> {
         let portal: Proxy<'_> = ProxyBuilder::new(conn)
@@ -1029,15 +1523,23 @@ mod linux {
             .await
             .map_err(|e| format!("Desktop print portal is unavailable: {e}"))?;
 
-        let Some(token) = prepare_print_dialog(conn, &portal, report.title.as_str()).await? else {
+        let Some(token) = prepare_print_dialog(conn, &portal, title, landscape).await? else {
             return Ok(PrintOutcome::Cancelled);
         };
 
-        let pdf_bytes = render_report_pdf(report);
         let temp_pdf = write_temp_pdf_in(temp_dir, &pdf_bytes)?;
         drop(pdf_bytes);
 
-        submit_print_job(conn, &portal, report.title.as_str(), token, &temp_pdf).await
+        submit_print_job(conn, &portal, title, token, &temp_pdf).await
+    }
+
+    async fn print_report_on_connection(
+        conn: &Connection,
+        report: &PaginatedReport,
+        temp_dir: &Path,
+    ) -> Result<PrintOutcome, String> {
+        let pdf_bytes = render_report_pdf(report);
+        print_pdf_on_connection(conn, report.title.as_str(), false, pdf_bytes, temp_dir).await
     }
 
     pub fn print_report_linux(report: &PaginatedReport) -> Result<PrintOutcome, String> {
@@ -1047,6 +1549,17 @@ mod linux {
                 .await
                 .map_err(|e| format!("Failed to connect to desktop session bus: {e}"))?;
             print_report_on_connection(&conn, report, &temp_dir).await
+        })
+    }
+
+    pub fn print_cards_linux(deck: &WindshieldCardDeck) -> Result<PrintOutcome, String> {
+        let temp_dir = std::env::temp_dir();
+        let pdf_bytes = render_cards_pdf(deck);
+        zbus::block_on(async {
+            let conn = Connection::session()
+                .await
+                .map_err(|e| format!("Failed to connect to desktop session bus: {e}"))?;
+            print_pdf_on_connection(&conn, deck.title.as_str(), true, pdf_bytes, &temp_dir).await
         })
     }
 
@@ -1586,23 +2099,25 @@ mod macos {
     use std::process::Command;
     use std::time::{SystemTime, UNIX_EPOCH};
 
+    use crate::cards::{WindshieldCardDeck, render_cards_pdf};
     use crate::print_backend::PrintOutcome;
     use crate::reports::{PaginatedReport, render_report_pdf};
 
-    pub fn print_report_macos(report: &PaginatedReport) -> Result<PrintOutcome, String> {
-        let pdf_bytes = render_report_pdf(report);
+    fn open_pdf_in_preview(
+        pdf_bytes: &[u8],
+        prefix: &str,
+        label: &str,
+    ) -> Result<PrintOutcome, String> {
         let nanos = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map(|d| d.as_nanos())
             .unwrap_or(0);
-        let path = std::env::temp_dir().join(format!(
-            "car_show_report_{}_{nanos}.pdf",
-            std::process::id()
-        ));
+        let path =
+            std::env::temp_dir().join(format!("{prefix}_{}_{nanos}.pdf", std::process::id()));
         let mut file =
-            File::create(&path).map_err(|e| format!("Failed to create temporary report: {e}"))?;
-        file.write_all(&pdf_bytes)
-            .map_err(|e| format!("Failed to write temporary report: {e}"))?;
+            File::create(&path).map_err(|e| format!("Failed to create temporary {label}: {e}"))?;
+        file.write_all(pdf_bytes)
+            .map_err(|e| format!("Failed to write temporary {label}: {e}"))?;
 
         let status = Command::new("open")
             .arg("-a")
@@ -1613,7 +2128,17 @@ mod macos {
         if status.success() {
             Ok(PrintOutcome::Printed)
         } else {
-            Err("Preview failed to open the report for printing.".to_string())
+            Err(format!("Preview failed to open the {label} for printing."))
         }
+    }
+
+    pub fn print_report_macos(report: &PaginatedReport) -> Result<PrintOutcome, String> {
+        let pdf_bytes = render_report_pdf(report);
+        open_pdf_in_preview(&pdf_bytes, "car_show_report", "report")
+    }
+
+    pub fn print_cards_macos(deck: &WindshieldCardDeck) -> Result<PrintOutcome, String> {
+        let pdf_bytes = render_cards_pdf(deck);
+        open_pdf_in_preview(&pdf_bytes, "car_show_cards", "windshield cards")
     }
 }
