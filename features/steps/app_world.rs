@@ -180,3 +180,5 @@ impl AppWorld {
             .expect("AppController must be initialized before assertion")
     }
 }
+
+pub use crate::common::{click_element_center, scroll_person_dialog_to_element};

@@ -1,3 +1,5 @@
+mod common;
+
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::sync::Once;
@@ -148,38 +150,18 @@ fn type_text(window: &AppWindow, text: &str) {
 }
 
 fn scroll_dialog_by(window: &AppWindow, delta_y: f32) {
-    let size = window
-        .window()
-        .size()
-        .to_logical(window.window().scale_factor());
-    let position = slint::LogicalPosition::new(size.width / 2.0, size.height / 2.0);
-    window
-        .window()
-        .dispatch_event(WindowEvent::PointerMoved { position });
-    window
-        .window()
-        .dispatch_event(WindowEvent::PointerScrolled {
-            position,
-            delta_x: 0.0,
-            delta_y,
-        });
+    common::scroll_person_dialog_by(window, delta_y);
 }
 
 fn find_input_scrolling(window: &AppWindow, label: &str) -> ElementHandle {
-    let find = || {
-        ElementHandle::find_by_accessible_label(window, label)
-            .find(|h| h.accessible_role() == Some(AccessibleRole::TextInput))
-    };
-    if let Some(el) = find() {
-        return el;
+    if window.get_person_dialog_visible() {
+        return common::scroll_person_dialog_to_element(window, label, |h| {
+            h.accessible_role() == Some(AccessibleRole::TextInput)
+        });
     }
-    for delta in [-200.0, -200.0, -200.0, -200.0, 200.0, 200.0, 200.0, 200.0] {
-        scroll_dialog_by(window, delta);
-        if let Some(el) = find() {
-            return el;
-        }
-    }
-    panic!("missing text input '{label}'");
+    ElementHandle::find_by_accessible_label(window, label)
+        .find(|h| h.accessible_role() == Some(AccessibleRole::TextInput))
+        .unwrap_or_else(|| panic!("missing text input '{label}'"))
 }
 
 fn input_rect_with_pad(

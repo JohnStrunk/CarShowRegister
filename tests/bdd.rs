@@ -1,3 +1,5 @@
+mod common;
+
 #[path = "../features/steps/mod.rs"]
 mod steps;
 

@@ -1,35 +1,18 @@
-use i_slint_backend_testing::{AccessibleRole, ElementHandle};
+use i_slint_backend_testing::AccessibleRole;
 use rstest_bdd_macros::when;
 use slint::ComponentHandle;
-use slint::platform::{Key, PointerEventButton, WindowEvent};
+use slint::platform::{Key, WindowEvent};
 
-use crate::steps::app_world::AppWorld;
+use crate::steps::app_world::{AppWorld, click_element_center, scroll_person_dialog_to_element};
 
 fn click_element(window: &car_show_register::app::AppWindow, label: &str) {
-    let el = ElementHandle::find_by_accessible_label(window, label)
-        .find(|h| {
-            matches!(
-                h.accessible_role(),
-                Some(AccessibleRole::Button | AccessibleRole::TextInput)
-            )
-        })
-        .unwrap_or_else(|| panic!("missing element '{label}'"));
-    let pos = el.absolute_position();
-    let size = el.size();
-    let center = slint::LogicalPosition::new(pos.x + size.width / 2.0, pos.y + size.height / 2.0);
-    window
-        .window()
-        .dispatch_event(WindowEvent::PointerMoved { position: center });
-    window.window().dispatch_event(WindowEvent::PointerPressed {
-        position: center,
-        button: PointerEventButton::Left,
+    let el = scroll_person_dialog_to_element(window, label, |h| {
+        matches!(
+            h.accessible_role(),
+            Some(AccessibleRole::Button | AccessibleRole::TextInput)
+        )
     });
-    window
-        .window()
-        .dispatch_event(WindowEvent::PointerReleased {
-            position: center,
-            button: PointerEventButton::Left,
-        });
+    click_element_center(window, &el);
 }
 
 fn type_text(window: &car_show_register::app::AppWindow, text: &str) {
