@@ -152,9 +152,10 @@ order, and its active filters.
 - **`Owners`**: Shows one row per person with at least one vehicle. Empty
   message: `No owners registered.` Columns are `Name` (`Last, First`),
   `Member` (read-only checkbox), `Phone` (`XXX-XXX-XXXX`, or blank when empty),
-  `Email` (or blank when empty), and `Vehicle Numbers` (ascending
-  comma-separated car numbers, sorted numerically). Default sort is `Name`
-  ascending.
+  `Email` (or blank when empty), `Vehicle Numbers` (ascending comma-separated
+  car numbers, sorted numerically), and `Amt Due` (`Owed - Paid`, matching
+  `People` tab formatting and bold red overpayment parentheses, sorted
+  numerically). Default sort is `Name` ascending.
 - **`Vehicles`**: Shows one row per vehicle. Empty message:
   `No vehicles registered.` Columns are `Car Number` (sorted numerically),
   `Year` (sorted numerically), `Make`, `Model`, `Name` (`Last, First`),
@@ -164,8 +165,10 @@ order, and its active filters.
 - **`Vendors`**: Shows one row per vendor booth record, repeating `Name` when a
   person has multiple booths. Empty message: `No vendors registered.` Columns
   are `Name` (`Last, First`), `Company` (or blank when empty), `Phone`
-  (`XXX-XXX-XXXX`, or blank when empty), `Spaces` (sorted numerically), and
-  `Description`. Default sort is `Name` ascending.
+  (`XXX-XXX-XXXX`, or blank when empty), `Spaces` (sorted numerically),
+  `Description`, and `Amt Due` (`Owed - Paid`, matching `People` tab formatting
+  and bold red overpayment parentheses, sorted numerically). Default sort is
+  `Name` ascending.
 - **`Shirts`**: Shows one row per person with at least one shirt order. Empty
   message: `No shirts ordered.` Columns are `Name` (`Last, First`), `Phone`
   (`XXX-XXX-XXXX`, or blank when empty), size columns `S`, `M`, `L`, `XL`,
@@ -192,11 +195,14 @@ All four view tables share these sorting, filtering, and layout rules:
 The `Owners`, `Vehicles`, `Vendors`, and `Shirts` tabs support per-column
 filtering (`Configuration` and `People` do not):
 
-- **`Owners`**: `Member` (Yes/No), `Phone` (Yes/No), `Email` (Yes/No).
+- **`Owners`**: `Member` (Yes/No), `Phone` (Yes/No), `Email` (Yes/No),
+  `Amt Due` (`Owes money` for balances above `$0`, `Needs refund` for balances
+  below `$0`).
 - **`Vehicles`**: `Year` (inclusive optional min–max range), `Make`
   (multi-select), `Model` (multi-select), `Featured` (Yes/No), `Member`
   (Yes/No), `Phone` (Yes/No).
-- **`Vendors`**: `Phone` (Yes/No).
+- **`Vendors`**: `Phone` (Yes/No), `Amt Due` (`Owes money` for balances above
+  `$0`, `Needs refund` for balances below `$0`).
 - **`Shirts`**: `Phone` (Yes/No), `Amt Due` (`Owes money` for balances above
   `$0`, `Needs refund` for balances below `$0`).
 
@@ -237,20 +243,24 @@ title and column headers. It uses the format
 Unfiltered reports omit the filter summary line.
 
 - **`Registered Owners`**: `Name` (`Last, First`), `Member` (`✓` or blank),
-  `Phone`, `Email`, and `Vehicle Numbers` (ascending comma-separated car
-  numbers). Totals summarize owners, members, and vehicles.
+  `Phone`, `Email`, `Vehicle Numbers` (ascending comma-separated car numbers),
+  and overall `Amt Due`. Totals summarize owners, members, vehicles, and total
+  amount due.
 - **`Registered Vehicles`**: `Car Number`, `Year`, `Make`, `Model`, `Name`,
   `Featured` (`✓` or blank), `Member` (`✓` or blank), and `Phone`. Totals
   summarize vehicles, featured vehicles, and member vehicles.
-- **`Registered Vendors`**: `Name`, `Company`, `Phone`, `Spaces`, and
-  `Description` (one row per vendor booth record). Totals summarize booth
-  records and total spaces.
+- **`Registered Vendors`**: `Name`, `Company`, `Phone`, `Spaces`,
+  `Description` (one row per vendor booth record), and overall `Amt Due`.
+  Totals summarize booth records, total spaces, and total amount due counted
+  once per unique vendor.
 - **`Shirts Ordered`**: `Name`, `Phone`, quantities for `S` through `XXXL`
   (`-` for zero), and overall `Amt Due`. Totals show the count of people with
   shirt orders, the summed quantity per size (`-` for zero), and the total
   amount due.
 
-Every page repeats the report title and column headers at the top. Data rows
+Every page repeats the report title and column headers at the top. The active
+sorted column header displays a direction arrow (`▲` for ascending or `▼` for
+descending). Data rows
 alternate between unshaded and `#f2f2f2` shaded backgrounds. This pattern
 resets on each page, so the first data row is unshaded. Both the column header
 band on each page and the final totals row use a `#ebebeb` shaded background

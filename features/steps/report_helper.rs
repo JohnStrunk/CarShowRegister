@@ -1,17 +1,23 @@
+use car_show_register::people_table::{SortDirection, format_due_usd};
 use car_show_register::registration::{
     InitialItems, Person, PersonInput, PersonRegistration, ShowConfig, ShowInfo, ShowPrices,
     TShirtOrder, TShirtOrderInput, TShirtSize, Vehicle, VehicleInput, VendorBooth,
     VendorBoothInput, add_vehicle, create_person_with_paid, update_show_config,
 };
 use car_show_register::reports::{
-    LocalDateTime, PageSpec, PaginatedReport, ReportKind, TITLE_BLOCK_HEIGHT_PT,
-    build_report_table, format_show_footer, paginate_report, render_report_pdf, row_fill_rgb,
+    LocalDateTime, PageSpec, PaginatedReport, ReportKind, ReportSort, TITLE_BLOCK_HEIGHT_PT,
+    build_report_table, build_report_table_sorted, format_show_footer, paginate_report,
+    render_report_pdf, row_fill_rgb,
 };
 use car_show_register::storage::ShowDatabase;
+use car_show_register::view_tables::{
+    OwnersSortColumn, TShirtsSortColumn, VehiclesSortColumn, VendorsSortColumn,
+};
 use proptest::prelude::*;
 use proptest::test_runner::TestRunner;
 use rusqlite::Connection;
 
+use std::collections::BTreeSet;
 use std::path::Path;
 
 pub fn parse_report_datetime(raw: &str) -> LocalDateTime {
@@ -438,6 +444,14 @@ pub fn run_report_kind_proptest(kind: ReportKind) -> Vec<String> {
                         format!("{total_v} vehicles")
                     };
                     prop_assert_eq!(&t.totals_row[4], &expected_v);
+                    let expected_due: i128 = regs
+                        .iter()
+                        .filter(|r| !r.vehicles.is_empty())
+                        .map(|r| {
+                            i128::from(r.fees_due_cents) - i128::from(r.person.fees_paid_cents)
+                        })
+                        .sum();
+                    prop_assert_eq!(&t.totals_row[5], &format_due_usd(expected_due));
                 }
             }
             ReportKind::RegisteredVehicles => {
@@ -479,6 +493,16 @@ pub fn run_report_kind_proptest(kind: ReportKind) -> Vec<String> {
                         .map(|b| i128::from(b.quantity))
                         .sum();
                     prop_assert_eq!(&t.totals_row[3], &expected_spaces.to_string());
+                    let mut seen_people = BTreeSet::new();
+                    let expected_due: i128 = regs
+                        .iter()
+                        .filter(|r| !r.vendor_booths.is_empty())
+                        .filter(|r| seen_people.insert(r.person.id))
+                        .map(|r| {
+                            i128::from(r.fees_due_cents) - i128::from(r.person.fees_paid_cents)
+                        })
+                        .sum();
+                    prop_assert_eq!(&t.totals_row[5], &format_due_usd(expected_due));
                 }
             }
             ReportKind::TShirtsOrdered => {
@@ -762,6 +786,180 @@ pub fn run_row_shading_proptest() -> Vec<String> {
     });
     if let Err(err) = res {
         failures.push(err.to_string());
+    }
+    failures
+}
+
+pub fn verify_page_sort_arrow(
+    report: &PaginatedReport,
+    column_label: &str,
+    expected_arrow: &str,
+) -> Result<(), String> {
+    let other_arrow = if expected_arrow == "▲" {
+        "▼"
+    } else {
+        "▲"
+    };
+    for page in &report.pages {
+        let mut matched_col = false;
+        for (col, lines) in page.columns.iter().zip(page.wrapped_headers.iter()) {
+            let joined = lines.join(" ");
+            if col.label == column_label {
+                matched_col = true;
+                if !joined.contains(expected_arrow) || joined.contains(other_arrow) {
+                    return Err(format!(
+                        "page {} column '{}' header '{}' expected arrow '{}'",
+                        page.page_number, col.label, joined, expected_arrow
+                    ));
+                }
+            } else if joined.contains(expected_arrow) || joined.contains(other_arrow) {
+                return Err(format!(
+                    "page {} non-sorted column '{}' unexpectedly contained arrow in '{}'",
+                    page.page_number, col.label, joined
+                ));
+            }
+        }
+        if !matched_col {
+            return Err(format!(
+                "page {} did not contain column '{}'",
+                page.page_number, column_label
+            ));
+        }
+    }
+    Ok(())
+}
+
+pub fn run_sort_indicator_proptest() -> Vec<String> {
+    let regs = vec![
+        PersonRegistration {
+            person: Person {
+                id: 1,
+                first_name: "Alice".to_string(),
+                last_name: "Adams".to_string(),
+                street_address: "1 Main St".to_string(),
+                city: "Town".to_string(),
+                state: "IL".to_string(),
+                zip: "60000".to_string(),
+                phone: Some("5551112222".to_string()),
+                email: Some("alice@example.com".to_string()),
+                is_club_member: true,
+                fees_paid_cents: 1500,
+            },
+            vehicles: vec![Vehicle {
+                id: 1,
+                person_id: 1,
+                car_number: 1,
+                year: 1965,
+                make: "Ford".to_string(),
+                model: "Mustang".to_string(),
+                is_featured: true,
+            }],
+            vendor_booths: vec![VendorBooth {
+                id: 1,
+                person_id: 1,
+                quantity: 2,
+                company_name: Some("Acme".to_string()),
+                description: "Parts".to_string(),
+            }],
+            tshirt_orders: vec![TShirtOrder {
+                person_id: 1,
+                size: TShirtSize::M,
+                quantity: 2,
+            }],
+            fees_due_cents: 10000,
+            refund_due_cents: 0,
+        },
+        PersonRegistration {
+            person: Person {
+                id: 2,
+                first_name: "Bob".to_string(),
+                last_name: "Brown".to_string(),
+                street_address: "2 Oak St".to_string(),
+                city: "Town".to_string(),
+                state: "IL".to_string(),
+                zip: "60000".to_string(),
+                phone: Some("5553334444".to_string()),
+                email: Some("bob@example.com".to_string()),
+                is_club_member: false,
+                fees_paid_cents: 5000,
+            },
+            vehicles: vec![Vehicle {
+                id: 2,
+                person_id: 2,
+                car_number: 2,
+                year: 1970,
+                make: "Chevy".to_string(),
+                model: "Camaro".to_string(),
+                is_featured: false,
+            }],
+            vendor_booths: vec![VendorBooth {
+                id: 2,
+                person_id: 2,
+                quantity: 1,
+                company_name: None,
+                description: "Tools".to_string(),
+            }],
+            tshirt_orders: vec![TShirtOrder {
+                person_id: 2,
+                size: TShirtSize::L,
+                quantity: 1,
+            }],
+            fees_due_cents: 2500,
+            refund_due_cents: 2500,
+        },
+    ];
+    let dt = LocalDateTime {
+        year: 2026,
+        month: 12,
+        day: 28,
+        hour: 20,
+        minute: 11,
+    };
+    let mut failures = Vec::new();
+    let mut all_sorts: Vec<(ReportSort, &'static str, SortDirection)> = Vec::new();
+    for dir in [SortDirection::Ascending, SortDirection::Descending] {
+        for c in OwnersSortColumn::ALL {
+            all_sorts.push((ReportSort::Owners(c, dir), c.label(), dir));
+        }
+        for c in VehiclesSortColumn::ALL {
+            all_sorts.push((ReportSort::Vehicles(c, dir), c.label(), dir));
+        }
+        for c in VendorsSortColumn::ALL {
+            all_sorts.push((ReportSort::Vendors(c, dir), c.label(), dir));
+        }
+        for c in TShirtsSortColumn::ALL {
+            all_sorts.push((ReportSort::Shirts(c, dir), c.label(), dir));
+        }
+    }
+
+    for (sort, col_label, dir) in all_sorts {
+        let Some(table) = build_report_table_sorted(&ShowConfig::default(), &regs, dt, sort) else {
+            failures.push(format!("empty report for {sort:?}"));
+            continue;
+        };
+        let paginated = paginate_report(&table, PageSpec::US_LETTER_PORTRAIT);
+        if let Err(err) = verify_page_sort_arrow(&paginated, col_label, dir.arrow()) {
+            failures.push(format!("{sort:?}: {err}"));
+        }
+        let pdf = render_report_pdf(&paginated);
+        if !pdf.starts_with(b"%PDF-1.4\n") {
+            failures.push(format!("{sort:?}: invalid PDF header"));
+        }
+        let streams = match extract_pdf_page_streams(&pdf) {
+            Ok(s) => s,
+            Err(err) => {
+                failures.push(format!("{sort:?}: {err}"));
+                continue;
+            }
+        };
+        for (idx, stream) in streams.iter().enumerate() {
+            if stream.contains("(?)") || stream.contains('?') {
+                failures.push(format!(
+                    "{sort:?} page {}: PDF stream contains '?' replacement character",
+                    idx + 1
+                ));
+            }
+        }
     }
     failures
 }
