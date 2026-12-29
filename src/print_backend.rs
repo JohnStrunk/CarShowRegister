@@ -758,22 +758,40 @@ mod win32 {
 #[cfg(target_os = "linux")]
 mod linux {
     use std::collections::HashMap;
-    use std::fs::File;
+    use std::fs::{File, OpenOptions};
     use std::future::poll_fn;
-    use std::io::Write;
+    use std::io::{Seek, SeekFrom, Write};
     use std::os::fd::AsFd;
-    use std::path::PathBuf;
+    use std::os::unix::fs::OpenOptionsExt;
+    use std::path::{Path, PathBuf};
     use std::pin::Pin;
+    use std::sync::atomic::{AtomicU64, Ordering};
     use std::time::{SystemTime, UNIX_EPOCH};
 
     use futures_core::Stream;
+    use zbus::proxy::{Builder as ProxyBuilder, CacheProperties, SignalStream};
     use zbus::{Connection, Fd, OwnedObjectPath, OwnedVariant, Proxy, Variant};
 
     use crate::print_backend::PrintOutcome;
     use crate::reports::{PaginatedReport, render_report_pdf};
 
+    const PORTAL_BUS_NAME: &str = "org.freedesktop.portal.Desktop";
+    const PORTAL_OBJECT_PATH: &str = "/org/freedesktop/portal/desktop";
+    const PORTAL_PRINT_INTERFACE: &str = "org.freedesktop.portal.Print";
+    const PORTAL_REQUEST_INTERFACE: &str = "org.freedesktop.portal.Request";
+    const PORTAL_REQUEST_PATH_PREFIX: &str = "/org/freedesktop/portal/desktop/request";
+
+    static TOKEN_COUNTER: AtomicU64 = AtomicU64::new(0);
+
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    enum PortalResponse {
+        Succeeded,
+        Cancelled,
+    }
+
     struct TempPdfFile {
         path: PathBuf,
+        file: File,
     }
 
     impl Drop for TempPdfFile {
@@ -783,20 +801,39 @@ mod linux {
     }
 
     fn unique_token(prefix: &str) -> String {
+        let seq = TOKEN_COUNTER.fetch_add(1, Ordering::Relaxed);
         let nanos = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map(|d| d.as_nanos())
             .unwrap_or(0);
-        format!("{prefix}_{}_{nanos}", std::process::id())
+        format!("{prefix}_{}_{nanos}_{seq}", std::process::id())
     }
 
-    fn write_temp_pdf(pdf_bytes: &[u8]) -> Result<TempPdfFile, String> {
-        let path = std::env::temp_dir().join(format!("{}.pdf", unique_token("car_show_report")));
-        let mut file =
-            File::create(&path).map_err(|e| format!("Failed to create temporary report: {e}"))?;
-        file.write_all(pdf_bytes)
+    fn predicted_request_path(unique_name: &str, handle_token: &str) -> String {
+        let sender = unique_name.trim_start_matches(':').replace('.', "_");
+        format!("{PORTAL_REQUEST_PATH_PREFIX}/{sender}/{handle_token}")
+    }
+
+    fn write_temp_pdf_in(dir: &Path, pdf_bytes: &[u8]) -> Result<TempPdfFile, String> {
+        let path = dir.join(format!("{}.pdf", unique_token("car_show_report")));
+        let file = OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(&path)
+            .map_err(|e| format!("Failed to create temporary report: {e}"))?;
+        let mut temp = TempPdfFile { path, file };
+        temp.file
+            .write_all(pdf_bytes)
             .map_err(|e| format!("Failed to write temporary report: {e}"))?;
-        Ok(TempPdfFile { path })
+        temp.file
+            .flush()
+            .map_err(|e| format!("Failed to flush temporary report: {e}"))?;
+        temp.file
+            .seek(SeekFrom::Start(0))
+            .map_err(|e| format!("Failed to rewind temporary report: {e}"))?;
+        Ok(temp)
     }
 
     async fn next_stream_item<S: Stream + Unpin>(stream: &mut S) -> Option<S::Item> {
@@ -804,37 +841,67 @@ mod linux {
     }
 
     fn extract_print_token(results: &HashMap<String, OwnedVariant>) -> Result<u32, String> {
-        results
+        let value = results
             .get("token")
-            .and_then(|v| u32::try_from(v).ok())
-            .ok_or_else(|| "Print portal did not return a print token.".to_string())
+            .ok_or_else(|| "Print portal did not return a print token.".to_string())?;
+        u32::try_from(value)
+            .map_err(|e| format!("Print portal returned an invalid print token: {e}"))
     }
 
-    fn map_print_response_code(code: u32) -> Result<PrintOutcome, String> {
+    fn interpret_portal_response(code: u32, operation: &str) -> Result<PortalResponse, String> {
         match code {
-            0 => Ok(PrintOutcome::Printed),
-            1 => Ok(PrintOutcome::Cancelled),
-            other => Err(format!("Print job failed (code {other}).")),
+            0 => Ok(PortalResponse::Succeeded),
+            1 => Ok(PortalResponse::Cancelled),
+            other => Err(format!("{operation} failed (code {other}).")),
         }
     }
 
-    async fn wait_portal_response(
-        conn: &Connection,
-        request_path: &OwnedObjectPath,
-    ) -> Result<(u32, HashMap<String, OwnedVariant>), String> {
-        let proxy = Proxy::new(
-            conn,
-            "org.freedesktop.portal.Desktop",
-            request_path,
-            "org.freedesktop.portal.Request",
-        )
-        .await
-        .map_err(|e| format!("Failed to subscribe to print portal response: {e}"))?;
+    fn default_print_settings<'a>() -> HashMap<&'a str, Variant<'a>> {
+        let mut settings = HashMap::new();
+        settings.insert("orientation", Variant::from("portrait"));
+        settings
+    }
 
-        let mut stream = proxy
+    fn default_letter_page_setup<'a>() -> HashMap<&'a str, Variant<'a>> {
+        let mut page_setup = HashMap::new();
+        page_setup.insert("PPDName", Variant::from("Letter"));
+        page_setup.insert("Width", Variant::from(215.9_f64));
+        page_setup.insert("Height", Variant::from(279.4_f64));
+        page_setup.insert("MarginTop", Variant::from(12.7_f64));
+        page_setup.insert("MarginBottom", Variant::from(12.7_f64));
+        page_setup.insert("MarginLeft", Variant::from(12.7_f64));
+        page_setup.insert("MarginRight", Variant::from(12.7_f64));
+        page_setup
+    }
+
+    async fn subscribe_portal_response(
+        conn: &Connection,
+        request_path: &str,
+    ) -> Result<SignalStream<'static>, String> {
+        let proxy: Proxy<'_> = ProxyBuilder::new(conn)
+            .destination(PORTAL_BUS_NAME)
+            .path(request_path)
+            .interface(PORTAL_REQUEST_INTERFACE)
+            .cache_properties(CacheProperties::No)
+            .build()
+            .await
+            .map_err(|e| format!("Failed to subscribe to print portal response: {e}"))?;
+
+        proxy
             .receive_signal("Response")
             .await
-            .map_err(|e| format!("Failed to listen for print portal response: {e}"))?;
+            .map_err(|e| format!("Failed to listen for print portal response: {e}"))
+    }
+
+    async fn await_portal_response(
+        conn: &Connection,
+        pre_subscribed: Option<(String, SignalStream<'static>)>,
+        returned_path: &OwnedObjectPath,
+    ) -> Result<(u32, HashMap<String, OwnedVariant>), String> {
+        let mut stream = match pre_subscribed {
+            Some((expected_path, stream)) if returned_path.as_str() == expected_path => stream,
+            _ => subscribe_portal_response(conn, returned_path.as_str()).await?,
+        };
         let msg = next_stream_item(&mut stream)
             .await
             .ok_or_else(|| "Print portal closed before responding.".to_string())?;
@@ -843,165 +910,636 @@ mod linux {
             .map_err(|e| format!("Failed to decode print portal response: {e}"))
     }
 
-    pub fn print_report_linux(report: &PaginatedReport) -> Result<PrintOutcome, String> {
-        let pdf_bytes = render_report_pdf(report);
-        let temp_pdf = write_temp_pdf(&pdf_bytes)?;
+    async fn pre_subscribe_for_token(
+        conn: &Connection,
+        handle_token: &str,
+    ) -> Result<Option<(String, SignalStream<'static>)>, String> {
+        let Some(unique_name) = conn.unique_name() else {
+            return Ok(None);
+        };
+        let expected_path = predicted_request_path(unique_name.as_str(), handle_token);
+        let stream = subscribe_portal_response(conn, &expected_path).await?;
+        Ok(Some((expected_path, stream)))
+    }
 
+    async fn prepare_print_dialog(
+        conn: &Connection,
+        portal: &Proxy<'_>,
+        title: &str,
+    ) -> Result<Option<u32>, String> {
+        let prepare_token = unique_token("prepare");
+        let pre_subscribed = pre_subscribe_for_token(conn, &prepare_token).await?;
+
+        let mut prepare_opts: HashMap<&str, Variant<'_>> = HashMap::new();
+        prepare_opts.insert("handle_token", Variant::from(prepare_token.as_str()));
+        prepare_opts.insert("modal", Variant::from(true));
+
+        let prepare_path: OwnedObjectPath = portal
+            .call(
+                "PreparePrint",
+                &(
+                    "",
+                    title,
+                    default_print_settings(),
+                    default_letter_page_setup(),
+                    prepare_opts,
+                ),
+            )
+            .await
+            .map_err(|e| format!("Failed to open the native print dialog: {e}"))?;
+
+        let (code, results) = await_portal_response(conn, pre_subscribed, &prepare_path).await?;
+        match interpret_portal_response(code, "Print dialog")? {
+            PortalResponse::Cancelled => Ok(None),
+            PortalResponse::Succeeded => Ok(Some(extract_print_token(&results)?)),
+        }
+    }
+
+    async fn submit_print_job(
+        conn: &Connection,
+        portal: &Proxy<'_>,
+        title: &str,
+        token: u32,
+        temp_pdf: &TempPdfFile,
+    ) -> Result<PrintOutcome, String> {
+        let print_handle_token = unique_token("print");
+        let pre_subscribed = pre_subscribe_for_token(conn, &print_handle_token).await?;
+
+        let mut print_opts: HashMap<&str, Variant<'_>> = HashMap::new();
+        print_opts.insert("handle_token", Variant::from(print_handle_token.as_str()));
+        print_opts.insert("token", Variant::from(token));
+        print_opts.insert("modal", Variant::from(true));
+
+        let print_path: OwnedObjectPath = portal
+            .call(
+                "Print",
+                &("", title, Fd::from(temp_pdf.file.as_fd()), print_opts),
+            )
+            .await
+            .map_err(|e| format!("Failed to submit print job: {e}"))?;
+
+        let (code, _results) = await_portal_response(conn, pre_subscribed, &print_path).await?;
+        match interpret_portal_response(code, "Print job")? {
+            PortalResponse::Succeeded => Ok(PrintOutcome::Printed),
+            PortalResponse::Cancelled => Ok(PrintOutcome::Cancelled),
+        }
+    }
+
+    async fn print_report_on_connection(
+        conn: &Connection,
+        report: &PaginatedReport,
+        temp_dir: &Path,
+    ) -> Result<PrintOutcome, String> {
+        let portal: Proxy<'_> = ProxyBuilder::new(conn)
+            .destination(PORTAL_BUS_NAME)
+            .path(PORTAL_OBJECT_PATH)
+            .interface(PORTAL_PRINT_INTERFACE)
+            .cache_properties(CacheProperties::No)
+            .build()
+            .await
+            .map_err(|e| format!("Desktop print portal is unavailable: {e}"))?;
+
+        let Some(token) = prepare_print_dialog(conn, &portal, report.title.as_str()).await? else {
+            return Ok(PrintOutcome::Cancelled);
+        };
+
+        let pdf_bytes = render_report_pdf(report);
+        let temp_pdf = write_temp_pdf_in(temp_dir, &pdf_bytes)?;
+        drop(pdf_bytes);
+
+        submit_print_job(conn, &portal, report.title.as_str(), token, &temp_pdf).await
+    }
+
+    pub fn print_report_linux(report: &PaginatedReport) -> Result<PrintOutcome, String> {
+        let temp_dir = std::env::temp_dir();
         zbus::block_on(async {
             let conn = Connection::session()
                 .await
                 .map_err(|e| format!("Failed to connect to desktop session bus: {e}"))?;
-            let portal = Proxy::new(
-                &conn,
-                "org.freedesktop.portal.Desktop",
-                "/org/freedesktop/portal/desktop",
-                "org.freedesktop.portal.Print",
-            )
-            .await
-            .map_err(|e| format!("Desktop print portal is unavailable: {e}"))?;
-
-            let mut settings: HashMap<&str, Variant<'_>> = HashMap::new();
-            settings.insert("orientation", Variant::from("portrait"));
-            let mut page_setup: HashMap<&str, Variant<'_>> = HashMap::new();
-            page_setup.insert("PPDName", Variant::from("Letter"));
-            page_setup.insert("Width", Variant::from(215.9_f64));
-            page_setup.insert("Height", Variant::from(279.4_f64));
-            page_setup.insert("MarginTop", Variant::from(12.7_f64));
-            page_setup.insert("MarginBottom", Variant::from(12.7_f64));
-            page_setup.insert("MarginLeft", Variant::from(12.7_f64));
-            page_setup.insert("MarginRight", Variant::from(12.7_f64));
-
-            let prepare_token = unique_token("prepare");
-            let mut prepare_opts: HashMap<&str, Variant<'_>> = HashMap::new();
-            prepare_opts.insert("handle_token", Variant::from(prepare_token.as_str()));
-            prepare_opts.insert("modal", Variant::from(true));
-
-            let prepare_path: OwnedObjectPath = portal
-                .call(
-                    "PreparePrint",
-                    &(
-                        "",
-                        report.title.as_str(),
-                        settings,
-                        page_setup,
-                        prepare_opts,
-                    ),
-                )
-                .await
-                .map_err(|e| format!("Failed to open the native print dialog: {e}"))?;
-
-            let (prepare_code, prepare_results) =
-                wait_portal_response(&conn, &prepare_path).await?;
-            if prepare_code == 1 {
-                return Ok(PrintOutcome::Cancelled);
-            }
-            if prepare_code != 0 {
-                return Err(format!("Print dialog failed (code {prepare_code})."));
-            }
-
-            let token = extract_print_token(&prepare_results)?;
-
-            let file = File::open(&temp_pdf.path)
-                .map_err(|e| format!("Failed to reopen temporary report for printing: {e}"))?;
-            let print_token = unique_token("print");
-            let mut print_opts: HashMap<&str, Variant<'_>> = HashMap::new();
-            print_opts.insert("handle_token", Variant::from(print_token.as_str()));
-            print_opts.insert("token", Variant::from(token));
-            print_opts.insert("modal", Variant::from(true));
-
-            let print_path: OwnedObjectPath = portal
-                .call(
-                    "Print",
-                    &(
-                        "",
-                        report.title.as_str(),
-                        Fd::from(file.as_fd()),
-                        print_opts,
-                    ),
-                )
-                .await
-                .map_err(|e| format!("Failed to submit print job: {e}"))?;
-
-            let (print_code, _results) = wait_portal_response(&conn, &print_path).await?;
-            map_print_response_code(print_code)
+            print_report_on_connection(&conn, report, &temp_dir).await
         })
     }
 
     #[cfg(test)]
     mod tests {
-        use std::collections::VecDeque;
-        use std::task::{Context, Poll};
+        use std::io::{BufRead, BufReader, Read};
+        use std::os::unix::fs::PermissionsExt;
+        use std::process::{Child, Command, Stdio};
+        use std::sync::{Arc, Mutex, mpsc};
+        use std::task::{Poll, Waker};
+        use std::time::Duration;
+
+        use zbus::connection::Builder as ConnectionBuilder;
+        use zbus::{OwnedFd, interface};
 
         use super::*;
+        use crate::reports::{
+            ColumnSpec, PageSpec, ReportKind, ReportTable, TextAlign, paginate_report,
+        };
 
-        struct VecStream<T>(VecDeque<T>);
+        fn sample_report() -> PaginatedReport {
+            let table = ReportTable {
+                kind: ReportKind::RegisteredOwners,
+                title: "Registered Owners".to_string(),
+                columns: vec![ColumnSpec {
+                    label: "Owner Name",
+                    width_pt: 200.0,
+                    align: TextAlign::Left,
+                }],
+                rows: vec![vec!["Doe, Jane".to_string()]],
+                totals_row: vec!["Total (1)".to_string()],
+                footer_left: "Spring Show - 06/15/2026".to_string(),
+                footer_right: "06/15/2026 9:00 AM".to_string(),
+            };
+            paginate_report(&table, PageSpec::US_LETTER_PORTRAIT)
+        }
 
-        impl<T: Unpin> Stream for VecStream<T> {
-            type Item = T;
+        struct PrivateSessionBus {
+            address: String,
+            child: Child,
+        }
 
-            fn poll_next(mut self: Pin<&mut Self>, _cx: &mut Context<'_>) -> Poll<Option<T>> {
-                Poll::Ready(self.0.pop_front())
+        impl PrivateSessionBus {
+            fn start() -> Self {
+                let mut child = Command::new("dbus-daemon")
+                    .args(["--session", "--nofork", "--nopidfile", "--print-address=1"])
+                    .stdout(Stdio::piped())
+                    .stderr(Stdio::null())
+                    .spawn()
+                    .expect("dbus-daemon should be available for Linux D-Bus tests");
+                let stdout = child.stdout.take().expect("dbus-daemon stdout piped");
+                let mut reader = BufReader::new(stdout);
+                let mut address = String::new();
+                reader
+                    .read_line(&mut address)
+                    .expect("should read dbus-daemon address");
+                let address = address.trim().to_string();
+                assert!(!address.is_empty(), "dbus-daemon returned empty address");
+                Self { address, child }
             }
         }
 
-        #[test]
-        fn block_on_polls_stream_items_until_closed() {
-            let mut stream = VecStream(VecDeque::from([42_u32, 99_u32]));
-            let (first, second, third) = zbus::block_on(async {
-                let first = next_stream_item(&mut stream).await;
-                let second = next_stream_item(&mut stream).await;
-                let third = next_stream_item(&mut stream).await;
-                (first, second, third)
+        impl Drop for PrivateSessionBus {
+            fn drop(&mut self) {
+                let _ = self.child.kill();
+                let _ = self.child.wait();
+            }
+        }
+
+        struct WakeQueue<T> {
+            inner: Arc<Mutex<WakeQueueState<T>>>,
+        }
+
+        impl<T> Clone for WakeQueue<T> {
+            fn clone(&self) -> Self {
+                Self {
+                    inner: Arc::clone(&self.inner),
+                }
+            }
+        }
+
+        impl<T> Default for WakeQueue<T> {
+            fn default() -> Self {
+                Self {
+                    inner: Arc::new(Mutex::new(WakeQueueState::default())),
+                }
+            }
+        }
+
+        struct WakeQueueState<T> {
+            items: std::collections::VecDeque<T>,
+            closed: bool,
+            waker: Option<Waker>,
+        }
+
+        impl<T> Default for WakeQueueState<T> {
+            fn default() -> Self {
+                Self {
+                    items: std::collections::VecDeque::new(),
+                    closed: false,
+                    waker: None,
+                }
+            }
+        }
+
+        impl<T> WakeQueue<T> {
+            fn push(&self, item: T) {
+                let mut state = self.inner.lock().unwrap();
+                state.items.push_back(item);
+                if let Some(waker) = state.waker.take() {
+                    waker.wake();
+                }
+            }
+
+            fn close(&self) {
+                let mut state = self.inner.lock().unwrap();
+                state.closed = true;
+                if let Some(waker) = state.waker.take() {
+                    waker.wake();
+                }
+            }
+
+            async fn next(&self) -> Option<T> {
+                poll_fn(|cx| {
+                    let mut state = self.inner.lock().unwrap();
+                    if let Some(item) = state.items.pop_front() {
+                        Poll::Ready(Some(item))
+                    } else if state.closed {
+                        Poll::Ready(None)
+                    } else {
+                        state.waker = Some(cx.waker().clone());
+                        Poll::Pending
+                    }
+                })
+                .await
+            }
+        }
+
+        struct PendingResponse {
+            destination: String,
+            path: String,
+            code: u32,
+            results: HashMap<String, OwnedVariant>,
+        }
+
+        #[derive(Clone)]
+        struct MockPortalBehavior {
+            prepare_code: u32,
+            prepare_token: Option<OwnedVariant>,
+            print_code: u32,
+            emit_before_reply: bool,
+            response_delay: Duration,
+        }
+
+        #[derive(Default)]
+        struct MockPortalState {
+            prepare_calls: usize,
+            print_calls: usize,
+            received_pdf: Option<Vec<u8>>,
+            received_token: Option<u32>,
+        }
+
+        struct MockPrintPortal {
+            behavior: MockPortalBehavior,
+            state: Arc<Mutex<MockPortalState>>,
+            delayed_queue: WakeQueue<PendingResponse>,
+        }
+
+        impl MockPrintPortal {
+            fn request_path_for(
+                sender: &str,
+                options: &HashMap<String, OwnedVariant>,
+                fallback: &str,
+            ) -> OwnedObjectPath {
+                let token = options
+                    .get("handle_token")
+                    .and_then(|v| <&str>::try_from(v).ok())
+                    .unwrap_or(fallback);
+                OwnedObjectPath::try_from(predicted_request_path(sender, token))
+                    .expect("valid request object path")
+            }
+
+            async fn dispatch_response(
+                &self,
+                conn: &Connection,
+                sender: String,
+                path: &OwnedObjectPath,
+                code: u32,
+                results: HashMap<String, OwnedVariant>,
+            ) {
+                if self.behavior.emit_before_reply {
+                    conn.emit_signal(
+                        Some(sender.as_str()),
+                        path.as_str(),
+                        PORTAL_REQUEST_INTERFACE,
+                        "Response",
+                        &(code, results),
+                    )
+                    .await
+                    .expect("mock portal should emit immediate Response");
+                } else {
+                    let queue = self.delayed_queue.clone();
+                    let delay = self.behavior.response_delay;
+                    let pending = PendingResponse {
+                        destination: sender,
+                        path: path.as_str().to_string(),
+                        code,
+                        results,
+                    };
+                    std::thread::spawn(move || {
+                        if !delay.is_zero() {
+                            std::thread::sleep(delay);
+                        }
+                        queue.push(pending);
+                    });
+                }
+            }
+        }
+
+        #[interface(name = "org.freedesktop.portal.Print")]
+        impl MockPrintPortal {
+            #[allow(clippy::too_many_arguments)]
+            async fn prepare_print(
+                &self,
+                _parent_window: &str,
+                _title: &str,
+                _settings: HashMap<String, OwnedVariant>,
+                _page_setup: HashMap<String, OwnedVariant>,
+                options: HashMap<String, OwnedVariant>,
+                #[zbus(header)] header: zbus::message::Header<'_>,
+                #[zbus(connection)] conn: &Connection,
+            ) -> zbus::fdo::Result<OwnedObjectPath> {
+                self.state.lock().unwrap().prepare_calls += 1;
+                let sender = header
+                    .sender()
+                    .expect("bus call should have sender")
+                    .as_str()
+                    .to_string();
+                let path = Self::request_path_for(&sender, &options, "prepare");
+
+                let mut results = HashMap::new();
+                if let Some(ref token) = self.behavior.prepare_token {
+                    results.insert("token".to_string(), token.try_clone().unwrap());
+                }
+                self.dispatch_response(conn, sender, &path, self.behavior.prepare_code, results)
+                    .await;
+                Ok(path)
+            }
+
+            async fn print(
+                &self,
+                _parent_window: &str,
+                _title: &str,
+                fd: OwnedFd,
+                options: HashMap<String, OwnedVariant>,
+                #[zbus(header)] header: zbus::message::Header<'_>,
+                #[zbus(connection)] conn: &Connection,
+            ) -> zbus::fdo::Result<OwnedObjectPath> {
+                let mut file = File::from(std::os::fd::OwnedFd::from(fd));
+                let mut bytes = Vec::new();
+                file.read_to_end(&mut bytes)
+                    .expect("mock portal should read PDF from passed FD");
+                let token = options.get("token").and_then(|v| u32::try_from(v).ok());
+
+                {
+                    let mut st = self.state.lock().unwrap();
+                    st.print_calls += 1;
+                    st.received_pdf = Some(bytes);
+                    st.received_token = token;
+                }
+
+                let sender = header
+                    .sender()
+                    .expect("bus call should have sender")
+                    .as_str()
+                    .to_string();
+                let path = Self::request_path_for(&sender, &options, "print");
+                self.dispatch_response(
+                    conn,
+                    sender,
+                    &path,
+                    self.behavior.print_code,
+                    HashMap::new(),
+                )
+                .await;
+                Ok(path)
+            }
+        }
+
+        fn run_with_mock_portal(
+            behavior: MockPortalBehavior,
+            report: &PaginatedReport,
+            temp_dir: &Path,
+        ) -> (Result<PrintOutcome, String>, MockPortalState) {
+            let bus = PrivateSessionBus::start();
+            let state = Arc::new(Mutex::new(MockPortalState::default()));
+            let delayed_queue = WakeQueue::<PendingResponse>::default();
+            let (ready_tx, ready_rx) = mpsc::channel::<()>();
+
+            let server_addr = bus.address.clone();
+            let server_state = Arc::clone(&state);
+            let server_queue = delayed_queue.clone();
+            let server_handle = std::thread::spawn(move || {
+                zbus::block_on(async {
+                    let portal = MockPrintPortal {
+                        behavior,
+                        state: server_state,
+                        delayed_queue: server_queue.clone(),
+                    };
+                    let conn = ConnectionBuilder::address(server_addr.as_str())
+                        .name(PORTAL_BUS_NAME)
+                        .serve_at(PORTAL_OBJECT_PATH, portal)
+                        .build()
+                        .await
+                        .expect("mock portal connection should start");
+                    ready_tx.send(()).expect("signal mock portal ready");
+
+                    while let Some(pending) = server_queue.next().await {
+                        let _ = conn
+                            .emit_signal(
+                                Some(pending.destination.as_str()),
+                                pending.path.as_str(),
+                                PORTAL_REQUEST_INTERFACE,
+                                "Response",
+                                &(pending.code, pending.results),
+                            )
+                            .await;
+                    }
+                });
             });
-            assert_eq!(first, Some(42));
-            assert_eq!(second, Some(99));
-            assert_eq!(third, None);
+
+            ready_rx
+                .recv_timeout(Duration::from_secs(5))
+                .expect("mock portal should become ready");
+
+            let outcome = zbus::block_on(async {
+                let conn = ConnectionBuilder::address(bus.address.as_str())
+                    .build()
+                    .await
+                    .expect("client should connect to private bus");
+                print_report_on_connection(&conn, report, temp_dir).await
+            });
+
+            delayed_queue.close();
+            server_handle.join().expect("mock portal thread finished");
+            let final_state = std::mem::take(&mut *state.lock().unwrap());
+            (outcome, final_state)
         }
 
         #[test]
-        fn extract_print_token_handles_valid_missing_and_wrong_type() {
+        fn portal_round_trip_handles_immediate_response_and_passes_pdf_fd() {
+            let report = sample_report();
+            let expected_pdf = render_report_pdf(&report);
+            let temp_dir = tempfile::tempdir().expect("isolated temp dir");
+
+            let (outcome, state) = run_with_mock_portal(
+                MockPortalBehavior {
+                    prepare_code: 0,
+                    prepare_token: Some(OwnedVariant::from(42_u32)),
+                    print_code: 0,
+                    emit_before_reply: true,
+                    response_delay: Duration::ZERO,
+                },
+                &report,
+                temp_dir.path(),
+            );
+
+            assert_eq!(outcome, Ok(PrintOutcome::Printed));
+            assert_eq!(state.prepare_calls, 1);
+            assert_eq!(state.print_calls, 1);
+            assert_eq!(state.received_token, Some(42));
+            assert_eq!(state.received_pdf.as_deref(), Some(expected_pdf.as_slice()));
+            assert_eq!(
+                std::fs::read_dir(temp_dir.path()).unwrap().count(),
+                0,
+                "temporary PDF must be cleaned up after printing"
+            );
+        }
+
+        #[test]
+        fn portal_round_trip_wakes_on_delayed_signal() {
+            let report = sample_report();
+            let temp_dir = tempfile::tempdir().expect("isolated temp dir");
+
+            let (outcome, state) = run_with_mock_portal(
+                MockPortalBehavior {
+                    prepare_code: 0,
+                    prepare_token: Some(OwnedVariant::from(99_u32)),
+                    print_code: 0,
+                    emit_before_reply: false,
+                    response_delay: Duration::from_millis(25),
+                },
+                &report,
+                temp_dir.path(),
+            );
+
+            assert_eq!(outcome, Ok(PrintOutcome::Printed));
+            assert_eq!(state.received_token, Some(99));
+        }
+
+        #[test]
+        fn portal_prepare_cancel_skips_print_and_writes_no_temp_pdf() {
+            let report = sample_report();
+            let temp_dir = tempfile::tempdir().expect("isolated temp dir");
+
+            let (outcome, state) = run_with_mock_portal(
+                MockPortalBehavior {
+                    prepare_code: 1,
+                    prepare_token: None,
+                    print_code: 0,
+                    emit_before_reply: true,
+                    response_delay: Duration::ZERO,
+                },
+                &report,
+                temp_dir.path(),
+            );
+
+            assert_eq!(outcome, Ok(PrintOutcome::Cancelled));
+            assert_eq!(state.prepare_calls, 1);
+            assert_eq!(state.print_calls, 0);
+            assert_eq!(
+                std::fs::read_dir(temp_dir.path()).unwrap().count(),
+                0,
+                "cancelled dialog must not leave a temp PDF behind"
+            );
+        }
+
+        #[test]
+        fn portal_reports_prepare_failure_and_print_cancel_and_error() {
+            let report = sample_report();
+            let temp_dir = tempfile::tempdir().expect("isolated temp dir");
+
+            let (prepare_err, _) = run_with_mock_portal(
+                MockPortalBehavior {
+                    prepare_code: 2,
+                    prepare_token: None,
+                    print_code: 0,
+                    emit_before_reply: true,
+                    response_delay: Duration::ZERO,
+                },
+                &report,
+                temp_dir.path(),
+            );
+            assert!(prepare_err.is_err());
+
+            let (print_cancel, _) = run_with_mock_portal(
+                MockPortalBehavior {
+                    prepare_code: 0,
+                    prepare_token: Some(OwnedVariant::from(7_u32)),
+                    print_code: 1,
+                    emit_before_reply: true,
+                    response_delay: Duration::ZERO,
+                },
+                &report,
+                temp_dir.path(),
+            );
+            assert_eq!(print_cancel, Ok(PrintOutcome::Cancelled));
+
+            let (print_err, _) = run_with_mock_portal(
+                MockPortalBehavior {
+                    prepare_code: 0,
+                    prepare_token: Some(OwnedVariant::from(7_u32)),
+                    print_code: 2,
+                    emit_before_reply: true,
+                    response_delay: Duration::ZERO,
+                },
+                &report,
+                temp_dir.path(),
+            );
+            assert!(print_err.is_err());
+        }
+
+        #[test]
+        fn extract_print_token_distinguishes_missing_and_wrong_type() {
             let mut results = HashMap::new();
             results.insert("token".to_string(), OwnedVariant::from(7_u32));
             assert_eq!(extract_print_token(&results), Ok(7));
 
             let empty = HashMap::new();
-            assert_eq!(
-                extract_print_token(&empty),
-                Err("Print portal did not return a print token.".to_string())
-            );
+            let missing_err = extract_print_token(&empty).unwrap_err();
+            assert!(missing_err.contains("did not return a print token"));
 
             let mut wrong_type = HashMap::new();
             wrong_type.insert(
                 "token".to_string(),
                 OwnedVariant::try_from(Variant::from("not-a-u32")).unwrap(),
             );
-            assert_eq!(
-                extract_print_token(&wrong_type),
-                Err("Print portal did not return a print token.".to_string())
-            );
+            let type_err = extract_print_token(&wrong_type).unwrap_err();
+            assert!(type_err.contains("invalid print token"));
         }
 
         #[test]
-        fn map_print_response_code_maps_success_cancel_and_error() {
-            assert_eq!(map_print_response_code(0), Ok(PrintOutcome::Printed));
-            assert_eq!(map_print_response_code(1), Ok(PrintOutcome::Cancelled));
-            assert_eq!(
-                map_print_response_code(2),
-                Err("Print job failed (code 2).".to_string())
-            );
-        }
-
-        #[test]
-        fn write_temp_pdf_writes_bytes_and_cleans_up_on_drop() {
+        fn temp_pdf_uses_owner_only_permissions_and_cleans_up_on_drop() {
+            let temp_dir = tempfile::tempdir().expect("isolated temp dir");
             let payload = b"%PDF-1.4\n%%EOF\n";
-            let temp = write_temp_pdf(payload).expect("temp pdf should be created");
+            let mut temp =
+                write_temp_pdf_in(temp_dir.path(), payload).expect("temp pdf should be created");
             let path = temp.path.clone();
+
+            let mode = std::fs::metadata(&path).unwrap().permissions().mode() & 0o777;
+            assert_eq!(mode, 0o600, "temp PDF must be owner-only (0600)");
+
+            let mut read_back = Vec::new();
+            temp.file.read_to_end(&mut read_back).unwrap();
             assert_eq!(
-                std::fs::read(&path).expect("temp pdf should be readable"),
-                payload
+                read_back, payload,
+                "file handle must be rewound to offset 0"
             );
+
             drop(temp);
-            assert!(!path.exists(), "temp pdf should be removed on drop");
+            assert!(!path.exists(), "temp pdf must be removed on drop");
+        }
+
+        #[test]
+        fn predicted_request_path_formats_dbus_unique_name_and_unique_tokens_differ() {
+            assert_eq!(
+                predicted_request_path(":1.42", "prepare_123"),
+                "/org/freedesktop/portal/desktop/request/1_42/prepare_123"
+            );
+            let first = unique_token("prepare");
+            let second = unique_token("prepare");
+            assert_ne!(first, second);
+            assert!(first.chars().all(|c| c.is_ascii_alphanumeric() || c == '_'));
         }
     }
 }
