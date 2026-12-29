@@ -6,6 +6,8 @@ use car_show_register::app::{AppController, AppWindow, wire_app};
 use car_show_register::dialogs::{DialogMode, FileFilter, SystemDialogs};
 use car_show_register::registration::{PersonRegistration, ShowPrices};
 use car_show_register::storage::{ShowDatabase, StorageError};
+use slint::ComponentHandle;
+use slint::platform::WindowEvent;
 use tempfile::TempDir;
 
 thread_local! {
@@ -122,6 +124,11 @@ impl AppWorld {
     pub fn init_app(&mut self) {
         ensure_slint_testing_backend();
         let window = AppWindow::new().expect("failed to instantiate AppWindow");
+        let initial_size = slint::LogicalSize::new(900.0, 640.0);
+        window.window().set_size(initial_size);
+        window
+            .window()
+            .dispatch_event(WindowEvent::Resized { size: initial_size });
         let dialogs: Rc<dyn SystemDialogs> = self.dialogs.clone();
         let exit_flag = self.exit_requested.clone();
         let on_exit: Rc<dyn Fn()> = Rc::new(move || {
