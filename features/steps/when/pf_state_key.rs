@@ -1,32 +1,14 @@
-use i_slint_backend_testing::ElementHandle;
 use rstest_bdd_macros::when;
 use slint::ComponentHandle;
-use slint::platform::{PointerEventButton, WindowEvent};
+use slint::platform::WindowEvent;
 
-use crate::steps::app_world::AppWorld;
+use crate::steps::app_world::{AppWorld, click_element_center, scroll_person_dialog_to_element};
 
 #[when("the organizer presses letter \"{letter}\" on the State dropdown")]
 fn pf_state_key(app: &AppWorld, letter: String) {
     let window = app.window();
-    let el = ElementHandle::find_by_accessible_label(window, "State")
-        .next()
-        .expect("missing State dropdown");
-    let pos = el.absolute_position();
-    let size = el.size();
-    let center = slint::LogicalPosition::new(pos.x + size.width / 2.0, pos.y + size.height / 2.0);
-    window
-        .window()
-        .dispatch_event(WindowEvent::PointerMoved { position: center });
-    window.window().dispatch_event(WindowEvent::PointerPressed {
-        position: center,
-        button: PointerEventButton::Left,
-    });
-    window
-        .window()
-        .dispatch_event(WindowEvent::PointerReleased {
-            position: center,
-            button: PointerEventButton::Left,
-        });
+    let el = scroll_person_dialog_to_element(window, "State", |_| true);
+    click_element_center(window, &el);
     window.window().dispatch_event(WindowEvent::KeyPressed {
         text: letter.clone().into(),
     });
