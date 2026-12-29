@@ -17,13 +17,15 @@ use crate::registration::{
     save_person_registration, update_show_config,
 };
 use crate::reports::{
-    LocalDateTime, PageSpec, ReportKind, ReportSort, build_report_table_sorted, paginate_report,
+    LocalDateTime, PageSpec, ReportFilter, ReportKind, ReportSort,
+    build_report_table_sorted_filtered, paginate_report,
 };
 use crate::storage::{ShowDatabase, StorageError};
 use crate::view_tables::{
-    OwnerRowData, OwnersSortColumn, OwnersTableState, TShirtRowData, TShirtsSortColumn,
-    TShirtsTableState, VehicleRowData, VehiclesSortColumn, VehiclesTableState, VendorRowData,
-    VendorsSortColumn, VendorsTableState,
+    AmtDueFilter, OwnerRowData, OwnersSortColumn, OwnersTableState, TShirtRowData,
+    TShirtsSortColumn, TShirtsTableState, VehicleRowData, VehiclesSortColumn, VehiclesTableState,
+    VendorRowData, VendorsSortColumn, VendorsTableState, YesNoFilter, parse_year_bound,
+    sanitize_year_input,
 };
 
 #[derive(Debug, Default)]
@@ -112,6 +114,158 @@ impl AppController {
         let db = borrow.as_ref().ok_or(StorageError::NoActiveDatabase)?;
         db.connection().execute_batch(sql)?;
         Ok(())
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ActiveFilterPopup {
+    Owners(OwnersSortColumn),
+    Vehicles(VehiclesSortColumn),
+    Vendors(VendorsSortColumn),
+    Shirts(TShirtsSortColumn),
+}
+
+impl ActiveFilterPopup {
+    fn from_indices(table_index: i32, column_index: i32) -> Option<Self> {
+        match table_index {
+            0 => OwnersSortColumn::from_index(column_index)
+                .filter(|c| c.is_filterable())
+                .map(Self::Owners),
+            1 => VehiclesSortColumn::from_index(column_index)
+                .filter(|c| c.is_filterable())
+                .map(Self::Vehicles),
+            2 => VendorsSortColumn::from_index(column_index)
+                .filter(|c| c.is_filterable())
+                .map(Self::Vendors),
+            3 => TShirtsSortColumn::from_index(column_index)
+                .filter(|c| c.is_filterable())
+                .map(Self::Shirts),
+            _ => None,
+        }
+    }
+
+    const fn table_index(self) -> i32 {
+        match self {
+            Self::Owners(_) => 0,
+            Self::Vehicles(_) => 1,
+            Self::Vendors(_) => 2,
+            Self::Shirts(_) => 3,
+        }
+    }
+
+    const fn column_index(self) -> i32 {
+        match self {
+            Self::Owners(c) => c.index(),
+            Self::Vehicles(c) => c.index(),
+            Self::Vendors(c) => c.index(),
+            Self::Shirts(c) => c.index(),
+        }
+    }
+
+    const fn title(self) -> &'static str {
+        match self {
+            Self::Owners(c) => c.label(),
+            Self::Vehicles(c) => c.label(),
+            Self::Vendors(c) => c.label(),
+            Self::Shirts(c) => c.label(),
+        }
+    }
+
+    const fn mode(self) -> i32 {
+        match self {
+            Self::Shirts(TShirtsSortColumn::AmtDue) => 1,
+            Self::Vehicles(VehiclesSortColumn::Year) => 2,
+            Self::Vehicles(VehiclesSortColumn::Make | VehiclesSortColumn::Model) => 3,
+            _ => 0,
+        }
+    }
+}
+
+fn close_filter_popup(window: &AppWindow, popup: &Rc<RefCell<Option<ActiveFilterPopup>>>) {
+    *popup.borrow_mut() = None;
+    window.set_filter_popup_visible(false);
+    window.set_filter_popup_table(-1);
+    window.set_filter_popup_column(-1);
+    clear_tooltip(window);
+}
+
+fn sync_filter_popup_contents(window: &AppWindow, tables: &TableStates, target: ActiveFilterPopup) {
+    window.set_filter_popup_table(target.table_index());
+    window.set_filter_popup_column(target.column_index());
+    window.set_filter_popup_title(format!("Filter {}", target.title()).into());
+    window.set_filter_popup_mode(target.mode());
+
+    match target {
+        ActiveFilterPopup::Owners(OwnersSortColumn::Member) => {
+            window.set_filter_yes_no_value(tables.owners.filter().member.index());
+        }
+        ActiveFilterPopup::Owners(OwnersSortColumn::Phone) => {
+            window.set_filter_yes_no_value(tables.owners.filter().phone.index());
+        }
+        ActiveFilterPopup::Owners(OwnersSortColumn::Email) => {
+            window.set_filter_yes_no_value(tables.owners.filter().email.index());
+        }
+        ActiveFilterPopup::Vehicles(VehiclesSortColumn::Featured) => {
+            window.set_filter_yes_no_value(tables.vehicles.filter().featured.index());
+        }
+        ActiveFilterPopup::Vehicles(VehiclesSortColumn::Member) => {
+            window.set_filter_yes_no_value(tables.vehicles.filter().member.index());
+        }
+        ActiveFilterPopup::Vehicles(VehiclesSortColumn::Phone) => {
+            window.set_filter_yes_no_value(tables.vehicles.filter().phone.index());
+        }
+        ActiveFilterPopup::Vendors(VendorsSortColumn::Phone) => {
+            window.set_filter_yes_no_value(tables.vendors.filter().phone.index());
+        }
+        ActiveFilterPopup::Shirts(TShirtsSortColumn::Phone) => {
+            window.set_filter_yes_no_value(tables.tshirts.filter().phone.index());
+        }
+        ActiveFilterPopup::Shirts(TShirtsSortColumn::AmtDue) => {
+            window.set_filter_amt_due_value(tables.tshirts.filter().amt_due.index());
+        }
+        ActiveFilterPopup::Vehicles(VehiclesSortColumn::Year) => {
+            let min_text = tables
+                .vehicles
+                .filter()
+                .year
+                .min
+                .map(|y| y.to_string())
+                .unwrap_or_default();
+            let max_text = tables
+                .vehicles
+                .filter()
+                .year
+                .max
+                .map(|y| y.to_string())
+                .unwrap_or_default();
+            window.set_filter_year_min_text(min_text.into());
+            window.set_filter_year_max_text(max_text.into());
+        }
+        ActiveFilterPopup::Vehicles(VehiclesSortColumn::Make) => {
+            let options: Vec<FilterOptionItem> = tables
+                .vehicles
+                .available_makes()
+                .into_iter()
+                .map(|label| FilterOptionItem {
+                    selected: tables.vehicles.filter().make.is_selected(&label),
+                    label: label.into(),
+                })
+                .collect();
+            window.set_filter_multi_options(ModelRc::new(VecModel::from(options)));
+        }
+        ActiveFilterPopup::Vehicles(VehiclesSortColumn::Model) => {
+            let options: Vec<FilterOptionItem> = tables
+                .vehicles
+                .available_models()
+                .into_iter()
+                .map(|label| FilterOptionItem {
+                    selected: tables.vehicles.filter().model.is_selected(&label),
+                    label: label.into(),
+                })
+                .collect();
+            window.set_filter_multi_options(ModelRc::new(VecModel::from(options)));
+        }
+        _ => {}
     }
 }
 
@@ -288,6 +442,14 @@ fn sync_owners_to_window(window: &AppWindow, state: &OwnersTableState) {
     window.set_owners_rows(ModelRc::new(VecModel::from(rows)));
     window.set_owners_sort_column(state.sort_column().index());
     window.set_owners_sort_ascending(state.sort_direction().is_ascending());
+    window.set_owners_empty_message(state.empty_message().into());
+    let f = state.filter();
+    window.set_owners_filter_member_active(f.column_is_active(OwnersSortColumn::Member));
+    window.set_owners_filter_member_tooltip(f.column_tooltip(OwnersSortColumn::Member).into());
+    window.set_owners_filter_phone_active(f.column_is_active(OwnersSortColumn::Phone));
+    window.set_owners_filter_phone_tooltip(f.column_tooltip(OwnersSortColumn::Phone).into());
+    window.set_owners_filter_email_active(f.column_is_active(OwnersSortColumn::Email));
+    window.set_owners_filter_email_tooltip(f.column_tooltip(OwnersSortColumn::Email).into());
 }
 
 fn sync_vehicles_to_window(window: &AppWindow, state: &VehiclesTableState) {
@@ -310,6 +472,22 @@ fn sync_vehicles_to_window(window: &AppWindow, state: &VehiclesTableState) {
     window.set_vehicles_rows(ModelRc::new(VecModel::from(rows)));
     window.set_vehicles_sort_column(state.sort_column().index());
     window.set_vehicles_sort_ascending(state.sort_direction().is_ascending());
+    window.set_vehicles_empty_message(state.empty_message().into());
+    let f = state.filter();
+    window.set_vehicles_filter_year_active(f.column_is_active(VehiclesSortColumn::Year));
+    window.set_vehicles_filter_year_tooltip(f.column_tooltip(VehiclesSortColumn::Year).into());
+    window.set_vehicles_filter_make_active(f.column_is_active(VehiclesSortColumn::Make));
+    window.set_vehicles_filter_make_tooltip(f.column_tooltip(VehiclesSortColumn::Make).into());
+    window.set_vehicles_filter_model_active(f.column_is_active(VehiclesSortColumn::Model));
+    window.set_vehicles_filter_model_tooltip(f.column_tooltip(VehiclesSortColumn::Model).into());
+    window.set_vehicles_filter_featured_active(f.column_is_active(VehiclesSortColumn::Featured));
+    window.set_vehicles_filter_featured_tooltip(
+        f.column_tooltip(VehiclesSortColumn::Featured).into(),
+    );
+    window.set_vehicles_filter_member_active(f.column_is_active(VehiclesSortColumn::Member));
+    window.set_vehicles_filter_member_tooltip(f.column_tooltip(VehiclesSortColumn::Member).into());
+    window.set_vehicles_filter_phone_active(f.column_is_active(VehiclesSortColumn::Phone));
+    window.set_vehicles_filter_phone_tooltip(f.column_tooltip(VehiclesSortColumn::Phone).into());
 }
 
 fn sync_vendors_to_window(window: &AppWindow, state: &VendorsTableState) {
@@ -329,6 +507,10 @@ fn sync_vendors_to_window(window: &AppWindow, state: &VendorsTableState) {
     window.set_vendors_rows(ModelRc::new(VecModel::from(rows)));
     window.set_vendors_sort_column(state.sort_column().index());
     window.set_vendors_sort_ascending(state.sort_direction().is_ascending());
+    window.set_vendors_empty_message(state.empty_message().into());
+    let f = state.filter();
+    window.set_vendors_filter_phone_active(f.column_is_active(VendorsSortColumn::Phone));
+    window.set_vendors_filter_phone_tooltip(f.column_tooltip(VendorsSortColumn::Phone).into());
 }
 
 fn sync_tshirts_to_window(window: &AppWindow, state: &TShirtsTableState) {
@@ -353,6 +535,12 @@ fn sync_tshirts_to_window(window: &AppWindow, state: &TShirtsTableState) {
     window.set_tshirts_rows(ModelRc::new(VecModel::from(rows)));
     window.set_tshirts_sort_column(state.sort_column().index());
     window.set_tshirts_sort_ascending(state.sort_direction().is_ascending());
+    window.set_tshirts_empty_message(state.empty_message().into());
+    let f = state.filter();
+    window.set_tshirts_filter_phone_active(f.column_is_active(TShirtsSortColumn::Phone));
+    window.set_tshirts_filter_phone_tooltip(f.column_tooltip(TShirtsSortColumn::Phone).into());
+    window.set_tshirts_filter_amt_due_active(f.column_is_active(TShirtsSortColumn::AmtDue));
+    window.set_tshirts_filter_amt_due_tooltip(f.column_tooltip(TShirtsSortColumn::AmtDue).into());
 }
 
 fn sync_all_tables_to_window(window: &AppWindow, tables: &TableStates) {
@@ -420,6 +608,9 @@ fn apply_tab_switch(
         if (1..=5).contains(&index) && reload_tables {
             reload_all_tables_from_db(window, active_db, tables);
         }
+        window.set_filter_popup_visible(false);
+        window.set_filter_popup_table(-1);
+        window.set_filter_popup_column(-1);
         window.set_active_tab_index(index);
         window.set_active_tab_label(label.into());
         clear_tooltip(window);
@@ -453,6 +644,9 @@ fn open_person_edit_dialog(
             sync_person_form_to_window(window, vehicles_model, booths_model, &form);
             *person_form.borrow_mut() = Some(form);
             *pending_delete.borrow_mut() = None;
+            window.set_filter_popup_visible(false);
+            window.set_filter_popup_table(-1);
+            window.set_filter_popup_column(-1);
             window.set_person_delete_confirm_visible(false);
             window.set_person_dialog_visible(true);
             clear_tooltip(window);
@@ -609,6 +803,9 @@ fn activate_database(
     window.set_active_database_path(display_path.into());
     window.set_active_tab_index(0);
     window.set_active_tab_label("Configuration".into());
+    window.set_filter_popup_visible(false);
+    window.set_filter_popup_table(-1);
+    window.set_filter_popup_column(-1);
     sync_date_picker_to_window(window, None);
     window.set_unsaved_modal_visible(false);
     window.set_error_modal_visible(false);
@@ -648,6 +845,9 @@ fn reset_to_launch(
     window.set_active_database_path("".into());
     window.set_active_tab_index(0);
     window.set_active_tab_label("Configuration".into());
+    window.set_filter_popup_visible(false);
+    window.set_filter_popup_table(-1);
+    window.set_filter_popup_column(-1);
     window.set_unsaved_modal_visible(false);
     window.set_error_modal_visible(false);
     window.set_error_modal_message("".into());
@@ -754,6 +954,7 @@ pub fn wire_app(
     let pending_delete: Rc<RefCell<Option<i64>>> = Rc::new(RefCell::new(None));
     let date_picker: Rc<RefCell<Option<DatePickerState>>> = Rc::new(RefCell::new(None));
     let pending_action = Rc::new(RefCell::new(None));
+    let active_filter_popup: Rc<RefCell<Option<ActiveFilterPopup>>> = Rc::new(RefCell::new(None));
 
     let state_options: Vec<slint::SharedString> =
         state_names().into_iter().map(Into::into).collect();
@@ -2224,6 +2425,258 @@ pub fn wire_app(
 
     {
         let window_weak = window.as_weak();
+        let tables = tables.clone();
+        let active_filter_popup = active_filter_popup.clone();
+        window.on_filter_icon_clicked(move |table_idx, col_idx, ax, ay, aw, ah| {
+            let Some(window) = window_weak.upgrade() else {
+                return;
+            };
+            let Some(target) = ActiveFilterPopup::from_indices(table_idx, col_idx) else {
+                return;
+            };
+            if window.get_filter_popup_visible() && *active_filter_popup.borrow() == Some(target) {
+                close_filter_popup(&window, &active_filter_popup);
+                return;
+            }
+            *active_filter_popup.borrow_mut() = Some(target);
+            window.set_filter_popup_anchor_x(ax);
+            window.set_filter_popup_anchor_y(ay);
+            window.set_filter_popup_anchor_width(aw);
+            window.set_filter_popup_anchor_height(ah);
+            {
+                let state = tables.borrow();
+                sync_filter_popup_contents(&window, &state, target);
+            }
+            clear_tooltip(&window);
+            window.set_filter_popup_visible(true);
+        });
+    }
+
+    {
+        let window_weak = window.as_weak();
+        let active_filter_popup = active_filter_popup.clone();
+        window.on_filter_popup_closed(move || {
+            if let Some(window) = window_weak.upgrade() {
+                close_filter_popup(&window, &active_filter_popup);
+            }
+        });
+    }
+
+    {
+        let window_weak = window.as_weak();
+        let tables = tables.clone();
+        let active_filter_popup = active_filter_popup.clone();
+        window.on_filter_yes_no_selected(move |value_idx| {
+            let Some(window) = window_weak.upgrade() else {
+                return;
+            };
+            if !window.get_filter_popup_visible() {
+                return;
+            }
+            let Some(target) = *active_filter_popup.borrow() else {
+                return;
+            };
+            let val = YesNoFilter::from_index(value_idx);
+            let mut state = tables.borrow_mut();
+            match target {
+                ActiveFilterPopup::Owners(OwnersSortColumn::Member) => {
+                    state.owners.filter_mut().member = val;
+                    state.owners.refresh();
+                    sync_owners_to_window(&window, &state.owners);
+                }
+                ActiveFilterPopup::Owners(OwnersSortColumn::Phone) => {
+                    state.owners.filter_mut().phone = val;
+                    state.owners.refresh();
+                    sync_owners_to_window(&window, &state.owners);
+                }
+                ActiveFilterPopup::Owners(OwnersSortColumn::Email) => {
+                    state.owners.filter_mut().email = val;
+                    state.owners.refresh();
+                    sync_owners_to_window(&window, &state.owners);
+                }
+                ActiveFilterPopup::Vehicles(VehiclesSortColumn::Featured) => {
+                    state.vehicles.filter_mut().featured = val;
+                    state.vehicles.refresh();
+                    sync_vehicles_to_window(&window, &state.vehicles);
+                }
+                ActiveFilterPopup::Vehicles(VehiclesSortColumn::Member) => {
+                    state.vehicles.filter_mut().member = val;
+                    state.vehicles.refresh();
+                    sync_vehicles_to_window(&window, &state.vehicles);
+                }
+                ActiveFilterPopup::Vehicles(VehiclesSortColumn::Phone) => {
+                    state.vehicles.filter_mut().phone = val;
+                    state.vehicles.refresh();
+                    sync_vehicles_to_window(&window, &state.vehicles);
+                }
+                ActiveFilterPopup::Vendors(VendorsSortColumn::Phone) => {
+                    state.vendors.filter_mut().phone = val;
+                    state.vendors.refresh();
+                    sync_vendors_to_window(&window, &state.vendors);
+                }
+                ActiveFilterPopup::Shirts(TShirtsSortColumn::Phone) => {
+                    state.tshirts.filter_mut().phone = val;
+                    state.tshirts.refresh();
+                    sync_tshirts_to_window(&window, &state.tshirts);
+                }
+                _ => return,
+            }
+            window.set_filter_yes_no_value(val.index());
+        });
+    }
+
+    {
+        let window_weak = window.as_weak();
+        let tables = tables.clone();
+        let active_filter_popup = active_filter_popup.clone();
+        window.on_filter_amt_due_selected(move |value_idx| {
+            let Some(window) = window_weak.upgrade() else {
+                return;
+            };
+            if !window.get_filter_popup_visible() {
+                return;
+            }
+            let Some(ActiveFilterPopup::Shirts(TShirtsSortColumn::AmtDue)) =
+                *active_filter_popup.borrow()
+            else {
+                return;
+            };
+            let val = AmtDueFilter::from_index(value_idx);
+            let mut state = tables.borrow_mut();
+            state.tshirts.filter_mut().amt_due = val;
+            state.tshirts.refresh();
+            sync_tshirts_to_window(&window, &state.tshirts);
+            window.set_filter_amt_due_value(val.index());
+        });
+    }
+
+    {
+        let window_weak = window.as_weak();
+        let tables = tables.clone();
+        window.on_filter_year_min_edited(move |raw| {
+            let sanitized = sanitize_year_input(&raw);
+            let parsed = parse_year_bound(&sanitized);
+            let mut state = tables.borrow_mut();
+            state.vehicles.filter_mut().year.min = parsed;
+            state.vehicles.refresh();
+            if let Some(window) = window_weak.upgrade() {
+                window.set_filter_year_min_text(sanitized.into());
+                sync_vehicles_to_window(&window, &state.vehicles);
+            }
+        });
+    }
+
+    {
+        let window_weak = window.as_weak();
+        let tables = tables.clone();
+        window.on_filter_year_max_edited(move |raw| {
+            let sanitized = sanitize_year_input(&raw);
+            let parsed = parse_year_bound(&sanitized);
+            let mut state = tables.borrow_mut();
+            state.vehicles.filter_mut().year.max = parsed;
+            state.vehicles.refresh();
+            if let Some(window) = window_weak.upgrade() {
+                window.set_filter_year_max_text(sanitized.into());
+                sync_vehicles_to_window(&window, &state.vehicles);
+            }
+        });
+    }
+
+    {
+        let window_weak = window.as_weak();
+        let tables = tables.clone();
+        let active_filter_popup = active_filter_popup.clone();
+        window.on_filter_multi_toggled(move |idx, selected| {
+            let Some(window) = window_weak.upgrade() else {
+                return;
+            };
+            if !window.get_filter_popup_visible() {
+                return;
+            }
+            let Some(target) = *active_filter_popup.borrow() else {
+                return;
+            };
+            if idx < 0 {
+                return;
+            }
+            let mut state = tables.borrow_mut();
+            match target {
+                ActiveFilterPopup::Vehicles(VehiclesSortColumn::Make) => {
+                    let options = state.vehicles.available_makes();
+                    let Some(label) = options.get(idx as usize) else {
+                        return;
+                    };
+                    state
+                        .vehicles
+                        .filter_mut()
+                        .make
+                        .set_selected(label, selected);
+                    state.vehicles.refresh();
+                    sync_vehicles_to_window(&window, &state.vehicles);
+                    sync_filter_popup_contents(&window, &state, target);
+                }
+                ActiveFilterPopup::Vehicles(VehiclesSortColumn::Model) => {
+                    let options = state.vehicles.available_models();
+                    let Some(label) = options.get(idx as usize) else {
+                        return;
+                    };
+                    state
+                        .vehicles
+                        .filter_mut()
+                        .model
+                        .set_selected(label, selected);
+                    state.vehicles.refresh();
+                    sync_vehicles_to_window(&window, &state.vehicles);
+                    sync_filter_popup_contents(&window, &state, target);
+                }
+                _ => {}
+            }
+        });
+    }
+
+    {
+        let window_weak = window.as_weak();
+        let tables = tables.clone();
+        let active_filter_popup = active_filter_popup.clone();
+        window.on_filter_reset_clicked(move || {
+            let Some(window) = window_weak.upgrade() else {
+                return;
+            };
+            if !window.get_filter_popup_visible() {
+                return;
+            }
+            let Some(target) = *active_filter_popup.borrow() else {
+                return;
+            };
+            let mut state = tables.borrow_mut();
+            match target {
+                ActiveFilterPopup::Owners(col) => {
+                    state.owners.filter_mut().clear_column(col);
+                    state.owners.refresh();
+                    sync_owners_to_window(&window, &state.owners);
+                }
+                ActiveFilterPopup::Vehicles(col) => {
+                    state.vehicles.filter_mut().clear_column(col);
+                    state.vehicles.refresh();
+                    sync_vehicles_to_window(&window, &state.vehicles);
+                }
+                ActiveFilterPopup::Vendors(col) => {
+                    state.vendors.filter_mut().clear_column(col);
+                    state.vendors.refresh();
+                    sync_vendors_to_window(&window, &state.vendors);
+                }
+                ActiveFilterPopup::Shirts(col) => {
+                    state.tshirts.filter_mut().clear_column(col);
+                    state.tshirts.refresh();
+                    sync_tshirts_to_window(&window, &state.tshirts);
+                }
+            }
+            sync_filter_popup_contents(&window, &state, target);
+        });
+    }
+
+    {
+        let window_weak = window.as_weak();
         let active_db = active_db.clone();
         let dialogs = dialogs.clone();
         let tables = tables.clone();
@@ -2231,24 +2684,36 @@ pub fn wire_app(
             let Some(kind) = ReportKind::from_index(index) else {
                 return;
             };
-            let sort = {
+            let (sort, filter) = {
                 let state = tables.borrow();
                 match kind {
-                    ReportKind::RegisteredOwners => ReportSort::Owners(
-                        state.owners.sort_column(),
-                        state.owners.sort_direction(),
+                    ReportKind::RegisteredOwners => (
+                        ReportSort::Owners(
+                            state.owners.sort_column(),
+                            state.owners.sort_direction(),
+                        ),
+                        ReportFilter::Owners(state.owners.filter().clone()),
                     ),
-                    ReportKind::RegisteredVehicles => ReportSort::Vehicles(
-                        state.vehicles.sort_column(),
-                        state.vehicles.sort_direction(),
+                    ReportKind::RegisteredVehicles => (
+                        ReportSort::Vehicles(
+                            state.vehicles.sort_column(),
+                            state.vehicles.sort_direction(),
+                        ),
+                        ReportFilter::Vehicles(state.vehicles.filter().clone()),
                     ),
-                    ReportKind::RegisteredVendors => ReportSort::Vendors(
-                        state.vendors.sort_column(),
-                        state.vendors.sort_direction(),
+                    ReportKind::RegisteredVendors => (
+                        ReportSort::Vendors(
+                            state.vendors.sort_column(),
+                            state.vendors.sort_direction(),
+                        ),
+                        ReportFilter::Vendors(state.vendors.filter().clone()),
                     ),
-                    ReportKind::TShirtsOrdered => ReportSort::Shirts(
-                        state.tshirts.sort_column(),
-                        state.tshirts.sort_direction(),
+                    ReportKind::TShirtsOrdered => (
+                        ReportSort::Shirts(
+                            state.tshirts.sort_column(),
+                            state.tshirts.sort_direction(),
+                        ),
+                        ReportFilter::Shirts(state.tshirts.filter().clone()),
                     ),
                 }
             };
@@ -2272,9 +2737,13 @@ pub fn wire_app(
             };
             drop(borrow);
 
-            let Some(table) =
-                build_report_table_sorted(&config, &regs, LocalDateTime::now_local(), sort)
-            else {
+            let Some(table) = build_report_table_sorted_filtered(
+                &config,
+                &regs,
+                LocalDateTime::now_local(),
+                sort,
+                &filter,
+            ) else {
                 let mut state = tables.borrow_mut();
                 state.set_from_registrations(&regs);
                 if let Some(window) = window_weak.upgrade() {
