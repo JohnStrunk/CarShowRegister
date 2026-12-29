@@ -391,7 +391,7 @@ pub fn run_pagination_proptest() -> Vec<String> {
             prop_assert_eq!(&page.footer_right, &expected_right);
             for row in &page.rows {
                 if !row.is_totals {
-                    seen_tokens.push(row.cells[5].concat());
+                    seen_tokens.push(row.cells[4].concat());
                 }
             }
         }
@@ -452,6 +452,18 @@ pub fn run_report_kind_proptest(kind: ReportKind) -> Vec<String> {
                         let b: i64 = pair[1][0].parse().unwrap();
                         prop_assert!(a <= b);
                     }
+                    let expected_featured: usize = regs
+                        .iter()
+                        .flat_map(|r| r.vehicles.iter())
+                        .filter(|v| v.is_featured)
+                        .count();
+                    let expected_member: usize = regs
+                        .iter()
+                        .filter(|r| r.person.is_club_member)
+                        .map(|r| r.vehicles.len())
+                        .sum();
+                    prop_assert_eq!(&t.totals_row[5], &expected_featured.to_string());
+                    prop_assert_eq!(&t.totals_row[6], &expected_member.to_string());
                 }
             }
             ReportKind::RegisteredVendors => {
@@ -466,7 +478,7 @@ pub fn run_report_kind_proptest(kind: ReportKind) -> Vec<String> {
                         .flat_map(|r| r.vendor_booths.iter())
                         .map(|b| i128::from(b.quantity))
                         .sum();
-                    prop_assert_eq!(&t.totals_row[4], &expected_spaces.to_string());
+                    prop_assert_eq!(&t.totals_row[3], &expected_spaces.to_string());
                 }
             }
             ReportKind::TShirtsOrdered => {
@@ -478,6 +490,22 @@ pub fn run_report_kind_proptest(kind: ReportKind) -> Vec<String> {
                     prop_assert_eq!(t.rows.len(), expected_p);
                     for pair in t.rows.windows(2) {
                         prop_assert!(pair[0][0] <= pair[1][0]);
+                    }
+                    let mut size_totals = [0_i128; 6];
+                    for r in &regs {
+                        for o in &r.tshirt_orders {
+                            if let Some(idx) = TShirtSize::ALL.iter().position(|&s| s == o.size) {
+                                size_totals[idx] += i128::from(o.quantity);
+                            }
+                        }
+                    }
+                    for (i, sum) in size_totals.into_iter().enumerate() {
+                        let expected = if sum == 0 {
+                            "-".to_string()
+                        } else {
+                            sum.to_string()
+                        };
+                        prop_assert_eq!(&t.totals_row[2 + i], &expected);
                     }
                 }
             }

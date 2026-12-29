@@ -5,7 +5,7 @@ Rust with the Slint GUI framework and a statically bundled SQLite engine. Its
 primary target is one portable single-file Windows executable (`.exe`). It also
 supports Linux and macOS. Its target user is one car club organizer who
 manages advance registrations for people, vehicles, vendor booths, and
-t-shirts. Each car show uses one local SQLite file, called a show database.
+shirts. Each car show uses one local SQLite file, called a show database.
 The application supports graphical registration forms and native printing of
 formatted reports.
 
@@ -23,11 +23,11 @@ specifications, and the initial Car Show Register application. It includes:
 
 The initial application implements the launch window, database
 open/create/close, and a tabbed main screen with the `Configuration`,
-`People`, `Owners`, `Vehicles`, `Vendors`, `T-Shirts`, and `Reports` tabs.
-`show-storage` initializes the schema version 1 tables in
+`People`, `Owners`, `Vehicles`, `Vendors`, and `Shirts` tabs.
+`show-storage` initializes the schema version 2 tables in
 [`SCHEMA.md`](SCHEMA.md) and enables `PRAGMA foreign_keys = ON`. It upgrades
-version `0` databases to version `1`, rejects negative `PRAGMA user_version`
-values, and rejects higher schema versions. `registration-core` implements the
+version `0` and version `1` databases to version `2`, rejects negative
+`PRAGMA user_version` values, and rejects higher schema versions. `registration-core` implements the
 data model rules and dynamic fee calculation. `report-printing` implements
 native printable reports described in [`Vision.md`](Vision.md).
 
@@ -37,9 +37,9 @@ standalone executable.
 
 - **`Open...`**: Opens a native file-open dialog filtered to `.sqlite` files
   (with an `All Files` fallback). It validates the selected SQLite database.
-  It does not modify files that are already at schema version `1` or files that
-  fail validation. It upgrades valid version `0` databases atomically to
-  version `1`.
+  It does not modify files that are already at schema version `2` or files that
+  fail validation. It upgrades valid version `0` and version `1` databases
+  atomically to version `2`.
 - **`New...`**: Opens a native file-save dialog filtered to `.sqlite` files
   (with an `All Files` fallback). It adds `.sqlite` when the path has no
   extension. It refuses to overwrite any existing file.
@@ -49,27 +49,27 @@ standalone executable.
 
 Each launch window button shows a description next to the button. The
 `Open...`, `New...`, `Exit`, `Configuration`, `People`, `Owners`, `Vehicles`,
-`Vendors`, `T-Shirts`, `Reports`, `Save`, `Reset`, `Close Database`, and
-`Add Person...` controls show a floating tooltip near each control on hover.
-The four report buttons (`Registered Owners`, `Registered Vehicles`,
-`Registered Vendors`, and `T-Shirts Ordered`) also show floating tooltips on
-hover. Each column header in the `People`, `Owners`, `Vehicles`, `Vendors`,
-and `T-Shirts` tables also shows a floating tooltip near the header on hover.
-The modal buttons (`Cancel`, `Discard`, `Save`, and `OK`) also show floating
-hover tooltips. The nine price input fields expose tooltip text only as
+`Vendors`, `Shirts`, `Save`, `Reset`, `Close Database`, `Add Person...`, and
+`Print...` controls show a floating tooltip near each control on hover.
+Each column header in the `People`, `Owners`, `Vehicles`, `Vendors`,
+and `Shirts` tables also shows a floating tooltip near the header on hover.
+The modal buttons (`Cancel`, `Discard`, `Save`, `Reset`, `OK`, `Keep Editing`,
+and `Delete`) and the `Pick Start Date` and `Pick End Date` calendar icon
+buttons also show floating hover tooltips. The nine price input fields expose tooltip text only as
 accessibility descriptions. Canceling a file dialog returns quietly to the
 launch window. Open or create errors show a native error alert from the
 operating system and keep the launch window open.
 
 After you open or create a valid show database, the window switches to a tabbed
 interface with `Configuration` selected first. A status bar at the bottom
-displays the active database path. The `Configuration` tab shows the read-only
-next car number and all nine per-show unit prices:
+displays the active database path. The `Configuration` tab shows optional show
+details (`Show Name`, `Start Date`, and `End Date` with calendar date pickers),
+the read-only next car number, and all nine per-show unit prices:
 
 - Member vehicle fee
 - Non-member vehicle fee
 - Vendor booth space fee
-- T-shirt unit prices for `S`, `M`, `L`, `XL`, `XXL`, and `XXXL`
+- Shirt unit prices for `S`, `M`, `L`, `XL`, `XXL`, and `XXXL`
 
 The `Configuration` tab applies these rules:
 
@@ -90,8 +90,8 @@ The `Configuration` tab applies these rules:
   and preserves buffered edits.
 - When `Configuration` has unsaved changes, the application shows an in-window
   modal with `Cancel`, `Discard`, and `Save`. This modal appears when you
-  select `Close Database`, switch to another tab (`People`), or close the
-  application window.
+  select `Close Database`, switch to another tab (`People`, `Owners`,
+  `Vehicles`, `Vendors`, or `Shirts`), or close the application window.
 
 The `People` tab is the second tab after `Configuration`. It displays an
 enabled `Add Person...` button in the top-right corner above a read-only
@@ -104,7 +104,7 @@ The table shows one row per registered person with eight columns:
 - `Member`: Displays a read-only checkbox for local club membership.
 - `Cars`: Displays the total number of registered vehicles.
 - `Booths`: Displays the sum of `quantity` across vendor booth records.
-- `T-Shirts`: Displays the sum of `quantity` across t-shirt order lines.
+- `Shirts`: Displays the sum of `quantity` across shirt order lines.
 - `Owed`: Displays total fees owed in USD as whole dollars when cents are zero
   (for example, `$12`) or with 2 decimal places when cents are non-zero (for
   example, `$12.34`).
@@ -137,10 +137,13 @@ The `People` tab applies these rules:
   `People` while keeping the active sort order.
 
 The main screen includes four additional read-only table tabs after `People`:
-`Owners`, `Vehicles`, `Vendors`, and `T-Shirts`. These four tabs omit the
-`Add Person...` button. Click any row on these tabs to open the Edit Person
-dialog for that row's person. Saving or deleting a person refreshes all tables
-immediately while keeping the active tab and its sort order.
+`Owners`, `Vehicles`, `Vendors`, and `Shirts`. These four tabs omit the
+`Add Person...` button and display a `Print...` button in the top-right corner
+above the table. The `Print...` button is enabled when the table has at least
+one row and disabled when the table has zero rows. Click any row on these tabs
+to open the Edit Person dialog for that row's person. Saving or deleting a
+person refreshes all tables immediately while keeping the active tab and its
+sort order.
 
 - **`Owners`** (one row per person with at least one vehicle; empty message:
   `No owners registered.`): `Name` (`Last, First`), `Member` (read-only
@@ -150,43 +153,56 @@ immediately while keeping the active tab and its sort order.
 - **`Vehicles`** (one row per vehicle; empty message:
   `No vehicles registered.`): `Car Number` (sorted numerically), `Year` (sorted
   numerically), `Make`, `Model`, `Name` (`Last, First`), `Featured` (read-only
-  checkbox), and `Member` (read-only checkbox). Default sort is `Car Number`
-  ascending.
+  checkbox), `Member` (read-only checkbox), and `Phone` (`XXX-XXX-XXXX`, or
+  blank when empty). Default sort is `Car Number` ascending.
 - **`Vendors`** (one row per vendor booth record, repeating `Name` when a
   person has multiple booths; empty message: `No vendors registered.`): `Name`
-  (`Last, First`), `Company` (or blank when empty), `Quantity` (sorted
-  numerically), and `Description`. Default sort is `Name` ascending.
-- **`T-Shirts`** (one row per person with at least one t-shirt order; empty
-  message: `No t-shirts ordered.`): `Name` (`Last, First`), `Phone`
-  (`XXX-XXX-XXXX`, or blank when empty), and size columns `S`, `M`, `L`, `XL`,
+  (`Last, First`), `Company` (or blank when empty), `Phone` (`XXX-XXX-XXXX`, or
+  blank when empty), `Spaces` (sorted numerically), and `Description`. Default
+  sort is `Name` ascending.
+- **`Shirts`** (one row per person with at least one shirt order; empty
+  message: `No shirts ordered.`): `Name` (`Last, First`), `Phone`
+  (`XXX-XXX-XXXX`, or blank when empty), size columns `S`, `M`, `L`, `XL`,
   `XXL`, and `XXXL` (displaying `-` for zero and sorting numerically by
-  quantity). Default sort is `Name` ascending.
+  quantity), and `Amt Due` (overall balance due `Owed - Paid`, matching the
+  `People` tab formatting and bold red overpayment parentheses, sorted
+  numerically).
+  Default sort is `Name` ascending.
 
-All four view tables share the `People` sorting and layout behavior: clicking
-an inactive column header sorts ascending (`▲`), clicking the active header
-toggles ascending/descending (`▲`/`▼`), boolean columns sort `true` first on
-ascending, columns auto-size proportionally without a horizontal scrollbar,
-vertical scrolling appears when rows exceed the table height, each tab retains
-its own sort across tab switches while the database remains open, and opening,
-creating, or closing a database resets every tab to its first column ascending.
+All four view tables share these sorting and layout rules:
 
-The `Reports` tab is the last tab after `T-Shirts`. It provides buttons for
-four fixed tabular reports that open the operating system native print dialog
-(formatted for US Letter portrait pages with `0.5"` margins):
+- Clicking an inactive column header sorts that column ascending (`▲`).
+- Clicking the active column header toggles between ascending (`▲`) and
+  descending (`▼`).
+- Boolean columns sort `true` first on ascending sort.
+- `Owners` and `Shirts` break ties by `Name` ascending, then person ID
+  ascending. `Vehicles` breaks ties by `Car Number` ascending, then vehicle
+  ID ascending. `Vendors` breaks ties by `Name` ascending, then booth ID
+  ascending.
+- Columns auto-size proportionally without a horizontal scrollbar. A vertical
+  scrollbar appears when rows exceed the table height.
+- Each tab keeps its own sort across tab switches while the database stays
+  open. Opening, creating, or closing a database resets every tab to its
+  first column ascending.
 
-- **`Registered Owners`**: `Owner Name` (`Last, First`), `Member` (`✓` or
-  blank), `Phone`, `Email`, and `Vehicle Numbers` (ascending comma-separated
-  car numbers). Sorted by owner name, with totals for owners, members, and
-  vehicles.
-- **`Registered Vehicles`**: `Vehicle Number`, `Year`, `Make`, `Model`,
-  `Owner Name`, `Member` (`✓` or blank), and `Phone`. Sorted numerically by
-  vehicle number, with totals for vehicles and member vehicles.
-- **`Registered Vendors`**: `Name`, `Company`, `Phone`, `Email`, `Spaces`, and
-  `Products` (one row per vendor booth record). Sorted by vendor name, with a
-  total for booth spaces.
-- **`T-Shirts Ordered`**: `Name`, `Phone`, quantities for `S` through `XXXL`
-  (`-` for zero), and overall `Amount Due`. Sorted by name, with totals per
-  size and for total amount due.
+Clicking `Print...` on `Owners`, `Vehicles`, `Vendors`, or `Shirts` opens the
+operating system native print dialog for that tab's report using the same
+columns and active sort order shown in the tab (formatted for US Letter
+portrait pages with `0.5"` margins):
+
+- **`Registered Owners`**: `Name` (`Last, First`), `Member` (`✓` or blank),
+  `Phone`, `Email`, and `Vehicle Numbers` (ascending comma-separated car
+  numbers). Totals summarize owners, members, and vehicles.
+- **`Registered Vehicles`**: `Car Number`, `Year`, `Make`, `Model`, `Name`,
+  `Featured` (`✓` or blank), `Member` (`✓` or blank), and `Phone`. Totals
+  summarize vehicles, featured vehicles, and member vehicles.
+- **`Registered Vendors`**: `Name`, `Company`, `Phone`, `Spaces`, and
+  `Description` (one row per vendor booth record). Totals summarize booth
+  records and total spaces.
+- **`Shirts Ordered`**: `Name`, `Phone`, quantities for `S` through `XXXL`
+  (`-` for zero), and overall `Amt Due`. Totals show the count of people with
+  shirt orders, sum quantities per size (`-` for zero), and sum the total
+  amount due.
 
 Every page repeats the report title and column headers at the top. Data rows
 alternate between unshaded and `#f2f2f2` shaded backgrounds. This pattern
@@ -195,17 +211,17 @@ band on each page and the final totals row use a `#ebebeb` shaded background
 with bold text. Long cell values wrap within their column widths so all text
 stays visible. Each page footer shows three items:
 
-- Left: the configured show name and dates (`MM/DD/YYYY` or
-  `MM/DD/YYYY - MM/DD/YYYY`).
+- Left: the optional show name and dates (`MM/DD/YYYY` or
+  `MM/DD/YYYY - MM/DD/YYYY`). When both are set, the dates appear in
+  parentheses after the show name. When neither is set, this area is blank.
 - Center: the page number in `X/Y` format.
 - Right: the local generation timestamp (`MM/DD/YYYY h:mm AM/PM`).
 
-If a report has zero matching records, the application shows an informational
-dialog instead of opening the print dialog. If printing fails, the application
-shows an error alert and keeps the active database open.
+If printing fails, the application shows an error alert and keeps the active
+database open.
 
 The Add/Edit Person dialog lets you add or update a person, their contact
-information, their items (vehicles, vendor booths, and t-shirt orders), and
+information, their items (vehicles, vendor booths, and shirt orders), and
 their amount paid:
 
 - Opening the dialog places focus on `First Name`. Pressing `+ Add Vehicle`
@@ -222,9 +238,9 @@ their amount paid:
 - `Phone` accepts digits with or without dashes, parentheses, spaces, or dots.
   Valid 10-digit numbers normalize to `XXX-XXX-XXXX` for display and store 10
   digits in the database.
-- `Email` requires a `user@domain.tld` address. `ZIP` requires 5 digits or
-  `ZIP+4` format.
-- All six t-shirt quantity fields (`S`, `M`, `L`, `XL`, `XXL`, `XXXL`) appear
+- When provided, `Email` requires a `user@domain.tld` address. At least one
+  of `Phone` or `Email` is required. `ZIP` requires 5 digits or `ZIP+4` format.
+- All six shirt quantity fields (`S`, `M`, `L`, `XL`, `XXL`, `XXXL`) appear
   on one row, display blank instead of `0`, and normalize an entered `0` to
   blank on blur.
 - Single-line text entry fields scroll horizontally when text exceeds the
@@ -240,15 +256,16 @@ their amount paid:
   or `($10.50)`.
 - `Save` and `Reset` enable only when the dialog has unsaved edits. `Cancel`
   closes the dialog immediately without saving.
-- A new person must have at least one vehicle, vendor booth, or t-shirt order.
+- A new person must have at least one vehicle, vendor booth, or shirt order.
   If you remove all items while editing an existing person and select `Save`,
   a confirmation modal asks before deleting that person.
 
 Newly created show databases use `journal_mode = DELETE` and
 `synchronous = FULL`. When `show-storage` opens an existing database, it sets
 connection-local `synchronous = FULL` and keeps the existing `journal_mode`.
-Opening a database that is already at schema version `1` does not modify file
-bytes. Opening a valid version `0` database upgrades it to version `1` on disk.
+Opening a database that is already at schema version `2` does not modify file
+bytes. Opening a valid version `0` or version `1` database upgrades it to
+version `2` on disk.
 Standalone statements persist immediately to the SQLite file on disk.
 
 ## Authoritative Specifications
@@ -270,7 +287,8 @@ show database schema, methodology, and format for feature specifications:
   layout.
 - [`features/`](features/): Feature specifications and step definitions,
   including `features/desktop-ui/`, `features/show-storage/`,
-  `features/registration-core/`, and `features/repo-infrastructure/`.
+  `features/registration-core/`, `features/report-printing/`, and
+  `features/repo-infrastructure/`.
 - [`.agents/`](.agents/): Skills and subagent definitions for this repository.
 
 ## Skills and Agents
@@ -378,8 +396,9 @@ PowerShell override commands above on the PR branch to update `Cargo.lock`.
 
 The `features/` directory contains specifications for the desktop UI
 (`features/desktop-ui/`), local SQLite storage (`features/show-storage/`),
-registration domain logic (`features/registration-core/`), and repository
-infrastructure (`features/repo-infrastructure/`).
+registration domain logic (`features/registration-core/`), report printing
+(`features/report-printing/`), and repository infrastructure
+(`features/repo-infrastructure/`).
 
 Run the `check-path-lengths` unit tests, pointer interaction tests
 ([`tests/ui_pointer.rs`](tests/ui_pointer.rs)), and `rstest-bdd`

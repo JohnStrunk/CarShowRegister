@@ -48,11 +48,11 @@ fn view_sort_ind(app: &AppWorld, table: String, column: String, direction: Strin
                 window.get_vendors_sort_ascending(),
             )
         }
-        "T-Shirts" => {
+        "Shirts" => {
             let col = TShirtsSortColumn::ALL
                 .into_iter()
                 .find(|c| c.label() == column)
-                .unwrap_or_else(|| panic!("unknown T-Shirts column '{column}'"));
+                .unwrap_or_else(|| panic!("unknown Shirts column '{column}'"));
             (
                 col.index(),
                 window.get_tshirts_sort_column(),

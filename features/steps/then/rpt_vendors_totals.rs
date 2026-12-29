@@ -12,5 +12,5 @@ fn rpt_vendors_totals(app: &AppWorld) {
         .find(|r| r.is_totals)
         .expect("totals row");
     let cells: Vec<String> = totals.cells.iter().map(|l| l.join(" ")).collect();
-    assert_eq!(cells, vec!["Total (3)", "", "", "", "7", ""]);
+    assert_eq!(cells, vec!["Total (3)", "", "", "7", ""]);
 }

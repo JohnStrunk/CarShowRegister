@@ -16,6 +16,12 @@ fn rpt_vehicles_ok(app: &AppWorld) {
     assert_eq!(numbers, vec!["1", "10", "11", "12"]);
     assert_eq!(data_rows[0][4], "Adams, Bob");
     assert_eq!(data_rows[0][5], "");
+    assert_eq!(data_rows[0][6], "");
+    assert_eq!(data_rows[0][7], "555-222-3333");
+    assert_eq!(data_rows[1][5], "✓");
     assert_eq!(data_rows[2][4], "Adams, Carol");
-    assert_eq!(data_rows[2][5], "✓");
+    assert_eq!(data_rows[2][5], "");
+    assert_eq!(data_rows[2][6], "✓");
+    assert_eq!(data_rows[3][5], "✓");
+    assert_eq!(data_rows[3][6], "✓");
 }

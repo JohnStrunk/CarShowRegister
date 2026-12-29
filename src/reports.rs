@@ -4,10 +4,13 @@
 use std::fmt::Write as _;
 
 use crate::date_util::CalendarDate;
-use crate::people_table::format_due_usd;
-use crate::person_form::format_phone_dashes;
-use crate::registration::{PersonRegistration, ShowConfig, TShirtSize};
-use crate::view_tables::format_shirt_quantity;
+use crate::people_table::{SortDirection, format_due_usd};
+use crate::registration::{PersonRegistration, ShowConfig};
+use crate::view_tables::{
+    OwnerRowData, OwnersSortColumn, OwnersTableState, TShirtRowData, TShirtsSortColumn,
+    TShirtsTableState, VehicleRowData, VehiclesSortColumn, VehiclesTableState, VendorRowData,
+    VendorsSortColumn, VendorsTableState, format_shirt_quantity,
+};
 
 /// Standard US Letter width in PostScript points (`8.5"`).
 pub const US_LETTER_WIDTH_PT: f32 = 612.0;
@@ -79,7 +82,7 @@ pub struct ColumnSpec {
 
 const OWNERS_COLUMNS: [ColumnSpec; 5] = [
     ColumnSpec {
-        label: "Owner Name",
+        label: "Name",
         width_pt: 125.0,
         align: TextAlign::Left,
     },
@@ -105,35 +108,40 @@ const OWNERS_COLUMNS: [ColumnSpec; 5] = [
     },
 ];
 
-const VEHICLES_COLUMNS: [ColumnSpec; 7] = [
+const VEHICLES_COLUMNS: [ColumnSpec; 8] = [
     ColumnSpec {
-        label: "Vehicle Number",
-        width_pt: 58.0,
+        label: "Car Number",
+        width_pt: 52.0,
         align: TextAlign::Right,
     },
     ColumnSpec {
         label: "Year",
-        width_pt: 38.0,
+        width_pt: 34.0,
         align: TextAlign::Center,
     },
     ColumnSpec {
         label: "Make",
-        width_pt: 85.0,
+        width_pt: 74.0,
         align: TextAlign::Left,
     },
     ColumnSpec {
         label: "Model",
-        width_pt: 95.0,
+        width_pt: 84.0,
         align: TextAlign::Left,
     },
     ColumnSpec {
-        label: "Owner Name",
-        width_pt: 126.0,
+        label: "Name",
+        width_pt: 116.0,
         align: TextAlign::Left,
+    },
+    ColumnSpec {
+        label: "Featured",
+        width_pt: 46.0,
+        align: TextAlign::Center,
     },
     ColumnSpec {
         label: "Member",
-        width_pt: 48.0,
+        width_pt: 44.0,
         align: TextAlign::Center,
     },
     ColumnSpec {
@@ -143,35 +151,30 @@ const VEHICLES_COLUMNS: [ColumnSpec; 7] = [
     },
 ];
 
-const VENDORS_COLUMNS: [ColumnSpec; 6] = [
+const VENDORS_COLUMNS: [ColumnSpec; 5] = [
     ColumnSpec {
         label: "Name",
-        width_pt: 100.0,
+        width_pt: 115.0,
         align: TextAlign::Left,
     },
     ColumnSpec {
         label: "Company",
-        width_pt: 90.0,
+        width_pt: 105.0,
         align: TextAlign::Left,
     },
     ColumnSpec {
         label: "Phone",
-        width_pt: 76.0,
-        align: TextAlign::Left,
-    },
-    ColumnSpec {
-        label: "Email",
-        width_pt: 114.0,
+        width_pt: 84.0,
         align: TextAlign::Left,
     },
     ColumnSpec {
         label: "Spaces",
-        width_pt: 42.0,
+        width_pt: 46.0,
         align: TextAlign::Right,
     },
     ColumnSpec {
-        label: "Products",
-        width_pt: 118.0,
+        label: "Description",
+        width_pt: 190.0,
         align: TextAlign::Left,
     },
 ];
@@ -218,13 +221,34 @@ const TSHIRTS_COLUMNS: [ColumnSpec; 9] = [
         align: TextAlign::Right,
     },
     ColumnSpec {
-        label: "Amount Due",
+        label: "Amt Due",
         width_pt: 80.0,
         align: TextAlign::Right,
     },
 ];
 
-/// Fixed set of printable reports exposed on the Reports tab.
+/// Sort specification matching a view tab's active sort column and direction.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ReportSort {
+    Owners(OwnersSortColumn, SortDirection),
+    Vehicles(VehiclesSortColumn, SortDirection),
+    Vendors(VendorsSortColumn, SortDirection),
+    Shirts(TShirtsSortColumn, SortDirection),
+}
+
+impl ReportSort {
+    /// Returns the `ReportKind` corresponding to this sort variant.
+    pub const fn kind(self) -> ReportKind {
+        match self {
+            Self::Owners(_, _) => ReportKind::RegisteredOwners,
+            Self::Vehicles(_, _) => ReportKind::RegisteredVehicles,
+            Self::Vendors(_, _) => ReportKind::RegisteredVendors,
+            Self::Shirts(_, _) => ReportKind::TShirtsOrdered,
+        }
+    }
+}
+
+/// Fixed set of printable reports exposed via the view tabs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ReportKind {
     RegisteredOwners = 0,
@@ -258,37 +282,53 @@ impl ReportKind {
         self as i32
     }
 
-    /// Returns the report title used on the button and at the top of every page.
+    /// Returns the default sort order matching the tab's initial sort state.
+    pub const fn default_sort(self) -> ReportSort {
+        match self {
+            Self::RegisteredOwners => {
+                ReportSort::Owners(OwnersSortColumn::Name, SortDirection::Ascending)
+            }
+            Self::RegisteredVehicles => {
+                ReportSort::Vehicles(VehiclesSortColumn::CarNumber, SortDirection::Ascending)
+            }
+            Self::RegisteredVendors => {
+                ReportSort::Vendors(VendorsSortColumn::Name, SortDirection::Ascending)
+            }
+            Self::TShirtsOrdered => {
+                ReportSort::Shirts(TShirtsSortColumn::Name, SortDirection::Ascending)
+            }
+        }
+    }
+
+    /// Returns the report title printed at the top of every page.
     pub const fn title(self) -> &'static str {
         match self {
             Self::RegisteredOwners => "Registered Owners",
             Self::RegisteredVehicles => "Registered Vehicles",
             Self::RegisteredVendors => "Registered Vendors",
-            Self::TShirtsOrdered => "T-Shirts Ordered",
+            Self::TShirtsOrdered => "Shirts Ordered",
         }
     }
 
-    /// Returns the informational message displayed when this report has zero rows.
+    /// Returns the informational message describing an empty report.
     pub const fn empty_message(self) -> &'static str {
         match self {
             Self::RegisteredOwners => "No owners registered.",
             Self::RegisteredVehicles => "No vehicles registered.",
             Self::RegisteredVendors => "No vendors registered.",
-            Self::TShirtsOrdered => "No t-shirts ordered.",
+            Self::TShirtsOrdered => "No shirts ordered.",
         }
     }
 
-    /// Returns the descriptive hover tooltip for this report button.
+    /// Returns the descriptive hover tooltip for this tab's Print button.
     pub const fn tooltip(self) -> &'static str {
         match self {
-            Self::RegisteredOwners => "Print the Registered Owners report sorted by owner name.",
+            Self::RegisteredOwners => "Print the Registered Owners report in the current order.",
             Self::RegisteredVehicles => {
-                "Print the Registered Vehicles report sorted by vehicle number."
+                "Print the Registered Vehicles report in the current order."
             }
-            Self::RegisteredVendors => "Print the Registered Vendors report sorted by vendor name.",
-            Self::TShirtsOrdered => {
-                "Print the T-Shirts Ordered report with quantities and amounts due."
-            }
+            Self::RegisteredVendors => "Print the Registered Vendors report in the current order.",
+            Self::TShirtsOrdered => "Print the Shirts Ordered report in the current order.",
         }
     }
 
@@ -561,32 +601,41 @@ fn format_vehicle_count(count: usize) -> String {
     }
 }
 
-fn format_optional_phone(phone: Option<&str>) -> String {
-    phone.map(format_phone_dashes).unwrap_or_default()
-}
-
-fn format_member_mark(is_member: bool) -> String {
-    if is_member {
+fn format_bool_mark(flag: bool) -> String {
+    if flag {
         MEMBER_CHECKMARK.to_string()
     } else {
         String::new()
     }
 }
 
-/// Builds an unpaginated `ReportTable` for `kind` from `registrations` and `config`.
+/// Builds an unpaginated `ReportTable` for `kind` using its default tab sort order.
 ///
-/// Returns `None` when no records match the report (triggering the empty-report dialog).
+/// Returns `None` when no records match the report.
 pub fn build_report_table(
     kind: ReportKind,
     config: &ShowConfig,
     registrations: &[PersonRegistration],
     generated_at: LocalDateTime,
 ) -> Option<ReportTable> {
-    let (rows, totals_row) = match kind {
-        ReportKind::RegisteredOwners => build_owners_rows(registrations)?,
-        ReportKind::RegisteredVehicles => build_vehicles_rows(registrations)?,
-        ReportKind::RegisteredVendors => build_vendors_rows(registrations)?,
-        ReportKind::TShirtsOrdered => build_tshirts_rows(registrations)?,
+    build_report_table_sorted(config, registrations, generated_at, kind.default_sort())
+}
+
+/// Builds an unpaginated `ReportTable` using the requested view-tab sort order.
+///
+/// Returns `None` when no records match the report.
+pub fn build_report_table_sorted(
+    config: &ShowConfig,
+    registrations: &[PersonRegistration],
+    generated_at: LocalDateTime,
+    sort: ReportSort,
+) -> Option<ReportTable> {
+    let kind = sort.kind();
+    let (rows, totals_row) = match sort {
+        ReportSort::Owners(col, dir) => build_owners_rows(registrations, col, dir)?,
+        ReportSort::Vehicles(col, dir) => build_vehicles_rows(registrations, col, dir)?,
+        ReportSort::Vendors(col, dir) => build_vendors_rows(registrations, col, dir)?,
+        ReportSort::Shirts(col, dir) => build_tshirts_rows(registrations, col, dir)?,
     };
 
     Some(ReportTable {
@@ -602,61 +651,33 @@ pub fn build_report_table(
 
 fn build_owners_rows(
     registrations: &[PersonRegistration],
+    sort_column: OwnersSortColumn,
+    sort_direction: SortDirection,
 ) -> Option<(Vec<Vec<String>>, Vec<String>)> {
-    struct Entry<'a> {
-        last_name: &'a str,
-        first_name: &'a str,
-        person_id: i64,
-        is_member: bool,
-        vehicle_count: usize,
-        cells: Vec<String>,
-    }
-
-    let mut entries: Vec<Entry<'_>> = registrations
-        .iter()
-        .filter(|reg| !reg.vehicles.is_empty())
-        .map(|reg| {
-            let mut car_numbers: Vec<i64> = reg.vehicles.iter().map(|v| v.car_number).collect();
-            car_numbers.sort_unstable();
-            let car_list = car_numbers
-                .iter()
-                .map(i64::to_string)
-                .collect::<Vec<_>>()
-                .join(", ");
-            let display_name = format!("{}, {}", reg.person.last_name, reg.person.first_name);
-            Entry {
-                last_name: &reg.person.last_name,
-                first_name: &reg.person.first_name,
-                person_id: reg.person.id,
-                is_member: reg.person.is_club_member,
-                vehicle_count: reg.vehicles.len(),
-                cells: vec![
-                    display_name,
-                    format_member_mark(reg.person.is_club_member),
-                    format_optional_phone(reg.person.phone.as_deref()),
-                    reg.person.email.clone().unwrap_or_default(),
-                    car_list,
-                ],
-            }
-        })
-        .collect();
-
-    if entries.is_empty() {
+    let mut state = OwnersTableState::default();
+    state.set_sort(sort_column, sort_direction);
+    state.set_rows(OwnerRowData::from_registrations(registrations));
+    if state.rows().is_empty() {
         return None;
     }
 
-    entries.sort_by(|a, b| {
-        a.last_name
-            .cmp(b.last_name)
-            .then_with(|| a.first_name.cmp(b.first_name))
-            .then_with(|| a.person_id.cmp(&b.person_id))
-    });
+    let owner_count = state.rows().len();
+    let member_count = state.rows().iter().filter(|r| r.is_club_member).count();
+    let vehicle_count: usize = state.rows().iter().map(|r| r.car_numbers.len()).sum();
 
-    let owner_count = entries.len();
-    let member_count = entries.iter().filter(|e| e.is_member).count();
-    let vehicle_count: usize = entries.iter().map(|e| e.vehicle_count).sum();
-
-    let rows = entries.into_iter().map(|e| e.cells).collect();
+    let rows = state
+        .rows()
+        .iter()
+        .map(|r| {
+            vec![
+                r.display_name.clone(),
+                format_bool_mark(r.is_club_member),
+                r.phone_text.clone(),
+                r.email_text.clone(),
+                r.vehicle_numbers_text.clone(),
+            ]
+        })
+        .collect();
     let totals = vec![
         format!("Total ({owner_count})"),
         member_count.to_string(),
@@ -669,56 +690,42 @@ fn build_owners_rows(
 
 fn build_vehicles_rows(
     registrations: &[PersonRegistration],
+    sort_column: VehiclesSortColumn,
+    sort_direction: SortDirection,
 ) -> Option<(Vec<Vec<String>>, Vec<String>)> {
-    struct Entry {
-        car_number: i64,
-        vehicle_id: i64,
-        is_member: bool,
-        cells: Vec<String>,
-    }
-
-    let mut entries = Vec::new();
-    for reg in registrations {
-        let display_name = format!("{}, {}", reg.person.last_name, reg.person.first_name);
-        let member_mark = format_member_mark(reg.person.is_club_member);
-        let phone = format_optional_phone(reg.person.phone.as_deref());
-        for vehicle in &reg.vehicles {
-            entries.push(Entry {
-                car_number: vehicle.car_number,
-                vehicle_id: vehicle.id,
-                is_member: reg.person.is_club_member,
-                cells: vec![
-                    vehicle.car_number.to_string(),
-                    vehicle.year.to_string(),
-                    vehicle.make.clone(),
-                    vehicle.model.clone(),
-                    display_name.clone(),
-                    member_mark.clone(),
-                    phone.clone(),
-                ],
-            });
-        }
-    }
-
-    if entries.is_empty() {
+    let mut state = VehiclesTableState::default();
+    state.set_sort(sort_column, sort_direction);
+    state.set_rows(VehicleRowData::from_registrations(registrations));
+    if state.rows().is_empty() {
         return None;
     }
 
-    entries.sort_by(|a, b| {
-        a.car_number
-            .cmp(&b.car_number)
-            .then_with(|| a.vehicle_id.cmp(&b.vehicle_id))
-    });
-
-    let total_vehicles = entries.len();
-    let member_vehicles = entries.iter().filter(|e| e.is_member).count();
-    let rows = entries.into_iter().map(|e| e.cells).collect();
+    let total_vehicles = state.rows().len();
+    let featured_vehicles = state.rows().iter().filter(|r| r.is_featured).count();
+    let member_vehicles = state.rows().iter().filter(|r| r.is_club_member).count();
+    let rows = state
+        .rows()
+        .iter()
+        .map(|r| {
+            vec![
+                r.car_number.to_string(),
+                r.year.to_string(),
+                r.make.clone(),
+                r.model.clone(),
+                r.display_name.clone(),
+                format_bool_mark(r.is_featured),
+                format_bool_mark(r.is_club_member),
+                r.phone_text.clone(),
+            ]
+        })
+        .collect();
     let totals = vec![
         "Total".to_string(),
         String::new(),
         format_vehicle_count(total_vehicles),
         String::new(),
         String::new(),
+        featured_vehicles.to_string(),
         member_vehicles.to_string(),
         String::new(),
     ];
@@ -727,55 +734,33 @@ fn build_vehicles_rows(
 
 fn build_vendors_rows(
     registrations: &[PersonRegistration],
+    sort_column: VendorsSortColumn,
+    sort_direction: SortDirection,
 ) -> Option<(Vec<Vec<String>>, Vec<String>)> {
-    struct Entry<'a> {
-        last_name: &'a str,
-        first_name: &'a str,
-        booth_id: i64,
-        quantity: i64,
-        cells: Vec<String>,
-    }
-
-    let mut entries = Vec::new();
-    for reg in registrations {
-        let display_name = format!("{}, {}", reg.person.last_name, reg.person.first_name);
-        let phone = format_optional_phone(reg.person.phone.as_deref());
-        let email = reg.person.email.clone().unwrap_or_default();
-        for booth in &reg.vendor_booths {
-            entries.push(Entry {
-                last_name: &reg.person.last_name,
-                first_name: &reg.person.first_name,
-                booth_id: booth.id,
-                quantity: booth.quantity,
-                cells: vec![
-                    display_name.clone(),
-                    booth.company_name.clone().unwrap_or_default(),
-                    phone.clone(),
-                    email.clone(),
-                    booth.quantity.to_string(),
-                    booth.description.clone(),
-                ],
-            });
-        }
-    }
-
-    if entries.is_empty() {
+    let mut state = VendorsTableState::default();
+    state.set_sort(sort_column, sort_direction);
+    state.set_rows(VendorRowData::from_registrations(registrations));
+    if state.rows().is_empty() {
         return None;
     }
 
-    entries.sort_by(|a, b| {
-        a.last_name
-            .cmp(b.last_name)
-            .then_with(|| a.first_name.cmp(b.first_name))
-            .then_with(|| a.booth_id.cmp(&b.booth_id))
-    });
-
-    let booth_count = entries.len();
-    let total_spaces: i128 = entries.iter().map(|e| i128::from(e.quantity)).sum();
-    let rows = entries.into_iter().map(|e| e.cells).collect();
+    let booth_count = state.rows().len();
+    let total_spaces: i128 = state.rows().iter().map(|r| i128::from(r.quantity)).sum();
+    let rows = state
+        .rows()
+        .iter()
+        .map(|r| {
+            vec![
+                r.display_name.clone(),
+                r.company_text.clone(),
+                r.phone_text.clone(),
+                r.quantity.to_string(),
+                r.description.clone(),
+            ]
+        })
+        .collect();
     let totals = vec![
         format!("Total ({booth_count})"),
-        String::new(),
         String::new(),
         String::new(),
         total_spaces.to_string(),
@@ -786,70 +771,40 @@ fn build_vendors_rows(
 
 fn build_tshirts_rows(
     registrations: &[PersonRegistration],
+    sort_column: TShirtsSortColumn,
+    sort_direction: SortDirection,
 ) -> Option<(Vec<Vec<String>>, Vec<String>)> {
-    struct Entry<'a> {
-        last_name: &'a str,
-        first_name: &'a str,
-        person_id: i64,
-        quantities: [i64; 6],
-        due_cents: i128,
-        cells: Vec<String>,
-    }
-
-    let mut entries: Vec<Entry<'_>> = registrations
-        .iter()
-        .filter(|reg| !reg.tshirt_orders.is_empty())
-        .map(|reg| {
-            let mut quantities = [0_i64; 6];
-            for order in &reg.tshirt_orders {
-                if let Some(idx) = TShirtSize::ALL.iter().position(|&s| s == order.size) {
-                    quantities[idx] = order.quantity;
-                }
-            }
-            let due_cents = i128::from(reg.fees_due_cents) - i128::from(reg.person.fees_paid_cents);
-            let mut cells = Vec::with_capacity(9);
-            cells.push(format!(
-                "{}, {}",
-                reg.person.last_name, reg.person.first_name
-            ));
-            cells.push(format_optional_phone(reg.person.phone.as_deref()));
-            for qty in quantities {
-                cells.push(format_shirt_quantity(qty));
-            }
-            cells.push(format_due_usd(due_cents));
-            Entry {
-                last_name: &reg.person.last_name,
-                first_name: &reg.person.first_name,
-                person_id: reg.person.id,
-                quantities,
-                due_cents,
-                cells,
-            }
-        })
-        .collect();
-
-    if entries.is_empty() {
+    let mut state = TShirtsTableState::default();
+    state.set_sort(sort_column, sort_direction);
+    state.set_rows(TShirtRowData::from_registrations(registrations));
+    if state.rows().is_empty() {
         return None;
     }
 
-    entries.sort_by(|a, b| {
-        a.last_name
-            .cmp(b.last_name)
-            .then_with(|| a.first_name.cmp(b.first_name))
-            .then_with(|| a.person_id.cmp(&b.person_id))
-    });
-
-    let person_count = entries.len();
+    let person_count = state.rows().len();
     let mut size_totals = [0_i128; 6];
     let mut total_due_cents: i128 = 0;
-    for entry in &entries {
-        for (i, qty) in entry.quantities.iter().enumerate() {
+    for r in state.rows() {
+        for (i, qty) in r.quantities.iter().enumerate() {
             size_totals[i] += i128::from(*qty);
         }
-        total_due_cents += entry.due_cents;
+        total_due_cents += r.due_cents;
     }
 
-    let rows = entries.into_iter().map(|e| e.cells).collect();
+    let rows = state
+        .rows()
+        .iter()
+        .map(|r| {
+            let mut cells = Vec::with_capacity(9);
+            cells.push(r.display_name.clone());
+            cells.push(r.phone_text.clone());
+            for qty in r.quantities {
+                cells.push(format_shirt_quantity(qty));
+            }
+            cells.push(r.due_text.clone());
+            cells
+        })
+        .collect();
     let mut totals = Vec::with_capacity(9);
     totals.push(format!("Total ({person_count})"));
     totals.push(String::new());
@@ -1362,7 +1317,7 @@ pub fn render_report_pdf(report: &PaginatedReport) -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::registration::{Person, TShirtOrder, Vehicle, VendorBooth};
+    use crate::registration::{Person, TShirtOrder, TShirtSize, Vehicle, VendorBooth};
 
     fn sample_config() -> ShowConfig {
         ShowConfig {
@@ -1592,16 +1547,40 @@ mod tests {
         let vehicles = build_report_table(ReportKind::RegisteredVehicles, &cfg, &regs, dt).unwrap();
         assert_eq!(vehicles.rows.len(), 3);
         assert_eq!(vehicles.rows[0][0], "2");
+        assert_eq!(vehicles.rows[0][5], "");
+        assert_eq!(vehicles.rows[0][6], "");
+        assert_eq!(vehicles.rows[0][7], "555-222-3333");
         assert_eq!(vehicles.rows[1][0], "10");
+        assert_eq!(vehicles.rows[1][5], "");
+        assert_eq!(vehicles.rows[1][6], "✓");
+        assert_eq!(vehicles.rows[1][7], "");
         assert_eq!(vehicles.rows[2][0], "12");
+        assert_eq!(vehicles.rows[2][5], "✓");
         assert_eq!(
             vehicles.totals_row,
-            vec!["Total", "", "3 vehicles", "", "", "1", ""]
+            vec!["Total", "", "3 vehicles", "", "", "1", "1", ""]
+        );
+
+        let vehicles_desc = build_report_table_sorted(
+            &cfg,
+            &regs,
+            dt,
+            ReportSort::Vehicles(VehiclesSortColumn::CarNumber, SortDirection::Descending),
+        )
+        .unwrap();
+        assert_eq!(
+            vehicles_desc
+                .rows
+                .iter()
+                .map(|r| r[0].as_str())
+                .collect::<Vec<_>>(),
+            vec!["12", "10", "2"]
         );
 
         let vendors = build_report_table(ReportKind::RegisteredVendors, &cfg, &regs, dt).unwrap();
         assert_eq!(vendors.rows.len(), 2);
-        assert_eq!(vendors.totals_row, vec!["Total (2)", "", "", "", "3", ""]);
+        assert_eq!(vendors.rows[0][2], "555-222-3333");
+        assert_eq!(vendors.totals_row, vec!["Total (2)", "", "", "3", ""]);
 
         let shirts = build_report_table(ReportKind::TShirtsOrdered, &cfg, &regs, dt).unwrap();
         assert_eq!(shirts.rows.len(), 2);

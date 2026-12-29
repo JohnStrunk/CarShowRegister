@@ -8,7 +8,7 @@ Feature: The report-printing component shall shade alternating data rows on ever
   So that I can read wide rows accurately across printed pages
 
   Scenario: Single-page report shades alternating data rows and highlights header and totals
-    Given a show database is seeded with owners, vehicles, vendors, and t-shirts
+    Given a show database is seeded with owners, vehicles, vendors, and shirts
     When the "Registered Vehicles" report is generated at "2026-12-28 20:11"
     Then every report page row shading model shall alternate #f2f2f2 starting unshaded per page with #ebebeb totals
     And the rendered PDF shall shade alternating data rows with #f2f2f2 and render headers and totals with #ebebeb bold

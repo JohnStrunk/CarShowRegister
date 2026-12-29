@@ -1,7 +1,7 @@
 @ears:state-driven
 @component:desktop-ui
 @interface:desktop-gui
-Feature: While the "Owners", "Vehicles", "Vendors", or "T-Shirts" tab is selected and has no matching records, the desktop-ui shall display the column headers and the tab's centered empty-state message in the table body
+Feature: While the "Owners", "Vehicles", "Vendors", or "Shirts" tab is selected and has no matching records, the desktop-ui shall display the column headers and the tab's centered empty-state message in the table body
 
   As a car club organizer
   I want to see the column headers and an empty-state message when a view has no records
@@ -16,14 +16,14 @@ Feature: While the "Owners", "Vehicles", "Vendors", or "T-Shirts" tab is selecte
     And the "Owners" table shall display 0 rows
     And the "Owners" table shall show "No owners registered." centered in the empty body
     When the organizer requests switching to tab index 3
-    Then the "Vehicles" table shall display headers "Car Number, Year, Make, Model, Name, Featured, Member"
+    Then the "Vehicles" table shall display headers "Car Number, Year, Make, Model, Name, Featured, Member, Phone"
     And the "Vehicles" table shall display 0 rows
     And the "Vehicles" table shall show "No vehicles registered." centered in the empty body
     When the organizer requests switching to tab index 4
-    Then the "Vendors" table shall display headers "Name, Company, Quantity, Description"
+    Then the "Vendors" table shall display headers "Name, Company, Phone, Spaces, Description"
     And the "Vendors" table shall display 0 rows
     And the "Vendors" table shall show "No vendors registered." centered in the empty body
     When the organizer requests switching to tab index 5
-    Then the "T-Shirts" table shall display headers "Name, Phone, S, M, L, XL, XXL, XXXL"
-    And the "T-Shirts" table shall display 0 rows
-    And the "T-Shirts" table shall show "No t-shirts ordered." centered in the empty body
+    Then the "Shirts" table shall display headers "Name, Phone, S, M, L, XL, XXL, XXXL, Amt Due"
+    And the "Shirts" table shall display 0 rows
+    And the "Shirts" table shall show "No shirts ordered." centered in the empty body

@@ -58,8 +58,6 @@ impl SystemDialogs for StubDialogs {
         self.errors.borrow_mut().push(message.to_string());
     }
 
-    fn show_info(&self, _message: &str) {}
-
     fn print_report(
         &self,
         _report: &car_show_register::reports::PaginatedReport,
@@ -257,14 +255,14 @@ fn run_launch_and_config_pointer_checks() {
     );
     window.invoke_config_reset_clicked();
 
-    // T-shirt fields increase left-to-right, then top-to-bottom, and Tab visits them in order.
+    // Shirt fields increase left-to-right, then top-to-bottom, and Tab visits them in order.
     let shirt_labels = [
-        "T-Shirt Price (S)",
-        "T-Shirt Price (M)",
-        "T-Shirt Price (L)",
-        "T-Shirt Price (XL)",
-        "T-Shirt Price (XXL)",
-        "T-Shirt Price (XXXL)",
+        "Shirt Price (S)",
+        "Shirt Price (M)",
+        "Shirt Price (L)",
+        "Shirt Price (XL)",
+        "Shirt Price (XXL)",
+        "Shirt Price (XXXL)",
     ];
     let shirt_handles: Vec<ElementHandle> = shirt_labels
         .iter()
@@ -758,14 +756,19 @@ fn pointer_view_tabs_tooltips_row_edit_and_live_refresh() {
     assert_role_hover_tooltip(
         &window,
         "Vendors",
-        "View all vendor booth records, quantities, and descriptions.",
+        "View all vendor booth records, spaces, and descriptions.",
         AccessibleRole::Tab,
     );
     assert_role_hover_tooltip(
         &window,
-        "T-Shirts",
-        "View t-shirt orders by person and size.",
+        "Shirts",
+        "View shirt orders by person and size.",
         AccessibleRole::Tab,
+    );
+    assert_eq!(
+        ElementHandle::find_by_accessible_label(&window, "Reports").count(),
+        0,
+        "Reports tab must be removed"
     );
 
     // Owners tab: no Add Person button, column tooltips, row click opens Edit Person.
@@ -826,8 +829,8 @@ fn pointer_view_tabs_tooltips_row_edit_and_live_refresh() {
     assert!(window.get_person_dialog_visible());
     pointer_click(&window, "Cancel");
 
-    // T-Shirts tab: tooltips, zero quantities shown as "-", row click.
-    pointer_click(&window, "T-Shirts");
+    // Shirts tab: tooltips, zero quantities shown as "-", row click.
+    pointer_click(&window, "Shirts");
     assert_eq!(window.get_active_tab_index(), 5);
     assert_eq!(
         ElementHandle::find_by_accessible_label(&window, "Add Person...").count(),
@@ -839,7 +842,7 @@ fn pointer_view_tabs_tooltips_row_edit_and_live_refresh() {
     let shirt_row = window.get_tshirts_rows().row_data(0).expect("tshirt row 0");
     assert_eq!(shirt_row.s.as_str(), "-");
     assert_eq!(shirt_row.l.as_str(), "3");
-    pointer_click(&window, "T-Shirts row 0");
+    pointer_click(&window, "Shirts row 0");
     assert!(window.get_person_dialog_visible());
     pointer_click(&window, "Cancel");
 }
@@ -940,12 +943,12 @@ fn run_ui_polish_checks() {
     // All 6 t-shirt fields sit on one horizontal line and start blank.
     scroll_dialog_by(&window, -600.0);
     let tshirt_labels = [
-        "T-Shirt S Quantity",
-        "T-Shirt M Quantity",
-        "T-Shirt L Quantity",
-        "T-Shirt XL Quantity",
-        "T-Shirt XXL Quantity",
-        "T-Shirt XXXL Quantity",
+        "Shirt S Quantity",
+        "Shirt M Quantity",
+        "Shirt L Quantity",
+        "Shirt XL Quantity",
+        "Shirt XXL Quantity",
+        "Shirt XXXL Quantity",
     ];
     let mut tshirt_ys = Vec::new();
     let mut prev_tshirt_x = f32::NEG_INFINITY;

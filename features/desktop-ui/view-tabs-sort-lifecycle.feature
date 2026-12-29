@@ -16,10 +16,10 @@ Feature: While the same show database remains open, the desktop-ui shall retain 
     Then the "Vehicles" sort indicator shall be column "Car Number" descending
     And the "Vehicles" table row keys shall be "12,10,2,1"
     When the organizer requests switching to tab index 5
-    And the organizer clicks the "T-Shirts" column header "M"
-    And the organizer clicks the "T-Shirts" column header "M"
-    Then the "T-Shirts" sort indicator shall be column "M" descending
-    And the "T-Shirts" table row keys shall be "4,2,3"
+    And the organizer clicks the "Shirts" column header "M"
+    And the organizer clicks the "Shirts" column header "M"
+    Then the "Shirts" sort indicator shall be column "M" descending
+    And the "Shirts" table row keys shall be "4,2,3"
     When the organizer requests switching to tab index 3
     Then the "Vehicles" sort indicator shall be column "Car Number" descending
     And the "Vehicles" table row keys shall be "12,10,2,1"
@@ -30,5 +30,5 @@ Feature: While the same show database remains open, the desktop-ui shall retain 
     Then the "Vehicles" sort indicator shall be column "Car Number" ascending
     And the "Vehicles" table row keys shall be "1,2,10,12"
     When the organizer requests switching to tab index 5
-    Then the "T-Shirts" sort indicator shall be column "Name" ascending
-    And the "T-Shirts" table row keys shall be "2,3,4"
+    Then the "Shirts" sort indicator shall be column "Name" ascending
+    And the "Shirts" table row keys shall be "2,3,4"

@@ -13,10 +13,10 @@ Feature: When the organizer selects Save with valid buffered changes, the deskto
     And the Car Show Register application is initialized
     When the organizer selects "Open..." and confirms that database file
     And the organizer edits "Member Vehicle Fee" to "15.5"
-    And the organizer edits "T-Shirt Price (XXXL)" to "32"
+    And the organizer edits "Shirt Price (XXXL)" to "32"
     And the organizer selects "Save" on the Configuration tab
     Then the Configuration field "Member Vehicle Fee" shall equal "15.50"
-    And the Configuration field "T-Shirt Price (XXXL)" shall equal "32"
+    And the Configuration field "Shirt Price (XXXL)" shall equal "32"
     And the active show database prices shall match the saved Configuration values
     And the "Save" button shall be disabled
     And the "Reset" button shall be disabled

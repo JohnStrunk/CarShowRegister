@@ -28,10 +28,10 @@
   the primary target and support for Linux and macOS. The organizer uses it to
   create, open, or save a show database and to print reports. The organizer
   also uses it to configure per-show prices and manage people and their items
-  (vehicles, vendor booths, and t-shirt orders). The organizer also views fees
+  (vehicles, vendor booths, and shirt orders). The organizer also views fees
   due and fees paid.
 - **`registration-core`**: Domain logic and rules for people, vehicles, vendor
-  booths, t-shirts, per-show unit pricing, dynamically calculated fees due,
+  booths, shirts, per-show unit pricing, dynamically calculated fees due,
   and fees paid. One person can hold any combination of items. When the
   organizer removes a person's last item, `registration-core` removes that
   person. `registration-core` assigns unique sequential car numbers starting at
@@ -98,7 +98,7 @@ flowchart LR
   and `filesystem` to choose a path. It then calls `show-storage` to create,
   open, or save the show database through `sqlite-file`.
 - **Enter and edit registrations**: `desktop-ui` sends show price updates and
-  person, vehicle, vendor booth, and t-shirt records to `registration-core`.
+  person, vehicle, vendor booth, and shirt records to `registration-core`.
   `registration-core` enforces domain rules, calculates fees due, and saves
   the show database through `show-storage` and `sqlite-file`.
 - **Print formatted reports**: `desktop-ui` calls `report-printing`.

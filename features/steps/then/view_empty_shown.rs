@@ -14,7 +14,7 @@ fn view_empty_shown(app: &AppWorld, table: String, message: String) {
         "Owners" => window.get_owners_empty_message(),
         "Vehicles" => window.get_vehicles_empty_message(),
         "Vendors" => window.get_vendors_empty_message(),
-        "T-Shirts" => window.get_tshirts_empty_message(),
+        "Shirts" => window.get_tshirts_empty_message(),
         other => panic!("unknown view table '{other}'"),
     };
     assert_eq!(expected_prop.as_str(), message);

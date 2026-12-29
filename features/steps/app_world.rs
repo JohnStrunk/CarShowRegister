@@ -36,7 +36,6 @@ pub struct FakeDialogs {
     pub next_save: RefCell<Option<PathBuf>>,
     pub calls: RefCell<Vec<RecordedDialogCall>>,
     pub errors: RefCell<Vec<String>>,
-    pub info_messages: RefCell<Vec<String>>,
     pub printed_reports: RefCell<Vec<PaginatedReport>>,
     pub next_print_result: RefCell<Result<PrintOutcome, String>>,
 }
@@ -48,7 +47,6 @@ impl Default for FakeDialogs {
             next_save: RefCell::new(None),
             calls: RefCell::new(Vec::new()),
             errors: RefCell::new(Vec::new()),
-            info_messages: RefCell::new(Vec::new()),
             printed_reports: RefCell::new(Vec::new()),
             next_print_result: RefCell::new(Ok(PrintOutcome::Printed)),
         }
@@ -74,10 +72,6 @@ impl SystemDialogs for FakeDialogs {
 
     fn show_error(&self, message: &str) {
         self.errors.borrow_mut().push(message.to_string());
-    }
-
-    fn show_info(&self, message: &str) {
-        self.info_messages.borrow_mut().push(message.to_string());
     }
 
     fn print_report(&self, report: &PaginatedReport) -> Result<PrintOutcome, String> {

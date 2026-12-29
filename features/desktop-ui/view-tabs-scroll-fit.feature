@@ -1,7 +1,7 @@
 @ears:state-driven
 @component:desktop-ui
 @interface:desktop-gui
-Feature: While the "Owners", "Vehicles", "Vendors", or "T-Shirts" tab is selected, the desktop-ui shall auto-size table columns to fit the window without a horizontal scrollbar and provide vertical scrolling when rows exceed the table height
+Feature: While the "Owners", "Vehicles", "Vendors", or "Shirts" tab is selected, the desktop-ui shall auto-size table columns to fit the window without a horizontal scrollbar and provide vertical scrolling when rows exceed the table height
 
   As a car club organizer
   I want all view tables to fit the window width and scroll vertically when needed
@@ -18,9 +18,9 @@ Feature: While the "Owners", "Vehicles", "Vendors", or "T-Shirts" tab is selecte
     When the organizer requests switching to tab index 4
     Then all "Vendors" table columns shall fit within the window without a horizontal scrollbar
     When the organizer requests switching to tab index 5
-    Then all "T-Shirts" table columns shall fit within the window without a horizontal scrollbar
+    Then all "Shirts" table columns shall fit within the window without a horizontal scrollbar
     When the window is resized to 1280 by 720
-    Then all "T-Shirts" table columns shall fit within the window without a horizontal scrollbar
+    Then all "Shirts" table columns shall fit within the window without a horizontal scrollbar
 
   Scenario: Many records trigger vertical scrolling without horizontal scrolling on view tabs
     Given a valid show database with 30 view records exists
@@ -36,5 +36,5 @@ Feature: While the "Owners", "Vehicles", "Vendors", or "T-Shirts" tab is selecte
     Then all "Vendors" table columns shall fit within the window without a horizontal scrollbar
     And the "Vendors" table shall require vertical scrolling
     When the organizer requests switching to tab index 5
-    Then all "T-Shirts" table columns shall fit within the window without a horizontal scrollbar
-    And the "T-Shirts" table shall require vertical scrolling
+    Then all "Shirts" table columns shall fit within the window without a horizontal scrollbar
+    And the "Shirts" table shall require vertical scrolling

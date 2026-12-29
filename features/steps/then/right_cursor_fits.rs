@@ -76,6 +76,6 @@ fn right_cursor_fits(app: &AppWorld) {
         .dispatch_event(WindowEvent::Resized { size: tall });
     window.invoke_add_person_clicked();
     i_slint_backend_testing::mock_elapsed_time(std::time::Duration::from_millis(5));
-    click_and_check_right_input(window, "T-Shirt S Quantity", "12");
+    click_and_check_right_input(window, "Shirt S Quantity", "12");
     window.invoke_person_cancel_clicked();
 }

@@ -13,12 +13,12 @@ Feature: If saving Configuration fails due to invalid fields or a storage error,
     And the Car Show Register application is initialized
     When the organizer selects "Open..." and confirms that database file
     And the organizer edits "Member Vehicle Fee" to "abc"
-    And the organizer edits "T-Shirt Price (M)" to "12.345"
+    And the organizer edits "Shirt Price (M)" to "12.345"
     And the organizer selects "Save" on the Configuration tab
-    Then the in-window error modal shall be visible naming "Member Vehicle Fee" and "T-Shirt Price (M)" and the expected format
+    Then the in-window error modal shall be visible naming "Member Vehicle Fee" and "Shirt Price (M)" and the expected format
     And the active view shall be "main"
     And the Configuration field "Member Vehicle Fee" shall equal "abc"
-    And the Configuration field "T-Shirt Price (M)" shall equal "12.345"
+    And the Configuration field "Shirt Price (M)" shall equal "12.345"
     And the active show database prices shall remain unchanged from the baseline
 
   Scenario: Storage write failure displays an error modal and preserves buffered edits

@@ -31,11 +31,11 @@ fn view_click_header(app: &mut AppWorld, table: String, column: String) {
                 .unwrap_or_else(|| panic!("unknown Vendors column '{column}'"));
             window.invoke_vendors_header_clicked(col.index());
         }
-        "T-Shirts" => {
+        "Shirts" => {
             let col = TShirtsSortColumn::ALL
                 .into_iter()
                 .find(|c| c.label() == column)
-                .unwrap_or_else(|| panic!("unknown T-Shirts column '{column}'"));
+                .unwrap_or_else(|| panic!("unknown Shirts column '{column}'"));
             window.invoke_tshirts_header_clicked(col.index());
         }
         other => panic!("unknown view table '{other}'"),

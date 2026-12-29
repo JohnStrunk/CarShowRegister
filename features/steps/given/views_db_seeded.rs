@@ -2,8 +2,8 @@ use rstest_bdd_macros::given;
 use rusqlite::Connection;
 
 use car_show_register::registration::{
-    InitialItems, PersonInput, TShirtOrderInput, TShirtSize, VehicleInput, VendorBoothInput,
-    add_vehicle, create_person,
+    InitialItems, PersonInput, ShowPrices, TShirtOrderInput, TShirtSize, VehicleInput,
+    VendorBoothInput, add_vehicle, create_person_with_paid, update_show_prices,
 };
 use car_show_register::storage::ShowDatabase;
 
@@ -53,8 +53,19 @@ fn views_db_seeded(app: &mut AppWorld) {
     let db_path = dir.join("views-sample.sqlite");
     let mut db = ShowDatabase::create_new(&db_path).expect("failed to create sample views db");
 
+    update_show_prices(
+        &mut db,
+        &ShowPrices {
+            member_vehicle_fee_cents: 1500,
+            non_member_vehicle_fee_cents: 2500,
+            booth_space_fee_cents: 5000,
+            tshirt_prices: TShirtSize::ALL.into_iter().map(|s| (s, 2000)).collect(),
+        },
+    )
+    .expect("configure sample view prices");
+
     // ID 1: smith, Alice -> car #1 (featured)
-    create_person(
+    create_person_with_paid(
         &mut db,
         &input(
             "Alice",
@@ -67,12 +78,14 @@ fn views_db_seeded(app: &mut AppWorld) {
             vehicles: vec![vehicle(1965, "Ford", "Mustang", true)],
             ..InitialItems::default()
         },
+        1500,
     )
     .expect("create p1");
 
     // ID 2: Adams, Bob -> car #2 (not featured) + later car #12 (featured),
     // 2 booth records (qty 2 w/ company, qty 1 w/o company), shirts M=2, L=1. Email is NULL.
-    let p2 = create_person(
+    // Owed: 2*25 + 3*50 + 3*20 = $260; paid $90 => due $170.
+    let p2 = create_person_with_paid(
         &mut db,
         &input("Bob", "Adams", false, Some("5552223333"), None),
         &InitialItems {
@@ -100,6 +113,7 @@ fn views_db_seeded(app: &mut AppWorld) {
                 },
             ],
         },
+        9000,
     )
     .expect("create p2");
 
@@ -109,7 +123,8 @@ fn views_db_seeded(app: &mut AppWorld) {
     let mut db = ShowDatabase::open_existing(&db_path).expect("reopen after bump 10");
 
     // ID 3: Adams, Carol -> car #10 (not featured), shirts S=1, XXXL=2. Phone is NULL.
-    create_person(
+    // Owed: 1*15 + 3*20 = $75; paid $90 => due ($15).
+    create_person_with_paid(
         &mut db,
         &input("Carol", "Adams", true, None, Some("carol@example.com")),
         &InitialItems {
@@ -126,6 +141,7 @@ fn views_db_seeded(app: &mut AppWorld) {
             ],
             ..InitialItems::default()
         },
+        9000,
     )
     .expect("create p3");
 
@@ -140,8 +156,9 @@ fn views_db_seeded(app: &mut AppWorld) {
     )
     .expect("add car #12 to p2");
 
-    // ID 4: Zebra, Zack -> no cars, booth #3 (qty 10, "Zack Co", "Apparel"), shirts M=10, XL=1
-    create_person(
+    // ID 4: Zebra, Zack -> no cars, booth #3 (qty 10, "Zack Co", "Apparel"), shirts M=10, XL=1.
+    // Owed: 10*50 + 11*20 = $720; paid $720 => due $0.
+    create_person_with_paid(
         &mut db,
         &input(
             "Zack",
@@ -151,6 +168,7 @@ fn views_db_seeded(app: &mut AppWorld) {
             Some("zack@example.com"),
         ),
         &InitialItems {
+            vehicles: vec![],
             vendor_booths: vec![VendorBoothInput {
                 quantity: 10,
                 company_name: Some("Zack Co".to_string()),
@@ -166,13 +184,13 @@ fn views_db_seeded(app: &mut AppWorld) {
                     quantity: 1,
                 },
             ],
-            ..InitialItems::default()
         },
+        72000,
     )
     .expect("create p4");
 
     // ID 5: Adams, Bob -> no cars, booth #4 (qty 1, NULL company, "Memorabilia")
-    create_person(
+    create_person_with_paid(
         &mut db,
         &input(
             "Bob",
@@ -189,6 +207,7 @@ fn views_db_seeded(app: &mut AppWorld) {
             }],
             ..InitialItems::default()
         },
+        5000,
     )
     .expect("create p5");
 

@@ -1,9 +1,9 @@
 //! Pure view-model state, formatting, filtering, and sorting logic for the
-//! Owners, Vehicles, Vendors, and T-Shirts view tabs.
+//! Owners, Vehicles, Vendors, and Shirts view tabs.
 
 use std::cmp::Ordering;
 
-use crate::people_table::SortDirection;
+use crate::people_table::{SortDirection, format_due_usd};
 use crate::person_form::format_phone_dashes;
 use crate::registration::{PersonRegistration, TShirtSize};
 
@@ -212,6 +212,13 @@ impl OwnersTableState {
         self.sort_rows();
     }
 
+    /// Sets the sort column and direction explicitly and re-sorts the rows.
+    pub fn set_sort(&mut self, column: OwnersSortColumn, direction: SortDirection) {
+        self.sort_column = column;
+        self.sort_direction = direction;
+        self.sort_rows();
+    }
+
     /// Returns the currently sorted column.
     pub const fn sort_column(&self) -> OwnersSortColumn {
         self.sort_column
@@ -249,11 +256,12 @@ pub enum VehiclesSortColumn {
     Name = 4,
     Featured = 5,
     Member = 6,
+    Phone = 7,
 }
 
 impl VehiclesSortColumn {
     /// All Vehicles table columns in display order.
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 8] = [
         Self::CarNumber,
         Self::Year,
         Self::Make,
@@ -261,9 +269,10 @@ impl VehiclesSortColumn {
         Self::Name,
         Self::Featured,
         Self::Member,
+        Self::Phone,
     ];
 
-    /// Converts a Slint column index (`0..=6`) to a `VehiclesSortColumn`.
+    /// Converts a Slint column index (`0..=7`) to a `VehiclesSortColumn`.
     pub const fn from_index(index: i32) -> Option<Self> {
         match index {
             0 => Some(Self::CarNumber),
@@ -273,6 +282,7 @@ impl VehiclesSortColumn {
             4 => Some(Self::Name),
             5 => Some(Self::Featured),
             6 => Some(Self::Member),
+            7 => Some(Self::Phone),
             _ => None,
         }
     }
@@ -292,6 +302,7 @@ impl VehiclesSortColumn {
             Self::Model => "Model",
             Self::Name => "Name",
             Self::Member => "Member",
+            Self::Phone => "Phone",
         }
     }
 
@@ -305,6 +316,7 @@ impl VehiclesSortColumn {
             Self::Model => "Sort by vehicle model.",
             Self::Name => "Sort by owner name (Last, First).",
             Self::Member => "Sort by owner club membership status.",
+            Self::Phone => "Sort by owner phone number.",
         }
     }
 }
@@ -323,6 +335,7 @@ pub struct VehicleRowData {
     pub last_name: String,
     pub display_name: String,
     pub is_club_member: bool,
+    pub phone_text: String,
 }
 
 impl VehicleRowData {
@@ -331,6 +344,7 @@ impl VehicleRowData {
         let mut rows = Vec::new();
         for reg in registrations {
             let display_name = format!("{}, {}", reg.person.last_name, reg.person.first_name);
+            let phone_text = format_optional_phone(reg.person.phone.as_deref());
             for vehicle in &reg.vehicles {
                 rows.push(Self {
                     vehicle_id: vehicle.id,
@@ -344,6 +358,7 @@ impl VehicleRowData {
                     last_name: reg.person.last_name.clone(),
                     display_name: display_name.clone(),
                     is_club_member: reg.person.is_club_member,
+                    phone_text: phone_text.clone(),
                 });
             }
         }
@@ -370,6 +385,7 @@ fn compare_vehicle_rows(
             .then_with(|| a.first_name.cmp(&b.first_name)),
         // Club members appear first on ascending sort.
         VehiclesSortColumn::Member => b.is_club_member.cmp(&a.is_club_member),
+        VehiclesSortColumn::Phone => a.phone_text.cmp(&b.phone_text),
     };
     compare_direction(primary, direction)
         .then_with(|| a.car_number.cmp(&b.car_number))
@@ -419,6 +435,13 @@ impl VehiclesTableState {
         self.sort_rows();
     }
 
+    /// Sets the sort column and direction explicitly and re-sorts the rows.
+    pub fn set_sort(&mut self, column: VehiclesSortColumn, direction: SortDirection) {
+        self.sort_column = column;
+        self.sort_direction = direction;
+        self.sort_rows();
+    }
+
     /// Returns the currently sorted column.
     pub const fn sort_column(&self) -> VehiclesSortColumn {
         self.sort_column
@@ -451,21 +474,29 @@ impl VehiclesTableState {
 pub enum VendorsSortColumn {
     Name = 0,
     Company = 1,
-    Quantity = 2,
-    Description = 3,
+    Phone = 2,
+    Spaces = 3,
+    Description = 4,
 }
 
 impl VendorsSortColumn {
     /// All Vendors table columns in display order.
-    pub const ALL: [Self; 4] = [Self::Name, Self::Company, Self::Quantity, Self::Description];
+    pub const ALL: [Self; 5] = [
+        Self::Name,
+        Self::Company,
+        Self::Phone,
+        Self::Spaces,
+        Self::Description,
+    ];
 
-    /// Converts a Slint column index (`0..=3`) to a `VendorsSortColumn`.
+    /// Converts a Slint column index (`0..=4`) to a `VendorsSortColumn`.
     pub const fn from_index(index: i32) -> Option<Self> {
         match index {
             0 => Some(Self::Name),
             1 => Some(Self::Company),
-            2 => Some(Self::Quantity),
-            3 => Some(Self::Description),
+            2 => Some(Self::Phone),
+            3 => Some(Self::Spaces),
+            4 => Some(Self::Description),
             _ => None,
         }
     }
@@ -480,7 +511,8 @@ impl VendorsSortColumn {
         match self {
             Self::Name => "Name",
             Self::Company => "Company",
-            Self::Quantity => "Quantity",
+            Self::Phone => "Phone",
+            Self::Spaces => "Spaces",
             Self::Description => "Description",
         }
     }
@@ -490,7 +522,8 @@ impl VendorsSortColumn {
         match self {
             Self::Name => "Sort by vendor name (Last, First).",
             Self::Company => "Sort by company name.",
-            Self::Quantity => "Sort by booth space quantity.",
+            Self::Phone => "Sort by phone number.",
+            Self::Spaces => "Sort by booth space count.",
             Self::Description => "Sort by booth description.",
         }
     }
@@ -505,6 +538,7 @@ pub struct VendorRowData {
     pub last_name: String,
     pub display_name: String,
     pub company_text: String,
+    pub phone_text: String,
     pub quantity: i64,
     pub description: String,
 }
@@ -515,6 +549,7 @@ impl VendorRowData {
         let mut rows = Vec::new();
         for reg in registrations {
             let display_name = format!("{}, {}", reg.person.last_name, reg.person.first_name);
+            let phone_text = format_optional_phone(reg.person.phone.as_deref());
             for booth in &reg.vendor_booths {
                 rows.push(Self {
                     booth_id: booth.id,
@@ -523,6 +558,7 @@ impl VendorRowData {
                     last_name: reg.person.last_name.clone(),
                     display_name: display_name.clone(),
                     company_text: booth.company_name.clone().unwrap_or_default(),
+                    phone_text: phone_text.clone(),
                     quantity: booth.quantity,
                     description: booth.description.clone(),
                 });
@@ -544,7 +580,8 @@ fn compare_vendor_rows(
             .cmp(&b.last_name)
             .then_with(|| a.first_name.cmp(&b.first_name)),
         VendorsSortColumn::Company => a.company_text.cmp(&b.company_text),
-        VendorsSortColumn::Quantity => a.quantity.cmp(&b.quantity),
+        VendorsSortColumn::Phone => a.phone_text.cmp(&b.phone_text),
+        VendorsSortColumn::Spaces => a.quantity.cmp(&b.quantity),
         VendorsSortColumn::Description => a.description.cmp(&b.description),
     };
     compare_direction(primary, direction).then_with(|| {
@@ -602,6 +639,13 @@ impl VendorsTableState {
         self.sort_rows();
     }
 
+    /// Sets the sort column and direction explicitly and re-sorts the rows.
+    pub fn set_sort(&mut self, column: VendorsSortColumn, direction: SortDirection) {
+        self.sort_column = column;
+        self.sort_direction = direction;
+        self.sort_rows();
+    }
+
     /// Returns the currently sorted column.
     pub const fn sort_column(&self) -> VendorsSortColumn {
         self.sort_column
@@ -626,10 +670,10 @@ impl VendorsTableState {
 }
 
 // ============================================================================
-// T-Shirts table
+// Shirts table
 // ============================================================================
 
-/// Sortable columns displayed in the T-Shirts tab table in left-to-right order.
+/// Sortable columns displayed in the Shirts tab table in left-to-right order.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum TShirtsSortColumn {
     Name = 0,
@@ -640,11 +684,12 @@ pub enum TShirtsSortColumn {
     Xl = 5,
     Xxl = 6,
     Xxxl = 7,
+    AmtDue = 8,
 }
 
 impl TShirtsSortColumn {
-    /// All T-Shirts table columns in display order.
-    pub const ALL: [Self; 8] = [
+    /// All Shirts table columns in display order.
+    pub const ALL: [Self; 9] = [
         Self::Name,
         Self::Phone,
         Self::S,
@@ -653,9 +698,10 @@ impl TShirtsSortColumn {
         Self::Xl,
         Self::Xxl,
         Self::Xxxl,
+        Self::AmtDue,
     ];
 
-    /// Converts a Slint column index (`0..=7`) to a `TShirtsSortColumn`.
+    /// Converts a Slint column index (`0..=8`) to a `TShirtsSortColumn`.
     pub const fn from_index(index: i32) -> Option<Self> {
         match index {
             0 => Some(Self::Name),
@@ -666,6 +712,7 @@ impl TShirtsSortColumn {
             5 => Some(Self::Xl),
             6 => Some(Self::Xxl),
             7 => Some(Self::Xxxl),
+            8 => Some(Self::AmtDue),
             _ => None,
         }
     }
@@ -686,6 +733,7 @@ impl TShirtsSortColumn {
             Self::Xl => "XL",
             Self::Xxl => "XXL",
             Self::Xxxl => "XXXL",
+            Self::AmtDue => "Amt Due",
         }
     }
 
@@ -694,17 +742,18 @@ impl TShirtsSortColumn {
         match self {
             Self::Name => "Sort by person name (Last, First).",
             Self::Phone => "Sort by phone number.",
-            Self::S => "Sort by size S t-shirt quantity.",
-            Self::M => "Sort by size M t-shirt quantity.",
-            Self::L => "Sort by size L t-shirt quantity.",
-            Self::Xl => "Sort by size XL t-shirt quantity.",
-            Self::Xxl => "Sort by size XXL t-shirt quantity.",
-            Self::Xxxl => "Sort by size XXXL t-shirt quantity.",
+            Self::S => "Sort by size S shirt quantity.",
+            Self::M => "Sort by size M shirt quantity.",
+            Self::L => "Sort by size L shirt quantity.",
+            Self::Xl => "Sort by size XL shirt quantity.",
+            Self::Xxl => "Sort by size XXL shirt quantity.",
+            Self::Xxxl => "Sort by size XXXL shirt quantity.",
+            Self::AmtDue => "Sort by overall amount due.",
         }
     }
 }
 
-/// Formats a t-shirt quantity for table display (`"-"` for zero, digits otherwise).
+/// Formats a shirt quantity for table display (`"-"` for zero, digits otherwise).
 pub fn format_shirt_quantity(quantity: i64) -> String {
     if quantity == 0 {
         "-".to_string()
@@ -713,7 +762,7 @@ pub fn format_shirt_quantity(quantity: i64) -> String {
     }
 }
 
-/// Computed display and sort data for a single row in the T-Shirts table.
+/// Computed display and sort data for a single row in the Shirts table.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TShirtRowData {
     pub person_id: i64,
@@ -723,10 +772,13 @@ pub struct TShirtRowData {
     pub phone_text: String,
     pub quantities: [i64; 6],
     pub quantity_texts: [String; 6],
+    pub due_cents: i128,
+    pub due_text: String,
+    pub is_overpaid: bool,
 }
 
 impl TShirtRowData {
-    /// Builds one row for every person who has at least one t-shirt order.
+    /// Builds one row for every person who has at least one shirt order.
     pub fn from_registrations(registrations: &[PersonRegistration]) -> Vec<Self> {
         registrations
             .iter()
@@ -739,6 +791,10 @@ impl TShirtRowData {
                     }
                 }
                 let quantity_texts = std::array::from_fn(|i| format_shirt_quantity(quantities[i]));
+                let due_cents =
+                    i128::from(reg.fees_due_cents) - i128::from(reg.person.fees_paid_cents);
+                let due_text = format_due_usd(due_cents);
+                let is_overpaid = due_cents < 0;
                 Self {
                     person_id: reg.person.id,
                     first_name: reg.person.first_name.clone(),
@@ -747,6 +803,9 @@ impl TShirtRowData {
                     phone_text: format_optional_phone(reg.person.phone.as_deref()),
                     quantities,
                     quantity_texts,
+                    due_cents,
+                    due_text,
+                    is_overpaid,
                 }
             })
             .collect()
@@ -771,6 +830,7 @@ fn compare_tshirt_rows(
         TShirtsSortColumn::Xl => a.quantities[3].cmp(&b.quantities[3]),
         TShirtsSortColumn::Xxl => a.quantities[4].cmp(&b.quantities[4]),
         TShirtsSortColumn::Xxxl => a.quantities[5].cmp(&b.quantities[5]),
+        TShirtsSortColumn::AmtDue => a.due_cents.cmp(&b.due_cents),
     };
     compare_direction(primary, direction).then_with(|| {
         compare_name_then_id(
@@ -824,6 +884,13 @@ impl TShirtsTableState {
             self.sort_column = column;
             self.sort_direction = SortDirection::Ascending;
         }
+        self.sort_rows();
+    }
+
+    /// Sets the sort column and direction explicitly and re-sorts the rows.
+    pub fn set_sort(&mut self, column: TShirtsSortColumn, direction: SortDirection) {
+        self.sort_column = column;
+        self.sort_direction = direction;
         self.sort_rows();
     }
 
@@ -1120,6 +1187,10 @@ mod tests {
         let nums: Vec<i64> = state.rows().iter().map(|r| r.car_number).collect();
         assert_eq!(nums, vec![1, 10, 2, 12]);
 
+        state.click_header(VehiclesSortColumn::Phone);
+        let nums: Vec<i64> = state.rows().iter().map(|r| r.car_number).collect();
+        assert_eq!(nums, vec![10, 1, 2, 12]);
+
         state.reset();
         assert!(state.rows().is_empty());
         assert_eq!(state.sort_column(), VehiclesSortColumn::CarNumber);
@@ -1143,11 +1214,15 @@ mod tests {
         let ids: Vec<i64> = state.rows().iter().map(|r| r.booth_id).collect();
         assert_eq!(ids, vec![2, 4, 1, 3]);
 
-        state.click_header(VendorsSortColumn::Quantity);
+        state.click_header(VendorsSortColumn::Phone);
+        let ids: Vec<i64> = state.rows().iter().map(|r| r.booth_id).collect();
+        assert_eq!(ids, vec![1, 2, 3, 4]);
+
+        state.click_header(VendorsSortColumn::Spaces);
         let ids: Vec<i64> = state.rows().iter().map(|r| r.booth_id).collect();
         assert_eq!(ids, vec![2, 4, 1, 3]);
 
-        state.click_header(VendorsSortColumn::Quantity);
+        state.click_header(VendorsSortColumn::Spaces);
         let ids: Vec<i64> = state.rows().iter().map(|r| r.booth_id).collect();
         assert_eq!(ids, vec![3, 1, 2, 4]);
 
@@ -1218,18 +1293,18 @@ mod tests {
             assert_eq!(VehiclesSortColumn::from_index(i as i32), Some(c));
             assert!(!c.tooltip().trim().is_empty());
         }
-        assert_eq!(VehiclesSortColumn::from_index(7), None);
+        assert_eq!(VehiclesSortColumn::from_index(8), None);
 
         for (i, c) in VendorsSortColumn::ALL.into_iter().enumerate() {
             assert_eq!(VendorsSortColumn::from_index(i as i32), Some(c));
             assert!(!c.tooltip().trim().is_empty());
         }
-        assert_eq!(VendorsSortColumn::from_index(4), None);
+        assert_eq!(VendorsSortColumn::from_index(5), None);
 
         for (i, c) in TShirtsSortColumn::ALL.into_iter().enumerate() {
             assert_eq!(TShirtsSortColumn::from_index(i as i32), Some(c));
             assert!(!c.tooltip().trim().is_empty());
         }
-        assert_eq!(TShirtsSortColumn::from_index(8), None);
+        assert_eq!(TShirtsSortColumn::from_index(9), None);
     }
 }

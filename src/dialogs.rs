@@ -57,9 +57,6 @@ pub trait SystemDialogs {
     /// Displays a native OS error alert with the given message.
     fn show_error(&self, message: &str);
 
-    /// Displays a native OS informational dialog with the given message.
-    fn show_info(&self, message: &str);
-
     /// Opens the native OS print dialog for the paginated report.
     fn print_report(&self, report: &PaginatedReport) -> Result<PrintOutcome, String>;
 }
@@ -92,15 +89,6 @@ impl SystemDialogs for NativeDialogs {
             .set_title("Car Show Register")
             .set_description(message)
             .set_level(rfd::MessageLevel::Error)
-            .set_buttons(rfd::MessageButtons::Ok)
-            .show();
-    }
-
-    fn show_info(&self, message: &str) {
-        rfd::MessageDialog::new()
-            .set_title("Car Show Register")
-            .set_description(message)
-            .set_level(rfd::MessageLevel::Info)
             .set_buttons(rfd::MessageButtons::Ok)
             .show();
     }

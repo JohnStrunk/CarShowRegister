@@ -22,7 +22,7 @@ fn view_row_keys(app: &AppWorld, table: String, expected: String) {
             .iter()
             .map(|r| r.id.to_string())
             .collect(),
-        "T-Shirts" => window
+        "Shirts" => window
             .get_tshirts_rows()
             .iter()
             .map(|r| r.id.to_string())

@@ -5,7 +5,7 @@ use slint::platform::WindowEvent;
 
 use crate::steps::app_world::AppWorld;
 
-#[then("all six t-shirt quantity fields shall be blank and aligned on one row")]
+#[then("all six shirt quantity fields shall be blank and aligned on one row")]
 fn pf_tshirts_row_blank(app: &AppWorld) {
     let window = app.window();
     let tall = slint::LogicalSize::new(960.0, 960.0);
@@ -24,12 +24,12 @@ fn pf_tshirts_row_blank(app: &AppWorld) {
         assert_eq!(val.as_str(), "");
     }
     let labels = [
-        "T-Shirt S Quantity",
-        "T-Shirt M Quantity",
-        "T-Shirt L Quantity",
-        "T-Shirt XL Quantity",
-        "T-Shirt XXL Quantity",
-        "T-Shirt XXXL Quantity",
+        "Shirt S Quantity",
+        "Shirt M Quantity",
+        "Shirt L Quantity",
+        "Shirt XL Quantity",
+        "Shirt XXL Quantity",
+        "Shirt XXXL Quantity",
     ];
     let mut first_y = None;
     let mut prev_x = f32::NEG_INFINITY;
