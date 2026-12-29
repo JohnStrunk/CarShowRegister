@@ -759,13 +759,15 @@ mod win32 {
 mod linux {
     use std::collections::HashMap;
     use std::fs::File;
+    use std::future::poll_fn;
     use std::io::Write;
     use std::os::fd::AsFd;
     use std::path::PathBuf;
+    use std::pin::Pin;
     use std::time::{SystemTime, UNIX_EPOCH};
 
-    use zbus::blocking::{Connection, Proxy};
-    use zbus::zvariant::{Fd, OwnedObjectPath, OwnedValue, Value};
+    use futures_core::Stream;
+    use zbus::{Connection, Fd, OwnedObjectPath, OwnedVariant, Proxy, Variant};
 
     use crate::print_backend::PrintOutcome;
     use crate::reports::{PaginatedReport, render_report_pdf};
@@ -797,26 +799,47 @@ mod linux {
         Ok(TempPdfFile { path })
     }
 
-    fn wait_portal_response(
+    async fn next_stream_item<S: Stream + Unpin>(stream: &mut S) -> Option<S::Item> {
+        poll_fn(|cx| Pin::new(&mut *stream).poll_next(cx)).await
+    }
+
+    fn extract_print_token(results: &HashMap<String, OwnedVariant>) -> Result<u32, String> {
+        results
+            .get("token")
+            .and_then(|v| u32::try_from(v).ok())
+            .ok_or_else(|| "Print portal did not return a print token.".to_string())
+    }
+
+    fn map_print_response_code(code: u32) -> Result<PrintOutcome, String> {
+        match code {
+            0 => Ok(PrintOutcome::Printed),
+            1 => Ok(PrintOutcome::Cancelled),
+            other => Err(format!("Print job failed (code {other}).")),
+        }
+    }
+
+    async fn wait_portal_response(
         conn: &Connection,
         request_path: &OwnedObjectPath,
-    ) -> Result<(u32, HashMap<String, OwnedValue>), String> {
+    ) -> Result<(u32, HashMap<String, OwnedVariant>), String> {
         let proxy = Proxy::new(
             conn,
             "org.freedesktop.portal.Desktop",
             request_path,
             "org.freedesktop.portal.Request",
         )
+        .await
         .map_err(|e| format!("Failed to subscribe to print portal response: {e}"))?;
 
-        let mut iter = proxy
+        let mut stream = proxy
             .receive_signal("Response")
+            .await
             .map_err(|e| format!("Failed to listen for print portal response: {e}"))?;
-        let msg = iter
-            .next()
+        let msg = next_stream_item(&mut stream)
+            .await
             .ok_or_else(|| "Print portal closed before responding.".to_string())?;
         msg.body()
-            .deserialize::<(u32, HashMap<String, OwnedValue>)>()
+            .deserialize::<(u32, HashMap<String, OwnedVariant>)>()
             .map_err(|e| format!("Failed to decode print portal response: {e}"))
     }
 
@@ -824,83 +847,161 @@ mod linux {
         let pdf_bytes = render_report_pdf(report);
         let temp_pdf = write_temp_pdf(&pdf_bytes)?;
 
-        let conn = Connection::session()
-            .map_err(|e| format!("Failed to connect to desktop session bus: {e}"))?;
-        let portal = Proxy::new(
-            &conn,
-            "org.freedesktop.portal.Desktop",
-            "/org/freedesktop/portal/desktop",
-            "org.freedesktop.portal.Print",
-        )
-        .map_err(|e| format!("Desktop print portal is unavailable: {e}"))?;
-
-        let mut settings: HashMap<&str, Value<'_>> = HashMap::new();
-        settings.insert("orientation", Value::from("portrait"));
-        let mut page_setup: HashMap<&str, Value<'_>> = HashMap::new();
-        page_setup.insert("PPDName", Value::from("Letter"));
-        page_setup.insert("Width", Value::from(215.9_f64));
-        page_setup.insert("Height", Value::from(279.4_f64));
-        page_setup.insert("MarginTop", Value::from(12.7_f64));
-        page_setup.insert("MarginBottom", Value::from(12.7_f64));
-        page_setup.insert("MarginLeft", Value::from(12.7_f64));
-        page_setup.insert("MarginRight", Value::from(12.7_f64));
-
-        let prepare_token = unique_token("prepare");
-        let mut prepare_opts: HashMap<&str, Value<'_>> = HashMap::new();
-        prepare_opts.insert("handle_token", Value::from(prepare_token.as_str()));
-        prepare_opts.insert("modal", Value::from(true));
-
-        let prepare_path: OwnedObjectPath = portal
-            .call(
-                "PreparePrint",
-                &(
-                    "",
-                    report.title.as_str(),
-                    settings,
-                    page_setup,
-                    prepare_opts,
-                ),
+        zbus::block_on(async {
+            let conn = Connection::session()
+                .await
+                .map_err(|e| format!("Failed to connect to desktop session bus: {e}"))?;
+            let portal = Proxy::new(
+                &conn,
+                "org.freedesktop.portal.Desktop",
+                "/org/freedesktop/portal/desktop",
+                "org.freedesktop.portal.Print",
             )
-            .map_err(|e| format!("Failed to open the native print dialog: {e}"))?;
+            .await
+            .map_err(|e| format!("Desktop print portal is unavailable: {e}"))?;
 
-        let (prepare_code, prepare_results) = wait_portal_response(&conn, &prepare_path)?;
-        if prepare_code == 1 {
-            return Ok(PrintOutcome::Cancelled);
+            let mut settings: HashMap<&str, Variant<'_>> = HashMap::new();
+            settings.insert("orientation", Variant::from("portrait"));
+            let mut page_setup: HashMap<&str, Variant<'_>> = HashMap::new();
+            page_setup.insert("PPDName", Variant::from("Letter"));
+            page_setup.insert("Width", Variant::from(215.9_f64));
+            page_setup.insert("Height", Variant::from(279.4_f64));
+            page_setup.insert("MarginTop", Variant::from(12.7_f64));
+            page_setup.insert("MarginBottom", Variant::from(12.7_f64));
+            page_setup.insert("MarginLeft", Variant::from(12.7_f64));
+            page_setup.insert("MarginRight", Variant::from(12.7_f64));
+
+            let prepare_token = unique_token("prepare");
+            let mut prepare_opts: HashMap<&str, Variant<'_>> = HashMap::new();
+            prepare_opts.insert("handle_token", Variant::from(prepare_token.as_str()));
+            prepare_opts.insert("modal", Variant::from(true));
+
+            let prepare_path: OwnedObjectPath = portal
+                .call(
+                    "PreparePrint",
+                    &(
+                        "",
+                        report.title.as_str(),
+                        settings,
+                        page_setup,
+                        prepare_opts,
+                    ),
+                )
+                .await
+                .map_err(|e| format!("Failed to open the native print dialog: {e}"))?;
+
+            let (prepare_code, prepare_results) =
+                wait_portal_response(&conn, &prepare_path).await?;
+            if prepare_code == 1 {
+                return Ok(PrintOutcome::Cancelled);
+            }
+            if prepare_code != 0 {
+                return Err(format!("Print dialog failed (code {prepare_code})."));
+            }
+
+            let token = extract_print_token(&prepare_results)?;
+
+            let file = File::open(&temp_pdf.path)
+                .map_err(|e| format!("Failed to reopen temporary report for printing: {e}"))?;
+            let print_token = unique_token("print");
+            let mut print_opts: HashMap<&str, Variant<'_>> = HashMap::new();
+            print_opts.insert("handle_token", Variant::from(print_token.as_str()));
+            print_opts.insert("token", Variant::from(token));
+            print_opts.insert("modal", Variant::from(true));
+
+            let print_path: OwnedObjectPath = portal
+                .call(
+                    "Print",
+                    &(
+                        "",
+                        report.title.as_str(),
+                        Fd::from(file.as_fd()),
+                        print_opts,
+                    ),
+                )
+                .await
+                .map_err(|e| format!("Failed to submit print job: {e}"))?;
+
+            let (print_code, _results) = wait_portal_response(&conn, &print_path).await?;
+            map_print_response_code(print_code)
+        })
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use std::collections::VecDeque;
+        use std::task::{Context, Poll};
+
+        use super::*;
+
+        struct VecStream<T>(VecDeque<T>);
+
+        impl<T: Unpin> Stream for VecStream<T> {
+            type Item = T;
+
+            fn poll_next(mut self: Pin<&mut Self>, _cx: &mut Context<'_>) -> Poll<Option<T>> {
+                Poll::Ready(self.0.pop_front())
+            }
         }
-        if prepare_code != 0 {
-            return Err(format!("Print dialog failed (code {prepare_code})."));
+
+        #[test]
+        fn block_on_polls_stream_items_until_closed() {
+            let mut stream = VecStream(VecDeque::from([42_u32, 99_u32]));
+            let (first, second, third) = zbus::block_on(async {
+                let first = next_stream_item(&mut stream).await;
+                let second = next_stream_item(&mut stream).await;
+                let third = next_stream_item(&mut stream).await;
+                (first, second, third)
+            });
+            assert_eq!(first, Some(42));
+            assert_eq!(second, Some(99));
+            assert_eq!(third, None);
         }
 
-        let token = prepare_results
-            .get("token")
-            .and_then(|v| u32::try_from(v).ok())
-            .ok_or_else(|| "Print portal did not return a print token.".to_string())?;
+        #[test]
+        fn extract_print_token_handles_valid_missing_and_wrong_type() {
+            let mut results = HashMap::new();
+            results.insert("token".to_string(), OwnedVariant::from(7_u32));
+            assert_eq!(extract_print_token(&results), Ok(7));
 
-        let file = File::open(&temp_pdf.path)
-            .map_err(|e| format!("Failed to reopen temporary report for printing: {e}"))?;
-        let print_token = unique_token("print");
-        let mut print_opts: HashMap<&str, Value<'_>> = HashMap::new();
-        print_opts.insert("handle_token", Value::from(print_token.as_str()));
-        print_opts.insert("token", Value::from(token));
-        print_opts.insert("modal", Value::from(true));
+            let empty = HashMap::new();
+            assert_eq!(
+                extract_print_token(&empty),
+                Err("Print portal did not return a print token.".to_string())
+            );
 
-        let print_path: OwnedObjectPath = portal
-            .call(
-                "Print",
-                &(
-                    "",
-                    report.title.as_str(),
-                    Fd::from(file.as_fd()),
-                    print_opts,
-                ),
-            )
-            .map_err(|e| format!("Failed to submit print job: {e}"))?;
+            let mut wrong_type = HashMap::new();
+            wrong_type.insert(
+                "token".to_string(),
+                OwnedVariant::try_from(Variant::from("not-a-u32")).unwrap(),
+            );
+            assert_eq!(
+                extract_print_token(&wrong_type),
+                Err("Print portal did not return a print token.".to_string())
+            );
+        }
 
-        let (print_code, _results) = wait_portal_response(&conn, &print_path)?;
-        match print_code {
-            0 => Ok(PrintOutcome::Printed),
-            1 => Ok(PrintOutcome::Cancelled),
-            other => Err(format!("Print job failed (code {other}).")),
+        #[test]
+        fn map_print_response_code_maps_success_cancel_and_error() {
+            assert_eq!(map_print_response_code(0), Ok(PrintOutcome::Printed));
+            assert_eq!(map_print_response_code(1), Ok(PrintOutcome::Cancelled));
+            assert_eq!(
+                map_print_response_code(2),
+                Err("Print job failed (code 2).".to_string())
+            );
+        }
+
+        #[test]
+        fn write_temp_pdf_writes_bytes_and_cleans_up_on_drop() {
+            let payload = b"%PDF-1.4\n%%EOF\n";
+            let temp = write_temp_pdf(payload).expect("temp pdf should be created");
+            let path = temp.path.clone();
+            assert_eq!(
+                std::fs::read(&path).expect("temp pdf should be readable"),
+                payload
+            );
+            drop(temp);
+            assert!(!path.exists(), "temp pdf should be removed on drop");
         }
     }
 }
