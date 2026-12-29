@@ -23,7 +23,7 @@ specifications, and the initial Car Show Register application. It includes:
 
 The initial application implements the launch window, database
 open/create/close, and a tabbed main screen with the `Configuration`,
-`People`, `Owners`, `Vehicles`, `Vendors`, and `Shirts` tabs.
+`People`, `Owners`, `Vehicles`, `Vendors`, `Shirts`, and `Cards` tabs.
 `show-storage` initializes the schema version 2 tables in
 [`SCHEMA.md`](SCHEMA.md) and enables `PRAGMA foreign_keys = ON`. It upgrades
 version `0` and version `1` databases to version `2`, rejects negative
@@ -49,8 +49,9 @@ standalone executable.
 
 Each launch window button shows a description next to the button. The
 `Open...`, `New...`, `Exit`, `Configuration`, `People`, `Owners`, `Vehicles`,
-`Vendors`, `Shirts`, `Save`, `Reset`, `Close Database`, `Add Person...`, and
-`Print...` controls show a floating tooltip near each control on hover.
+`Vendors`, `Shirts`, `Cards`, `Save`, `Reset`, `Close Database`,
+`Add Person...`, and `Print...` controls show a floating tooltip near each
+control on hover.
 Each column header in the `People`, `Owners`, `Vehicles`, `Vendors`,
 and `Shirts` tables also shows a floating tooltip near the header on hover.
 Each filter icon on the `Owners`, `Vehicles`, `Vendors`, and `Shirts` tables
@@ -95,7 +96,7 @@ The `Configuration` tab applies these rules:
 - When `Configuration` has unsaved changes, the application shows an in-window
   modal with `Cancel`, `Discard`, and `Save`. This modal appears when you
   select `Close Database`, switch to another tab (`People`, `Owners`,
-  `Vehicles`, `Vendors`, or `Shirts`), or close the application window.
+  `Vehicles`, `Vendors`, `Shirts`, or `Cards`), or close the application window.
 
 The `People` tab is the second tab after `Configuration`. It displays an
 enabled `Add Person...` button in the top-right corner above a read-only
@@ -275,6 +276,45 @@ stays visible. Each page footer shows three items:
 
 If printing fails, the application shows an error alert and keeps the active
 database open.
+
+The `Cards` tab is the last tab after `Shirts`. It lets you print windshield
+cards for registered vehicles through the operating system native print
+workflow (on macOS, opens the PDF in Preview).
+
+- The `Cards to Print:` dropdown contains `All`, `Blank`, `Featured Only`, and
+  `Member Only`. It defaults to `All` and resets to `All` when you open,
+  create, or close a database.
+- **`All`**: Prints one blank card first, followed by all registered vehicles
+  in ascending car number order.
+- **`Blank`**: Prints one blank card only.
+- **`Featured Only`**: Prints all featured vehicles (without a blank card) in
+  ascending car number order.
+- **`Member Only`**: Prints all vehicles owned by local club members (without
+  a blank card) in ascending car number order.
+- Each matching vehicle prints once, even when it matches both featured and
+  member status.
+- If zero cards match the selected option when you select `Print...`, the
+  application displays an in-window modal (`No Cards to Print`:
+  `There are no matching cards to print.`), does not open the print dialog,
+  and keeps the active database open.
+- If printing fails, the application shows an error alert and keeps the active
+  database open.
+
+Each windshield card prints on one US Letter landscape page (`11" x 8.5"`):
+
+- The top-left shows the optional show name, or leaves that area blank when no
+  show name is set.
+- The upper-right box displays `REGISTRATION NUMBER`. Vehicle cards show the
+  car number centered inside the box; the blank card leaves the interior
+  empty.
+- On vehicle cards, the owner name appears rotated on the left side as
+  `Last, First`. The bottom shows three underlined fields: `YEAR/MAKE:`
+  (`<year>/<make>`), `MODEL:` (`<model>`), and `CITY:` (`<city>, <state>`).
+  The blank card omits the owner name and leaves the underlined lines empty.
+- Cards for club member vehicles include `Do Not Judge` inside the
+  `REGISTRATION NUMBER` box and `Member Vehicle` below the box. This applies
+  when member cards print under `All`, `Featured Only`, or `Member Only`.
+  Non-member vehicle cards and blank cards omit both texts.
 
 The Add/Edit Person dialog lets you add or update a person, their contact
 information, their items (vehicles, vendor booths, and shirt orders), and

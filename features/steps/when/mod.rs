@@ -1,4 +1,8 @@
 pub mod cap_prop_run;
+pub mod cards_generate;
+pub mod cards_prop_pdf;
+pub mod cards_prop_sel;
+pub mod cards_select_opt;
 pub mod cfg_edit_back;
 pub mod cfg_edit_blur;
 pub mod cfg_edit_field;
