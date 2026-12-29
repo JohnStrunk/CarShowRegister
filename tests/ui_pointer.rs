@@ -1,3 +1,5 @@
+mod common;
+
 use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -852,54 +854,16 @@ fn dispatch_key_text(window: &AppWindow, text: &str) {
 }
 
 fn scroll_dialog_by(window: &AppWindow, delta_y: f32) {
-    let size = window
-        .window()
-        .size()
-        .to_logical(window.window().scale_factor());
-    let position = slint::LogicalPosition::new(size.width / 2.0, size.height / 2.0);
-    window
-        .window()
-        .dispatch_event(WindowEvent::PointerMoved { position });
-    window
-        .window()
-        .dispatch_event(WindowEvent::PointerScrolled {
-            position,
-            delta_x: 0.0,
-            delta_y,
-        });
+    common::scroll_person_dialog_by(window, delta_y);
 }
 
 fn find_scrolling(window: &AppWindow, label: &str) -> ElementHandle {
-    if let Some(el) = ElementHandle::find_by_accessible_label(window, label).next() {
-        return el;
-    }
-    for delta in [-200.0, -200.0, -200.0, -200.0, 200.0, 200.0, 200.0, 200.0] {
-        scroll_dialog_by(window, delta);
-        if let Some(el) = ElementHandle::find_by_accessible_label(window, label).next() {
-            return el;
-        }
-    }
-    panic!("missing '{label}' even after scrolling dialog");
+    common::scroll_person_dialog_to_element(window, label, |_| true)
 }
 
 fn pointer_click_scrolling(window: &AppWindow, label: &str) {
     let handle = find_scrolling(window, label);
-    let pos = handle.absolute_position();
-    let size = handle.size();
-    let position = slint::LogicalPosition::new(pos.x + size.width / 2.0, pos.y + size.height / 2.0);
-    window
-        .window()
-        .dispatch_event(WindowEvent::PointerMoved { position });
-    window.window().dispatch_event(WindowEvent::PointerPressed {
-        position,
-        button: PointerEventButton::Left,
-    });
-    window
-        .window()
-        .dispatch_event(WindowEvent::PointerReleased {
-            position,
-            button: PointerEventButton::Left,
-        });
+    common::click_element_center(window, &handle);
 }
 
 fn run_ui_polish_checks() {
@@ -1122,5 +1086,55 @@ fn run_ui_polish_checks() {
             .as_deref(),
         Some("Acme Auto-Parts"),
         "Company Name visible input should auto-capitalize on Tab blur"
+    );
+
+    // Regression: shrink the window so "+ Add Booth" sits well past viewport_bottom when
+    // scrolled to top, position it so its top edge peeks inside the ScrollView while its
+    // vertical center is clipped below viewport_bottom, and verify pointer_click_scrolling
+    // scrolls it into view and succeeds (whereas an un-scrolled click misses "+ Add Booth").
+    let compact = slint::LogicalSize::new(900.0, 480.0);
+    window.window().set_size(compact);
+    window
+        .window()
+        .dispatch_event(WindowEvent::Resized { size: compact });
+    let position_on_bottom_clip = |win: &AppWindow| {
+        let btn = find_scrolling(win, "+ Add Booth");
+        let (_, viewport_bottom) = common::person_dialog_viewport(win);
+        let desired_top = viewport_bottom - 6.0;
+        scroll_dialog_by(win, desired_top - btn.absolute_position().y);
+        let clipped = ElementHandle::find_by_accessible_label(win, "+ Add Booth")
+            .next()
+            .expect("partially clipped + Add Booth should still be in accessibility tree");
+        let clipped_top = clipped.absolute_position().y;
+        let clipped_center = clipped_top + clipped.size().height / 2.0;
+        assert!(
+            clipped_top < viewport_bottom && clipped_center >= viewport_bottom,
+            "expected + Add Booth to have top < viewport_bottom <= center (viewport_bottom={viewport_bottom}, top={clipped_top}, center={clipped_center})"
+        );
+        clipped
+    };
+
+    let _ = position_on_bottom_clip(&window);
+    let booths_before = window.get_person_booths().row_count();
+    pointer_click_scrolling(&window, "+ Add Booth");
+    assert!(
+        window.get_person_dialog_visible(),
+        "person dialog should stay open when pointer_click_scrolling clicks + Add Booth"
+    );
+    assert_eq!(
+        window.get_person_booths().row_count(),
+        booths_before + 1,
+        "pointer_click_scrolling must scroll partially clipped + Add Booth into view before clicking"
+    );
+
+    // Negative control: clicking the partially clipped button without scrolling misses it
+    // (its center lands over the dialog footer instead of the ScrollView).
+    let clipped = position_on_bottom_clip(&window);
+    let booths_after = window.get_person_booths().row_count();
+    common::click_element_center(&window, &clipped);
+    assert_eq!(
+        window.get_person_booths().row_count(),
+        booths_after,
+        "clicking partially clipped + Add Booth without scrolling should not add a booth"
     );
 }

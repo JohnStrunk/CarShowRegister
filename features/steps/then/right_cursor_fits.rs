@@ -1,43 +1,19 @@
 use i_slint_backend_testing::{AccessibleRole, ElementHandle};
 use rstest_bdd_macros::then;
 use slint::ComponentHandle;
-use slint::platform::{PointerEventButton, WindowEvent};
+use slint::platform::WindowEvent;
 
-use crate::steps::app_world::AppWorld;
-
-fn scroll_dialog_by(window: &car_show_register::app::AppWindow, delta_y: f32) {
-    let size = window
-        .window()
-        .size()
-        .to_logical(window.window().scale_factor());
-    let position = slint::LogicalPosition::new(size.width / 2.0, size.height / 2.0);
-    window
-        .window()
-        .dispatch_event(WindowEvent::PointerMoved { position });
-    window
-        .window()
-        .dispatch_event(WindowEvent::PointerScrolled {
-            position,
-            delta_x: 0.0,
-            delta_y,
-        });
-}
+use crate::steps::app_world::{AppWorld, click_element_center, scroll_person_dialog_to_element};
 
 fn find_input(window: &car_show_register::app::AppWindow, label: &str) -> ElementHandle {
-    let lookup = || {
-        ElementHandle::find_by_accessible_label(window, label)
-            .find(|h| h.accessible_role() == Some(AccessibleRole::TextInput))
-    };
-    if let Some(el) = lookup() {
-        return el;
+    if window.get_person_dialog_visible() {
+        return scroll_person_dialog_to_element(window, label, |h| {
+            h.accessible_role() == Some(AccessibleRole::TextInput)
+        });
     }
-    for delta in [-200.0, -200.0, -200.0, -200.0, 200.0, 200.0, 200.0, 200.0] {
-        scroll_dialog_by(window, delta);
-        if let Some(el) = lookup() {
-            return el;
-        }
-    }
-    panic!("missing text input '{label}'");
+    ElementHandle::find_by_accessible_label(window, label)
+        .find(|h| h.accessible_role() == Some(AccessibleRole::TextInput))
+        .unwrap_or_else(|| panic!("missing text input '{label}'"))
 }
 
 fn click_and_check_right_input(
@@ -48,22 +24,7 @@ fn click_and_check_right_input(
     let find_input = || find_input(window, label);
 
     let input = find_input();
-    let pos = input.absolute_position();
-    let size = input.size();
-    let center = slint::LogicalPosition::new(pos.x + size.width / 2.0, pos.y + size.height / 2.0);
-    window
-        .window()
-        .dispatch_event(WindowEvent::PointerMoved { position: center });
-    window.window().dispatch_event(WindowEvent::PointerPressed {
-        position: center,
-        button: PointerEventButton::Left,
-    });
-    window
-        .window()
-        .dispatch_event(WindowEvent::PointerReleased {
-            position: center,
-            button: PointerEventButton::Left,
-        });
+    click_element_center(window, &input);
 
     let empty_width = find_input().size().width;
     let empty_right = find_input().absolute_position().x + empty_width;
@@ -115,7 +76,6 @@ fn right_cursor_fits(app: &AppWorld) {
         .dispatch_event(WindowEvent::Resized { size: tall });
     window.invoke_add_person_clicked();
     i_slint_backend_testing::mock_elapsed_time(std::time::Duration::from_millis(5));
-    scroll_dialog_by(window, -400.0);
     click_and_check_right_input(window, "T-Shirt S Quantity", "12");
     window.invoke_person_cancel_clicked();
 }
