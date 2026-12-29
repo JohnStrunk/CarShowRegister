@@ -216,6 +216,36 @@ fn run_launch_and_config_pointer_checks() {
         &window.get_close_button_tooltip(),
     );
 
+    // Clicking in the empty left area of a right-aligned PriceField focuses it.
+    let member_fee_input = ElementHandle::find_by_accessible_label(&window, "Member Vehicle Fee")
+        .find(|h| h.accessible_role() == Some(AccessibleRole::TextInput))
+        .expect("Member Vehicle Fee input");
+    let left_click = slint::LogicalPosition::new(
+        member_fee_input.absolute_position().x - 40.0,
+        member_fee_input.absolute_position().y + member_fee_input.size().height / 2.0,
+    );
+    window.set_config_member_fee("".into());
+    window.window().dispatch_event(WindowEvent::PointerMoved {
+        position: left_click,
+    });
+    window.window().dispatch_event(WindowEvent::PointerPressed {
+        position: left_click,
+        button: PointerEventButton::Left,
+    });
+    window
+        .window()
+        .dispatch_event(WindowEvent::PointerReleased {
+            position: left_click,
+            button: PointerEventButton::Left,
+        });
+    dispatch_key_text(&window, "42");
+    assert_eq!(
+        window.get_config_member_fee().as_str(),
+        "42",
+        "clicking left empty space inside right-aligned PriceField should focus it"
+    );
+    window.invoke_config_reset_clicked();
+
     // T-shirt fields increase left-to-right, then top-to-bottom, and Tab visits them in order.
     let shirt_labels = [
         "T-Shirt Price (S)",
@@ -1037,6 +1067,27 @@ fn run_ui_polish_checks() {
         "new Vehicle Year input should be focused after pressing + Add Vehicle"
     );
 
+    // Tab through Make and Model, type lowercase/hyphenated values, and verify visible capitalization.
+    dispatch_key_text(&window, "\t");
+    dispatch_key_text(&window, "ford");
+    dispatch_key_text(&window, "\t");
+    dispatch_key_text(&window, "bel-air");
+    dispatch_key_text(&window, "\t");
+    assert_eq!(
+        find_scrolling(&window, "Vehicle Make")
+            .accessible_value()
+            .as_deref(),
+        Some("Ford"),
+        "Vehicle Make visible input should auto-capitalize on Tab blur"
+    );
+    assert_eq!(
+        find_scrolling(&window, "Vehicle Model")
+            .accessible_value()
+            .as_deref(),
+        Some("Bel-Air"),
+        "Vehicle Model visible input should auto-capitalize on Tab blur"
+    );
+
     // + Add Booth focuses the new booth's Quantity input after layout timer fires.
     pointer_click_scrolling(&window, "+ Add Booth");
     i_slint_backend_testing::mock_elapsed_time(std::time::Duration::from_millis(5));
@@ -1050,5 +1101,17 @@ fn run_ui_polish_checks() {
             .as_str(),
         "21",
         "new Booth Quantity input should be focused after pressing + Add Booth"
+    );
+
+    // Tab to Company Name, type lowercase/hyphenated value, Tab out, and verify visible capitalization.
+    dispatch_key_text(&window, "\t");
+    dispatch_key_text(&window, "acme auto-parts");
+    dispatch_key_text(&window, "\t");
+    assert_eq!(
+        find_scrolling(&window, "Company Name")
+            .accessible_value()
+            .as_deref(),
+        Some("Acme Auto-Parts"),
+        "Company Name visible input should auto-capitalize on Tab blur"
     );
 }
