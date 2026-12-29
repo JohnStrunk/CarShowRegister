@@ -765,7 +765,7 @@ mod linux {
     use std::time::{SystemTime, UNIX_EPOCH};
 
     use zbus::blocking::{Connection, Proxy};
-    use zbus::zvariant::{Fd, ObjectPath, OwnedValue, Value};
+    use zbus::zvariant::{Fd, OwnedObjectPath, OwnedValue, Value};
 
     use crate::print_backend::PrintOutcome;
     use crate::reports::{PaginatedReport, render_report_pdf};
@@ -799,7 +799,7 @@ mod linux {
 
     fn wait_portal_response(
         conn: &Connection,
-        request_path: &ObjectPath<'_>,
+        request_path: &OwnedObjectPath,
     ) -> Result<(u32, HashMap<String, OwnedValue>), String> {
         let proxy = Proxy::new(
             conn,
@@ -850,7 +850,7 @@ mod linux {
         prepare_opts.insert("handle_token", Value::from(prepare_token.as_str()));
         prepare_opts.insert("modal", Value::from(true));
 
-        let prepare_path: ObjectPath<'_> = portal
+        let prepare_path: OwnedObjectPath = portal
             .call(
                 "PreparePrint",
                 &(
@@ -884,7 +884,7 @@ mod linux {
         print_opts.insert("token", Value::from(token));
         print_opts.insert("modal", Value::from(true));
 
-        let print_path: ObjectPath<'_> = portal
+        let print_path: OwnedObjectPath = portal
             .call(
                 "Print",
                 &(
