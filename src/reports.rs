@@ -7,9 +7,10 @@ use crate::date_util::CalendarDate;
 use crate::people_table::{SortDirection, format_due_usd};
 use crate::registration::{PersonRegistration, ShowConfig};
 use crate::view_tables::{
-    OwnerRowData, OwnersSortColumn, OwnersTableState, TShirtRowData, TShirtsSortColumn,
-    TShirtsTableState, VehicleRowData, VehiclesSortColumn, VehiclesTableState, VendorRowData,
-    VendorsSortColumn, VendorsTableState, format_shirt_quantity,
+    OwnerRowData, OwnersFilter, OwnersSortColumn, OwnersTableState, TShirtRowData, TShirtsFilter,
+    TShirtsSortColumn, TShirtsTableState, VehicleRowData, VehiclesFilter, VehiclesSortColumn,
+    VehiclesTableState, VendorRowData, VendorsFilter, VendorsSortColumn, VendorsTableState,
+    format_shirt_quantity,
 };
 
 /// Standard US Letter width in PostScript points (`8.5"`).
@@ -26,6 +27,12 @@ pub const MEMBER_CHECKMARK: &str = "✓";
 pub const TITLE_FONT_SIZE_PT: f32 = 15.0;
 /// Line height for the report title block (pt).
 pub const TITLE_BLOCK_HEIGHT_PT: f32 = 24.0;
+/// Font size for the active filter summary lines between title and table header (pt).
+pub const FILTER_FONT_SIZE_PT: f32 = 8.5;
+/// Line height for each wrapped filter summary line (pt).
+pub const FILTER_LINE_HEIGHT_PT: f32 = 11.0;
+/// Space below the filter summary block before the column header band (pt).
+pub const FILTER_BLOCK_PADDING_BOTTOM_PT: f32 = 5.0;
 /// Font size for table column headings (pt).
 pub const HEADER_FONT_SIZE_PT: f32 = 8.5;
 /// Line height for column heading lines (pt).
@@ -244,6 +251,37 @@ impl ReportSort {
             Self::Vehicles(_, _) => ReportKind::RegisteredVehicles,
             Self::Vendors(_, _) => ReportKind::RegisteredVendors,
             Self::Shirts(_, _) => ReportKind::TShirtsOrdered,
+        }
+    }
+}
+
+/// Active filter criteria matching a view tab's filter state.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ReportFilter {
+    Owners(OwnersFilter),
+    Vehicles(VehiclesFilter),
+    Vendors(VendorsFilter),
+    Shirts(TShirtsFilter),
+}
+
+impl ReportFilter {
+    /// Returns an unfiltered (clear) filter matching `kind`.
+    pub fn default_for(kind: ReportKind) -> Self {
+        match kind {
+            ReportKind::RegisteredOwners => Self::Owners(OwnersFilter::default()),
+            ReportKind::RegisteredVehicles => Self::Vehicles(VehiclesFilter::default()),
+            ReportKind::RegisteredVendors => Self::Vendors(VendorsFilter::default()),
+            ReportKind::TShirtsOrdered => Self::Shirts(TShirtsFilter::default()),
+        }
+    }
+
+    /// Returns the formatted header summary string when any filter is active.
+    pub fn summary_text(&self) -> Option<String> {
+        match self {
+            Self::Owners(f) => f.summary_text(),
+            Self::Vehicles(f) => f.summary_text(),
+            Self::Vendors(f) => f.summary_text(),
+            Self::Shirts(f) => f.summary_text(),
         }
     }
 }
@@ -554,6 +592,7 @@ pub fn format_show_footer(config: &ShowConfig) -> String {
 pub struct ReportTable {
     pub kind: ReportKind,
     pub title: String,
+    pub filter_summary: Option<String>,
     pub columns: Vec<ColumnSpec>,
     pub rows: Vec<Vec<String>>,
     pub totals_row: Vec<String>,
@@ -575,6 +614,8 @@ pub struct ReportPage {
     pub page_number: usize,
     pub total_pages: usize,
     pub title: String,
+    pub filter_lines: Vec<String>,
+    pub filter_block_height_pt: f32,
     pub columns: Vec<ColumnSpec>,
     pub wrapped_headers: Vec<Vec<String>>,
     pub header_height_pt: f32,
@@ -630,17 +671,41 @@ pub fn build_report_table_sorted(
     generated_at: LocalDateTime,
     sort: ReportSort,
 ) -> Option<ReportTable> {
+    let filter = ReportFilter::default_for(sort.kind());
+    build_report_table_sorted_filtered(config, registrations, generated_at, sort, &filter)
+}
+
+/// Builds an unpaginated `ReportTable` using the requested sort order and active filters.
+///
+/// Totals summarize only rows passing the active filters. Returns `None` when no records match.
+pub fn build_report_table_sorted_filtered(
+    config: &ShowConfig,
+    registrations: &[PersonRegistration],
+    generated_at: LocalDateTime,
+    sort: ReportSort,
+    filter: &ReportFilter,
+) -> Option<ReportTable> {
     let kind = sort.kind();
-    let (rows, totals_row) = match sort {
-        ReportSort::Owners(col, dir) => build_owners_rows(registrations, col, dir)?,
-        ReportSort::Vehicles(col, dir) => build_vehicles_rows(registrations, col, dir)?,
-        ReportSort::Vendors(col, dir) => build_vendors_rows(registrations, col, dir)?,
-        ReportSort::Shirts(col, dir) => build_tshirts_rows(registrations, col, dir)?,
+    let (rows, totals_row, filter_summary) = match (sort, filter) {
+        (ReportSort::Owners(col, dir), ReportFilter::Owners(f)) => {
+            build_owners_rows(registrations, col, dir, f)?
+        }
+        (ReportSort::Vehicles(col, dir), ReportFilter::Vehicles(f)) => {
+            build_vehicles_rows(registrations, col, dir, f)?
+        }
+        (ReportSort::Vendors(col, dir), ReportFilter::Vendors(f)) => {
+            build_vendors_rows(registrations, col, dir, f)?
+        }
+        (ReportSort::Shirts(col, dir), ReportFilter::Shirts(f)) => {
+            build_tshirts_rows(registrations, col, dir, f)?
+        }
+        _ => return None,
     };
 
     Some(ReportTable {
         kind,
         title: kind.title().to_string(),
+        filter_summary,
         columns: kind.columns().to_vec(),
         rows,
         totals_row,
@@ -649,13 +714,17 @@ pub fn build_report_table_sorted(
     })
 }
 
+type BuiltRows = (Vec<Vec<String>>, Vec<String>, Option<String>);
+
 fn build_owners_rows(
     registrations: &[PersonRegistration],
     sort_column: OwnersSortColumn,
     sort_direction: SortDirection,
-) -> Option<(Vec<Vec<String>>, Vec<String>)> {
+    filter: &OwnersFilter,
+) -> Option<BuiltRows> {
     let mut state = OwnersTableState::default();
     state.set_sort(sort_column, sort_direction);
+    state.set_filter(filter.clone());
     state.set_rows(OwnerRowData::from_registrations(registrations));
     if state.rows().is_empty() {
         return None;
@@ -685,16 +754,18 @@ fn build_owners_rows(
         String::new(),
         format_vehicle_count(vehicle_count),
     ];
-    Some((rows, totals))
+    Some((rows, totals, state.filter().summary_text()))
 }
 
 fn build_vehicles_rows(
     registrations: &[PersonRegistration],
     sort_column: VehiclesSortColumn,
     sort_direction: SortDirection,
-) -> Option<(Vec<Vec<String>>, Vec<String>)> {
+    filter: &VehiclesFilter,
+) -> Option<BuiltRows> {
     let mut state = VehiclesTableState::default();
     state.set_sort(sort_column, sort_direction);
+    state.set_filter(filter.clone());
     state.set_rows(VehicleRowData::from_registrations(registrations));
     if state.rows().is_empty() {
         return None;
@@ -729,16 +800,18 @@ fn build_vehicles_rows(
         member_vehicles.to_string(),
         String::new(),
     ];
-    Some((rows, totals))
+    Some((rows, totals, state.filter().summary_text()))
 }
 
 fn build_vendors_rows(
     registrations: &[PersonRegistration],
     sort_column: VendorsSortColumn,
     sort_direction: SortDirection,
-) -> Option<(Vec<Vec<String>>, Vec<String>)> {
+    filter: &VendorsFilter,
+) -> Option<BuiltRows> {
     let mut state = VendorsTableState::default();
     state.set_sort(sort_column, sort_direction);
+    state.set_filter(filter.clone());
     state.set_rows(VendorRowData::from_registrations(registrations));
     if state.rows().is_empty() {
         return None;
@@ -766,16 +839,18 @@ fn build_vendors_rows(
         total_spaces.to_string(),
         String::new(),
     ];
-    Some((rows, totals))
+    Some((rows, totals, state.filter().summary_text()))
 }
 
 fn build_tshirts_rows(
     registrations: &[PersonRegistration],
     sort_column: TShirtsSortColumn,
     sort_direction: SortDirection,
-) -> Option<(Vec<Vec<String>>, Vec<String>)> {
+    filter: &TShirtsFilter,
+) -> Option<BuiltRows> {
     let mut state = TShirtsTableState::default();
     state.set_sort(sort_column, sort_direction);
+    state.set_filter(filter.clone());
     state.set_rows(TShirtRowData::from_registrations(registrations));
     if state.rows().is_empty() {
         return None;
@@ -816,7 +891,7 @@ fn build_tshirts_rows(
         }
     }
     totals.push(format_due_usd(total_due_cents));
-    Some((rows, totals))
+    Some((rows, totals, state.filter().summary_text()))
 }
 
 /// Estimates the rendered width of one Unicode character in a Helvetica-like sans-serif font.
@@ -956,8 +1031,23 @@ pub fn paginate_report(table: &ReportTable, page_spec: PageSpec) -> PaginatedRep
     let header_height_pt =
         (header_lines as f32) * HEADER_LINE_HEIGHT_PT + 2.0 * HEADER_PADDING_Y_PT;
 
+    let table_width_pt: f32 = table.columns.iter().map(|c| c.width_pt).sum();
+    let filter_lines: Vec<String> = table
+        .filter_summary
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(|text| wrap_text(text, table_width_pt, FILTER_FONT_SIZE_PT))
+        .unwrap_or_default();
+    let filter_block_height_pt = if filter_lines.is_empty() {
+        0.0
+    } else {
+        (filter_lines.len() as f32) * FILTER_LINE_HEIGHT_PT + FILTER_BLOCK_PADDING_BOTTOM_PT
+    };
+
     let available_body_height_pt = (page_spec.content_height_pt()
         - TITLE_BLOCK_HEIGHT_PT
+        - filter_block_height_pt
         - header_height_pt
         - FOOTER_AREA_HEIGHT_PT)
         .max(BODY_LINE_HEIGHT_PT + 2.0 * BODY_PADDING_Y_PT);
@@ -1016,6 +1106,8 @@ pub fn paginate_report(table: &ReportTable, page_spec: PageSpec) -> PaginatedRep
                 page_number,
                 total_pages,
                 title: table.title.clone(),
+                filter_lines: filter_lines.clone(),
+                filter_block_height_pt,
                 columns: table.columns.clone(),
                 wrapped_headers: wrapped_headers.clone(),
                 header_height_pt,
@@ -1050,7 +1142,8 @@ fn pdf_escape_winansi(text: &str) -> String {
             '\u{00A0}'..='\u{00FF}' => {
                 let _ = write!(out, "\\{:03o}", ch as u32);
             }
-            '–' | '—' => out.push('-'),
+            '–' => out.push_str("\\226"),
+            '—' => out.push_str("\\227"),
             '’' | '‘' => out.push('\''),
             '“' | '”' => out.push('"'),
             '…' => out.push_str("..."),
@@ -1107,8 +1200,18 @@ fn build_page_content_stream(page: &ReportPage, spec: PageSpec) -> String {
     let title_y = top - TITLE_FONT_SIZE_PT;
     emit_pdf_text(&mut s, "F2", TITLE_FONT_SIZE_PT, left, title_y, &page.title);
 
+    // Optional active filter summary block between title and table column headers
+    if !page.filter_lines.is_empty() {
+        s.push_str("0.25 0.25 0.25 rg\n");
+        let filter_top = top - TITLE_BLOCK_HEIGHT_PT;
+        for (line_idx, line) in page.filter_lines.iter().enumerate() {
+            let y = filter_top - FILTER_FONT_SIZE_PT - (line_idx as f32) * FILTER_LINE_HEIGHT_PT;
+            emit_pdf_text(&mut s, "F1", FILTER_FONT_SIZE_PT, left, y, line);
+        }
+    }
+
     // Column header band
-    let header_top = top - TITLE_BLOCK_HEIGHT_PT;
+    let header_top = top - TITLE_BLOCK_HEIGHT_PT - page.filter_block_height_pt;
     let header_bottom = header_top - page.header_height_pt;
     let header_fill = pdf_rgb_fill(HEADER_TOTALS_FILL_RGB);
     let _ = writeln!(
@@ -1691,5 +1794,86 @@ mod tests {
                 assert!(fill_lines[1].starts_with("0.95 0.95 0.95 rg "));
             }
         }
+    }
+
+    #[test]
+    fn filtered_report_repeats_header_wraps_and_updates_totals_and_pdf() {
+        use crate::view_tables::{YearRangeFilter, YesNoFilter};
+
+        let dt = LocalDateTime {
+            year: 2026,
+            month: 5,
+            day: 15,
+            hour: 9,
+            minute: 5,
+        };
+        let regs: Vec<PersonRegistration> = (1..=120)
+            .map(|i| PersonRegistration {
+                person: person(
+                    i,
+                    "Owner",
+                    &format!("{i:03}"),
+                    i % 2 == 0,
+                    Some("5551234567"),
+                    None,
+                    0,
+                ),
+                vehicles: vec![Vehicle {
+                    id: i,
+                    person_id: i,
+                    car_number: i,
+                    year: 1960 + (i % 20),
+                    make: format!("VeryLongMakeNameNumber{}", i % 15),
+                    model: "Mustang".to_string(),
+                    is_featured: i % 3 == 0,
+                }],
+                vendor_booths: vec![],
+                tshirt_orders: vec![],
+                fees_due_cents: 0,
+                refund_due_cents: 0,
+            })
+            .collect();
+
+        let mut filter = VehiclesFilter {
+            member: YesNoFilter::Yes,
+            year: YearRangeFilter {
+                min: Some(1960),
+                max: Some(1979),
+            },
+            ..VehiclesFilter::default()
+        };
+        for i in 0..15 {
+            filter
+                .make
+                .set_selected(&format!("VeryLongMakeNameNumber{i}"), true);
+        }
+
+        let table = build_report_table_sorted_filtered(
+            &sample_config(),
+            &regs,
+            dt,
+            ReportSort::Vehicles(VehiclesSortColumn::CarNumber, SortDirection::Ascending),
+            &ReportFilter::Vehicles(filter),
+        )
+        .expect("filtered report");
+        assert_eq!(table.rows.len(), 60);
+        assert_eq!(table.totals_row[2], "60 vehicles");
+        let summary = table.filter_summary.clone().expect("filter summary");
+        assert!(summary.starts_with("Filter applied \u{2013} "));
+
+        let paginated = paginate_report(&table, PageSpec::US_LETTER_PORTRAIT);
+        assert!(paginated.pages.len() > 1);
+        for page in &paginated.pages {
+            assert!(
+                page.filter_lines.len() >= 2,
+                "expected wrapped filter lines"
+            );
+            assert_eq!(page.filter_lines.join(" "), summary);
+            assert!(page.filter_block_height_pt > 0.0);
+        }
+
+        let pdf = render_report_pdf(&paginated);
+        let pdf_str = String::from_utf8_lossy(&pdf);
+        assert!(pdf_str.contains("Filter applied \\226 "));
     }
 }

@@ -51,9 +51,10 @@ mod win32 {
     use crate::print_backend::PrintOutcome;
     use crate::reports::{
         BODY_FONT_SIZE_PT, BODY_LINE_HEIGHT_PT, BODY_PADDING_Y_PT, CELL_PADDING_X_PT,
-        FOOTER_AREA_HEIGHT_PT, FOOTER_FONT_SIZE_PT, HEADER_FONT_SIZE_PT, HEADER_LINE_HEIGHT_PT,
-        HEADER_PADDING_Y_PT, HEADER_TOTALS_FILL_RGB, PaginatedReport, ReportPage,
-        TITLE_BLOCK_HEIGHT_PT, TITLE_FONT_SIZE_PT, TextAlign, row_fill_rgb,
+        FILTER_FONT_SIZE_PT, FILTER_LINE_HEIGHT_PT, FOOTER_AREA_HEIGHT_PT, FOOTER_FONT_SIZE_PT,
+        HEADER_FONT_SIZE_PT, HEADER_LINE_HEIGHT_PT, HEADER_PADDING_Y_PT, HEADER_TOTALS_FILL_RGB,
+        PaginatedReport, ReportPage, TITLE_BLOCK_HEIGHT_PT, TITLE_FONT_SIZE_PT, TextAlign,
+        row_fill_rgb,
     };
 
     type Handle = *mut c_void;
@@ -437,6 +438,7 @@ mod win32 {
 
     struct Fonts {
         title: GdiObjGuard,
+        filter: GdiObjGuard,
         header: GdiObjGuard,
         body: GdiObjGuard,
         body_bold: GdiObjGuard,
@@ -493,8 +495,31 @@ mod win32 {
             &page.title,
         );
 
+        // Optional active filter summary block between title and table column headers
+        if !page.filter_lines.is_empty() {
+            // SAFETY: `fonts.filter` is a valid GDI font.
+            unsafe {
+                SelectObject(hdc, fonts.filter.0);
+                SetTextColor(hdc, rgb(64, 64, 64));
+            }
+            let filter_top_pt = top_pt + TITLE_BLOCK_HEIGHT_PT;
+            for (line_idx, line) in page.filter_lines.iter().enumerate() {
+                let line_y_pt = filter_top_pt + (line_idx as f32) * FILTER_LINE_HEIGHT_PT;
+                draw_raw_text(
+                    hdc,
+                    left_px,
+                    pt_to_px_y(line_y_pt, dpi_y, phys_offset_y),
+                    line,
+                );
+            }
+            // SAFETY: Restore black text color for table headers and body.
+            unsafe {
+                SetTextColor(hdc, rgb(0, 0, 0));
+            }
+        }
+
         // Header band
-        let header_top_pt = top_pt + TITLE_BLOCK_HEIGHT_PT;
+        let header_top_pt = top_pt + TITLE_BLOCK_HEIGHT_PT + page.filter_block_height_pt;
         let header_bottom_pt = header_top_pt + page.header_height_pt;
         let header_top_px = pt_to_px_y(header_top_pt, dpi_y, phys_offset_y);
         let header_bottom_px = pt_to_px_y(header_bottom_pt, dpi_y, phys_offset_y);
@@ -706,6 +731,7 @@ mod win32 {
 
         let fonts = Fonts {
             title: make_font(TITLE_FONT_SIZE_PT, metrics.dpi_y, true)?,
+            filter: make_font(FILTER_FONT_SIZE_PT, metrics.dpi_y, false)?,
             header: make_font(HEADER_FONT_SIZE_PT, metrics.dpi_y, true)?,
             body: make_font(BODY_FONT_SIZE_PT, metrics.dpi_y, false)?,
             body_bold: make_font(BODY_FONT_SIZE_PT, metrics.dpi_y, true)?,
@@ -1045,6 +1071,7 @@ mod linux {
             let table = ReportTable {
                 kind: ReportKind::RegisteredOwners,
                 title: "Registered Owners".to_string(),
+                filter_summary: None,
                 columns: vec![ColumnSpec {
                     label: "Owner Name",
                     width_pt: 200.0,

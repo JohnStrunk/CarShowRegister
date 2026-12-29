@@ -1140,4 +1140,152 @@ fn run_ui_polish_checks() {
         booths_after,
         "clicking partially clipped + Add Booth without scrolling should not add a booth"
     );
+
+    secondary_tab_filter_dropdown_pointer_and_keyboard_flow();
+}
+
+fn secondary_tab_filter_dropdown_pointer_and_keyboard_flow() {
+    use car_show_register::registration::{InitialItems, PersonInput, VehicleInput, create_person};
+
+    init_testing();
+    let dir = TempDir::new().expect("temp dir");
+    let db_path = dir.path().join("filter-ui.sqlite");
+    let mut db = ShowDatabase::create_new(&db_path).expect("create db");
+    create_person(
+        &mut db,
+        &PersonInput {
+            first_name: "Alice".to_string(),
+            last_name: "Alpha".to_string(),
+            street_address: "1 Main St".to_string(),
+            city: "Town".to_string(),
+            state: "IL".to_string(),
+            zip: "60000".to_string(),
+            phone: Some("5551112222".to_string()),
+            email: Some("alice@example.com".to_string()),
+            is_club_member: true,
+        },
+        &InitialItems {
+            vehicles: vec![VehicleInput {
+                year: 1965,
+                make: "Ford".to_string(),
+                model: "Mustang".to_string(),
+                is_featured: true,
+            }],
+            ..InitialItems::default()
+        },
+    )
+    .expect("create p1");
+    create_person(
+        &mut db,
+        &PersonInput {
+            first_name: "Bob".to_string(),
+            last_name: "Beta".to_string(),
+            street_address: "2 Oak St".to_string(),
+            city: "Town".to_string(),
+            state: "IL".to_string(),
+            zip: "60000".to_string(),
+            phone: None,
+            email: Some("bob@example.com".to_string()),
+            is_club_member: false,
+        },
+        &InitialItems {
+            vehicles: vec![VehicleInput {
+                year: 1972,
+                make: "Chevy".to_string(),
+                model: "Camaro".to_string(),
+                is_featured: false,
+            }],
+            ..InitialItems::default()
+        },
+    )
+    .expect("create p2");
+    db.close().expect("close db");
+
+    let window = AppWindow::new().expect("AppWindow");
+    let initial = slint::LogicalSize::new(960.0, 680.0);
+    window.window().set_size(initial);
+    window
+        .window()
+        .dispatch_event(WindowEvent::Resized { size: initial });
+    let dialogs = Rc::new(StubDialogs {
+        open_path: RefCell::new(Some(db_path)),
+        save_path: RefCell::new(None),
+        errors: RefCell::new(Vec::new()),
+    });
+    let _controller = wire_app(&window, dialogs, Rc::new(|| {}));
+    pointer_click(&window, "Open...");
+    pointer_click(&window, "Vehicles");
+    assert_eq!(window.get_vehicles_rows().row_count(), 2);
+
+    // 1. Open Year filter via real filter icon click; type non-digit "196a8"; verify stripped in widget & Reset clears widget.
+    pointer_click(&window, "Filter Year");
+    assert!(window.get_filter_popup_visible());
+    let min_input = ElementHandle::find_by_accessible_label(&window, "Minimum year")
+        .find(|h| h.accessible_role() == Some(AccessibleRole::TextInput))
+        .expect("Minimum year input");
+    common::click_element_center(&window, &min_input);
+    dispatch_key_text(&window, "196a8");
+    assert_eq!(window.get_filter_year_min_text().as_str(), "1968");
+    assert_eq!(
+        min_input.accessible_value().unwrap_or_default().as_str(),
+        "1968",
+        "two-way binding must strip rejected non-digit directly in the TextInput"
+    );
+    assert_eq!(window.get_vehicles_rows().row_count(), 1);
+    pointer_click(&window, "Reset filter");
+    assert_eq!(window.get_filter_year_min_text().as_str(), "");
+    assert_eq!(
+        min_input.accessible_value().unwrap_or_default().as_str(),
+        "",
+        "Reset must clear the rendered Minimum year TextInput"
+    );
+    assert_eq!(window.get_vehicles_rows().row_count(), 2);
+
+    // 2. Dismiss via Escape key.
+    let esc: slint::SharedString = slint::platform::Key::Escape.into();
+    window
+        .window()
+        .dispatch_event(WindowEvent::KeyPressed { text: esc.clone() });
+    window
+        .window()
+        .dispatch_event(WindowEvent::KeyReleased { text: esc });
+    assert!(!window.get_filter_popup_visible());
+
+    // 3. Open Make filter and click the real "Chevy" checkbox.
+    pointer_click(&window, "Filter Make");
+    assert!(window.get_filter_popup_visible());
+    let chevy = ElementHandle::find_by_accessible_label(&window, "Chevy")
+        .find(|h| h.accessible_role() == Some(AccessibleRole::Checkbox))
+        .expect("Chevy checkbox");
+    common::click_element_center(&window, &chevy);
+    assert!(window.get_vehicles_filter_make_active());
+    assert_eq!(window.get_vehicles_rows().row_count(), 1);
+
+    // 4. Click outside backdrop to dismiss.
+    let outside = slint::LogicalPosition::new(8.0, 8.0);
+    window
+        .window()
+        .dispatch_event(WindowEvent::PointerMoved { position: outside });
+    window.window().dispatch_event(WindowEvent::PointerPressed {
+        position: outside,
+        button: PointerEventButton::Left,
+    });
+    window
+        .window()
+        .dispatch_event(WindowEvent::PointerReleased {
+            position: outside,
+            button: PointerEventButton::Left,
+        });
+    assert!(!window.get_filter_popup_visible());
+
+    // 5. Open Member filter and click "Yes" option.
+    pointer_click(&window, "Filter Member");
+    assert!(window.get_filter_popup_visible());
+    pointer_click(&window, "Yes");
+    assert!(window.get_vehicles_filter_member_active());
+    assert_eq!(window.get_vehicles_rows().row_count(), 0);
+    assert_eq!(
+        window.get_vehicles_empty_message().as_str(),
+        "No matching records."
+    );
 }

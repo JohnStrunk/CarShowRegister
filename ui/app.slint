@@ -89,6 +89,11 @@ export struct CalendarDayCell {
     is-selected: bool,
 }
 
+export struct FilterOptionItem {
+    label: string,
+    selected: bool,
+}
+
 component FormTextInput inherits Rectangle {
     in-out property <string> text;
     in property <string> label;
@@ -671,12 +676,16 @@ component SortableHeaderCell inherits Rectangle {
     in property <int> sort-column;
     in property <bool> sort-ascending: true;
     in property <TextHorizontalAlignment> align: left;
+    in property <bool> filterable: false;
+    in property <bool> filter-active: false;
+    in property <string> filter-tooltip: "";
 
     callback clicked();
+    callback filter-clicked(anchor-x: length, anchor-y: length, anchor-width: length, anchor-height: length);
     callback hover-changed(hovered: bool, text: string, anchor-x: length, anchor-y: length, anchor-height: length);
 
     height: 36px;
-    background: header-touch.has-hover ? #00000010 : transparent;
+    background: sort-touch.has-hover ? #00000010 : transparent;
 
     accessible-role: button;
     accessible-label: root.label;
@@ -685,44 +694,120 @@ component SortableHeaderCell inherits Rectangle {
 
     HorizontalLayout {
         padding-left: 4px;
-        padding-right: 4px;
+        padding-right: root.filterable ? 2px : 4px;
         spacing: 2px;
 
-        Text {
+        Rectangle {
             horizontal-stretch: 1;
-            text: root.label;
-            font-size: 13px;
-            font-weight: root.sort-column == root.column-index ? 700 : 600;
-            color: Palette.foreground;
-            horizontal-alignment: root.align;
-            vertical-alignment: center;
-            overflow: elide;
+            min-width: 0px;
+
+            HorizontalLayout {
+                spacing: 2px;
+
+                Text {
+                    horizontal-stretch: 1;
+                    text: root.label;
+                    font-size: 13px;
+                    font-weight: root.sort-column == root.column-index ? 700 : 600;
+                    color: Palette.foreground;
+                    horizontal-alignment: root.align;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+
+                if root.sort-column == root.column-index : Text {
+                    text: root.sort-ascending ? "▲" : "▼";
+                    font-size: 10px;
+                    font-weight: 700;
+                    color: Palette.foreground;
+                    vertical-alignment: center;
+                }
+            }
+
+            sort-touch := TouchArea {
+                width: 100%;
+                height: 100%;
+                mouse-cursor: pointer;
+
+                clicked => { root.clicked(); }
+
+                changed has-hover => {
+                    root.hover-changed(
+                        self.has-hover,
+                        root.tooltip,
+                        root.absolute-position.x,
+                        root.absolute-position.y,
+                        root.height
+                    );
+                }
+            }
         }
 
-        if root.sort-column == root.column-index : Text {
-            text: root.sort-ascending ? "▲" : "▼";
-            font-size: 10px;
-            font-weight: 700;
-            color: Palette.foreground;
-            vertical-alignment: center;
-        }
-    }
+        if root.filterable : filter-btn := Rectangle {
+            width: 20px;
+            height: 100%;
+            horizontal-stretch: 0;
+            border-radius: 3px;
+            background: filter-touch.pressed
+                ? #00000024
+                : (filter-touch.has-hover ? #00000014 : transparent);
 
-    header-touch := TouchArea {
-        width: 100%;
-        height: 100%;
-        mouse-cursor: pointer;
+            accessible-role: button;
+            accessible-label: "Filter " + root.label;
+            accessible-description: root.filter-tooltip;
+            accessible-action-default => {
+                root.filter-clicked(
+                    root.absolute-position.x,
+                    root.absolute-position.y,
+                    root.width,
+                    root.height
+                );
+            }
 
-        clicked => { root.clicked(); }
+            Path {
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                width: 13px;
+                height: 13px;
+                viewbox-width: 14;
+                viewbox-height: 14;
+                stroke: root.filter-active ? Palette.accent-background : Palette.foreground;
+                stroke-width: 1.4px;
+                fill: root.filter-active ? Palette.accent-background : transparent;
 
-        changed has-hover => {
-            root.hover-changed(
-                self.has-hover,
-                root.tooltip,
-                root.absolute-position.x,
-                root.absolute-position.y,
-                root.height
-            );
+                MoveTo { x: 1.5; y: 2; }
+                LineTo { x: 12.5; y: 2; }
+                LineTo { x: 8.2; y: 7.4; }
+                LineTo { x: 8.2; y: 12; }
+                LineTo { x: 5.8; y: 10.6; }
+                LineTo { x: 5.8; y: 7.4; }
+                Close {}
+            }
+
+            filter-touch := TouchArea {
+                width: 100%;
+                height: 100%;
+                mouse-cursor: pointer;
+
+                clicked => {
+                    root.filter-clicked(
+                        root.absolute-position.x,
+                        root.absolute-position.y,
+                        root.width,
+                        root.height
+                    );
+                }
+
+                changed has-hover => {
+                    root.hover-changed(
+                        self.has-hover,
+                        root.filter-tooltip,
+                        filter-btn.absolute-position.x,
+                        filter-btn.absolute-position.y,
+                        filter-btn.height
+                    );
+                }
+            }
         }
     }
 }
@@ -995,22 +1080,68 @@ export component AppWindow inherits Window {
     in-out property <[OwnersTableRow]> owners-rows: [];
     in-out property <int> owners-sort-column: 0;
     in-out property <bool> owners-sort-ascending: true;
-    in property <string> owners-empty-message: "No owners registered.";
+    in-out property <string> owners-empty-message: "No owners registered.";
 
     in-out property <[VehiclesTableRow]> vehicles-rows: [];
     in-out property <int> vehicles-sort-column: 0;
     in-out property <bool> vehicles-sort-ascending: true;
-    in property <string> vehicles-empty-message: "No vehicles registered.";
+    in-out property <string> vehicles-empty-message: "No vehicles registered.";
 
     in-out property <[VendorsTableRow]> vendors-rows: [];
     in-out property <int> vendors-sort-column: 0;
     in-out property <bool> vendors-sort-ascending: true;
-    in property <string> vendors-empty-message: "No vendors registered.";
+    in-out property <string> vendors-empty-message: "No vendors registered.";
 
     in-out property <[TShirtsTableRow]> tshirts-rows: [];
     in-out property <int> tshirts-sort-column: 0;
     in-out property <bool> tshirts-sort-ascending: true;
-    in property <string> tshirts-empty-message: "No shirts ordered.";
+    in-out property <string> tshirts-empty-message: "No shirts ordered.";
+
+    // Active filter indicators and tooltips for secondary tabs.
+    in-out property <bool> owners-filter-member-active: false;
+    in-out property <string> owners-filter-member-tooltip: "Filter Member.";
+    in-out property <bool> owners-filter-phone-active: false;
+    in-out property <string> owners-filter-phone-tooltip: "Filter Phone.";
+    in-out property <bool> owners-filter-email-active: false;
+    in-out property <string> owners-filter-email-tooltip: "Filter Email.";
+
+    in-out property <bool> vehicles-filter-year-active: false;
+    in-out property <string> vehicles-filter-year-tooltip: "Filter Year.";
+    in-out property <bool> vehicles-filter-make-active: false;
+    in-out property <string> vehicles-filter-make-tooltip: "Filter Make.";
+    in-out property <bool> vehicles-filter-model-active: false;
+    in-out property <string> vehicles-filter-model-tooltip: "Filter Model.";
+    in-out property <bool> vehicles-filter-featured-active: false;
+    in-out property <string> vehicles-filter-featured-tooltip: "Filter Featured.";
+    in-out property <bool> vehicles-filter-member-active: false;
+    in-out property <string> vehicles-filter-member-tooltip: "Filter Member.";
+    in-out property <bool> vehicles-filter-phone-active: false;
+    in-out property <string> vehicles-filter-phone-tooltip: "Filter Phone.";
+
+    in-out property <bool> vendors-filter-phone-active: false;
+    in-out property <string> vendors-filter-phone-tooltip: "Filter Phone.";
+
+    in-out property <bool> tshirts-filter-phone-active: false;
+    in-out property <string> tshirts-filter-phone-tooltip: "Filter Phone.";
+    in-out property <bool> tshirts-filter-amt-due-active: false;
+    in-out property <string> tshirts-filter-amt-due-tooltip: "Filter Amt Due.";
+
+    // Shared in-window filter dropdown overlay state.
+    in-out property <bool> filter-popup-visible: false;
+    in-out property <int> filter-popup-table: -1;
+    in-out property <int> filter-popup-column: -1;
+    in-out property <string> filter-popup-title: "";
+    // 0 = yes/no, 1 = amt-due, 2 = year-range, 3 = multi-select
+    in-out property <int> filter-popup-mode: 0;
+    in-out property <length> filter-popup-anchor-x: 0px;
+    in-out property <length> filter-popup-anchor-y: 0px;
+    in-out property <length> filter-popup-anchor-width: 0px;
+    in-out property <length> filter-popup-anchor-height: 0px;
+    in-out property <int> filter-yes-no-value: 0;
+    in-out property <int> filter-amt-due-value: 0;
+    in-out property <string> filter-year-min-text: "";
+    in-out property <string> filter-year-max-text: "";
+    in-out property <[FilterOptionItem]> filter-multi-options: [];
 
     in property <string> save-button-label: "Save";
     in property <string> save-button-tooltip: "Save buffered configuration changes to the show database.";
@@ -1058,6 +1189,15 @@ export component AppWindow inherits Window {
     callback tshirts-header-clicked(column: int);
     callback tshirts-row-clicked(person-id: string);
     callback add-person-clicked();
+
+    callback filter-icon-clicked(table: int, column: int, anchor-x: length, anchor-y: length, anchor-width: length, anchor-height: length);
+    callback filter-yes-no-selected(value: int);
+    callback filter-amt-due-selected(value: int);
+    callback filter-year-min-edited(value: string);
+    callback filter-year-max-edited(value: string);
+    callback filter-multi-toggled(index: int, selected: bool);
+    callback filter-reset-clicked();
+    callback filter-popup-closed();
     callback print-report-requested(index: int);
 
     callback person-text-edited(field: int, value: string);
@@ -2031,7 +2171,7 @@ export component AppWindow inherits Window {
                             SortableHeaderCell {
                                 min-width: 0px;
                                 preferred-width: 0px;
-                                horizontal-stretch: 24;
+                                horizontal-stretch: 22;
                                 label: "Name";
                                 tooltip: "Sort by owner name (Last, First).";
                                 column-index: 0;
@@ -2047,14 +2187,18 @@ export component AppWindow inherits Window {
                             SortableHeaderCell {
                                 min-width: 0px;
                                 preferred-width: 0px;
-                                horizontal-stretch: 9;
+                                horizontal-stretch: 11;
                                 label: "Member";
                                 tooltip: "Sort by club membership status.";
                                 column-index: 1;
                                 sort-column: root.owners-sort-column;
                                 sort-ascending: root.owners-sort-ascending;
                                 align: center;
+                                filterable: true;
+                                filter-active: root.owners-filter-member-active;
+                                filter-tooltip: root.owners-filter-member-tooltip;
                                 clicked => { root.owners-header-clicked(1); }
+                                filter-clicked(ax, ay, aw, ah) => { root.filter-icon-clicked(0, 1, ax, ay, aw, ah); }
                                 hover-changed(hovered, text, ax, ay, ah) => {
                                     root.update-tooltip(hovered, text, ax, ay, ah);
                                 }
@@ -2070,7 +2214,11 @@ export component AppWindow inherits Window {
                                 sort-column: root.owners-sort-column;
                                 sort-ascending: root.owners-sort-ascending;
                                 align: left;
+                                filterable: true;
+                                filter-active: root.owners-filter-phone-active;
+                                filter-tooltip: root.owners-filter-phone-tooltip;
                                 clicked => { root.owners-header-clicked(2); }
+                                filter-clicked(ax, ay, aw, ah) => { root.filter-icon-clicked(0, 2, ax, ay, aw, ah); }
                                 hover-changed(hovered, text, ax, ay, ah) => {
                                     root.update-tooltip(hovered, text, ax, ay, ah);
                                 }
@@ -2086,7 +2234,11 @@ export component AppWindow inherits Window {
                                 sort-column: root.owners-sort-column;
                                 sort-ascending: root.owners-sort-ascending;
                                 align: left;
+                                filterable: true;
+                                filter-active: root.owners-filter-email-active;
+                                filter-tooltip: root.owners-filter-email-tooltip;
                                 clicked => { root.owners-header-clicked(3); }
+                                filter-clicked(ax, ay, aw, ah) => { root.filter-icon-clicked(0, 3, ax, ay, aw, ah); }
                                 hover-changed(hovered, text, ax, ay, ah) => {
                                     root.update-tooltip(hovered, text, ax, ay, ah);
                                 }
@@ -2160,7 +2312,7 @@ export component AppWindow inherits Window {
                                     Text {
                                         min-width: 0px;
                                         preferred-width: 0px;
-                                        horizontal-stretch: 24;
+                                        horizontal-stretch: 22;
                                         text: row.name;
                                         vertical-alignment: center;
                                         horizontal-alignment: left;
@@ -2171,7 +2323,7 @@ export component AppWindow inherits Window {
                                     Rectangle {
                                         min-width: 0px;
                                         preferred-width: 0px;
-                                        horizontal-stretch: 9;
+                                        horizontal-stretch: 11;
 
                                         ReadOnlyCheckbox {
                                             x: (parent.width - self.width) / 2;
@@ -2310,14 +2462,18 @@ export component AppWindow inherits Window {
                             SortableHeaderCell {
                                 min-width: 0px;
                                 preferred-width: 0px;
-                                horizontal-stretch: 7;
+                                horizontal-stretch: 9;
                                 label: "Year";
                                 tooltip: "Sort by vehicle year.";
                                 column-index: 1;
                                 sort-column: root.vehicles-sort-column;
                                 sort-ascending: root.vehicles-sort-ascending;
                                 align: right;
+                                filterable: true;
+                                filter-active: root.vehicles-filter-year-active;
+                                filter-tooltip: root.vehicles-filter-year-tooltip;
                                 clicked => { root.vehicles-header-clicked(1); }
+                                filter-clicked(ax, ay, aw, ah) => { root.filter-icon-clicked(1, 1, ax, ay, aw, ah); }
                                 hover-changed(hovered, text, ax, ay, ah) => {
                                     root.update-tooltip(hovered, text, ax, ay, ah);
                                 }
@@ -2333,7 +2489,11 @@ export component AppWindow inherits Window {
                                 sort-column: root.vehicles-sort-column;
                                 sort-ascending: root.vehicles-sort-ascending;
                                 align: left;
+                                filterable: true;
+                                filter-active: root.vehicles-filter-make-active;
+                                filter-tooltip: root.vehicles-filter-make-tooltip;
                                 clicked => { root.vehicles-header-clicked(2); }
+                                filter-clicked(ax, ay, aw, ah) => { root.filter-icon-clicked(1, 2, ax, ay, aw, ah); }
                                 hover-changed(hovered, text, ax, ay, ah) => {
                                     root.update-tooltip(hovered, text, ax, ay, ah);
                                 }
@@ -2349,7 +2509,11 @@ export component AppWindow inherits Window {
                                 sort-column: root.vehicles-sort-column;
                                 sort-ascending: root.vehicles-sort-ascending;
                                 align: left;
+                                filterable: true;
+                                filter-active: root.vehicles-filter-model-active;
+                                filter-tooltip: root.vehicles-filter-model-tooltip;
                                 clicked => { root.vehicles-header-clicked(3); }
+                                filter-clicked(ax, ay, aw, ah) => { root.filter-icon-clicked(1, 3, ax, ay, aw, ah); }
                                 hover-changed(hovered, text, ax, ay, ah) => {
                                     root.update-tooltip(hovered, text, ax, ay, ah);
                                 }
@@ -2358,7 +2522,7 @@ export component AppWindow inherits Window {
                             SortableHeaderCell {
                                 min-width: 0px;
                                 preferred-width: 0px;
-                                horizontal-stretch: 21;
+                                horizontal-stretch: 17;
                                 label: "Name";
                                 tooltip: "Sort by owner name (Last, First).";
                                 column-index: 4;
@@ -2374,14 +2538,18 @@ export component AppWindow inherits Window {
                             SortableHeaderCell {
                                 min-width: 0px;
                                 preferred-width: 0px;
-                                horizontal-stretch: 9;
+                                horizontal-stretch: 10;
                                 label: "Featured";
                                 tooltip: "Sort by featured vehicle status.";
                                 column-index: 5;
                                 sort-column: root.vehicles-sort-column;
                                 sort-ascending: root.vehicles-sort-ascending;
                                 align: center;
+                                filterable: true;
+                                filter-active: root.vehicles-filter-featured-active;
+                                filter-tooltip: root.vehicles-filter-featured-tooltip;
                                 clicked => { root.vehicles-header-clicked(5); }
+                                filter-clicked(ax, ay, aw, ah) => { root.filter-icon-clicked(1, 5, ax, ay, aw, ah); }
                                 hover-changed(hovered, text, ax, ay, ah) => {
                                     root.update-tooltip(hovered, text, ax, ay, ah);
                                 }
@@ -2390,14 +2558,18 @@ export component AppWindow inherits Window {
                             SortableHeaderCell {
                                 min-width: 0px;
                                 preferred-width: 0px;
-                                horizontal-stretch: 9;
+                                horizontal-stretch: 10;
                                 label: "Member";
                                 tooltip: "Sort by owner club membership status.";
                                 column-index: 6;
                                 sort-column: root.vehicles-sort-column;
                                 sort-ascending: root.vehicles-sort-ascending;
                                 align: center;
+                                filterable: true;
+                                filter-active: root.vehicles-filter-member-active;
+                                filter-tooltip: root.vehicles-filter-member-tooltip;
                                 clicked => { root.vehicles-header-clicked(6); }
+                                filter-clicked(ax, ay, aw, ah) => { root.filter-icon-clicked(1, 6, ax, ay, aw, ah); }
                                 hover-changed(hovered, text, ax, ay, ah) => {
                                     root.update-tooltip(hovered, text, ax, ay, ah);
                                 }
@@ -2413,7 +2585,11 @@ export component AppWindow inherits Window {
                                 sort-column: root.vehicles-sort-column;
                                 sort-ascending: root.vehicles-sort-ascending;
                                 align: left;
+                                filterable: true;
+                                filter-active: root.vehicles-filter-phone-active;
+                                filter-tooltip: root.vehicles-filter-phone-tooltip;
                                 clicked => { root.vehicles-header-clicked(7); }
+                                filter-clicked(ax, ay, aw, ah) => { root.filter-icon-clicked(1, 7, ax, ay, aw, ah); }
                                 hover-changed(hovered, text, ax, ay, ah) => {
                                     root.update-tooltip(hovered, text, ax, ay, ah);
                                 }
@@ -2482,7 +2658,7 @@ export component AppWindow inherits Window {
                                     Text {
                                         min-width: 0px;
                                         preferred-width: 0px;
-                                        horizontal-stretch: 7;
+                                        horizontal-stretch: 9;
                                         text: row.year;
                                         vertical-alignment: center;
                                         horizontal-alignment: right;
@@ -2515,7 +2691,7 @@ export component AppWindow inherits Window {
                                     Text {
                                         min-width: 0px;
                                         preferred-width: 0px;
-                                        horizontal-stretch: 21;
+                                        horizontal-stretch: 17;
                                         text: row.name;
                                         vertical-alignment: center;
                                         horizontal-alignment: left;
@@ -2526,7 +2702,7 @@ export component AppWindow inherits Window {
                                     Rectangle {
                                         min-width: 0px;
                                         preferred-width: 0px;
-                                        horizontal-stretch: 9;
+                                        horizontal-stretch: 10;
 
                                         ReadOnlyCheckbox {
                                             x: (parent.width - self.width) / 2;
@@ -2539,7 +2715,7 @@ export component AppWindow inherits Window {
                                     Rectangle {
                                         min-width: 0px;
                                         preferred-width: 0px;
-                                        horizontal-stretch: 9;
+                                        horizontal-stretch: 10;
 
                                         ReadOnlyCheckbox {
                                             x: (parent.width - self.width) / 2;
@@ -2679,7 +2855,11 @@ export component AppWindow inherits Window {
                                 sort-column: root.vendors-sort-column;
                                 sort-ascending: root.vendors-sort-ascending;
                                 align: left;
+                                filterable: true;
+                                filter-active: root.vendors-filter-phone-active;
+                                filter-tooltip: root.vendors-filter-phone-tooltip;
                                 clicked => { root.vendors-header-clicked(2); }
+                                filter-clicked(ax, ay, aw, ah) => { root.filter-icon-clicked(2, 2, ax, ay, aw, ah); }
                                 hover-changed(hovered, text, ax, ay, ah) => {
                                     root.update-tooltip(hovered, text, ax, ay, ah);
                                 }
@@ -2924,7 +3104,11 @@ export component AppWindow inherits Window {
                                 sort-column: root.tshirts-sort-column;
                                 sort-ascending: root.tshirts-sort-ascending;
                                 align: left;
+                                filterable: true;
+                                filter-active: root.tshirts-filter-phone-active;
+                                filter-tooltip: root.tshirts-filter-phone-tooltip;
                                 clicked => { root.tshirts-header-clicked(1); }
+                                filter-clicked(ax, ay, aw, ah) => { root.filter-icon-clicked(3, 1, ax, ay, aw, ah); }
                                 hover-changed(hovered, text, ax, ay, ah) => {
                                     root.update-tooltip(hovered, text, ax, ay, ah);
                                 }
@@ -3036,7 +3220,11 @@ export component AppWindow inherits Window {
                                 sort-column: root.tshirts-sort-column;
                                 sort-ascending: root.tshirts-sort-ascending;
                                 align: right;
+                                filterable: true;
+                                filter-active: root.tshirts-filter-amt-due-active;
+                                filter-tooltip: root.tshirts-filter-amt-due-tooltip;
                                 clicked => { root.tshirts-header-clicked(8); }
+                                filter-clicked(ax, ay, aw, ah) => { root.filter-icon-clicked(3, 8, ax, ay, aw, ah); }
                                 hover-changed(hovered, text, ax, ay, ah) => {
                                     root.update-tooltip(hovered, text, ax, ay, ah);
                                 }
@@ -4487,6 +4675,279 @@ export component AppWindow inherits Window {
                             hover-changed(hovered, text, ax, ay, ah) => {
                                 root.update-tooltip(hovered, text, ax, ay, ah);
                             }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if root.filter-popup-visible : Rectangle {
+        width: 100%;
+        height: 100%;
+
+        TouchArea {
+            width: 100%;
+            height: 100%;
+            clicked => { root.filter-popup-closed(); }
+        }
+
+        filter-popup-fs := FocusScope {
+            width: 100%;
+            height: 100%;
+
+            init => {
+                self.focus();
+            }
+
+            key-pressed(event) => {
+                if event.text == Key.Escape {
+                    root.filter-popup-closed();
+                    return accept;
+                }
+                return reject;
+            }
+
+            private property <length> popup-width: 220px;
+            private property <length> popup-height: min(300px, filter-popup-body.preferred-height);
+            private property <length> preferred-x: root.filter-popup-anchor-x + root.filter-popup-anchor-width - self.popup-width;
+            private property <length> preferred-y: root.filter-popup-anchor-y + root.filter-popup-anchor-height + 2px;
+
+            Rectangle {
+                x: max(8px, min(parent.preferred-x, root.width - parent.popup-width - 8px));
+                y: max(8px, min(parent.preferred-y, root.height - parent.popup-height - 8px));
+                width: parent.popup-width;
+                height: parent.popup-height;
+                background: Palette.background;
+                border-radius: 6px;
+                border-width: 1px;
+                border-color: Palette.border;
+                drop-shadow-blur: 12px;
+                drop-shadow-offset-y: 3px;
+                drop-shadow-color: #00000040;
+                clip: true;
+
+                accessible-role: groupbox;
+                accessible-label: "Filter dropdown";
+
+                TouchArea {
+                    width: 100%;
+                    height: 100%;
+                }
+
+                filter-popup-body := VerticalLayout {
+                    padding: 10px;
+                    spacing: 8px;
+
+                    Text {
+                        text: root.filter-popup-title;
+                        font-size: 13px;
+                        font-weight: 700;
+                        color: Palette.foreground;
+                    }
+
+                    // Mode 0: Yes / No
+                    if root.filter-popup-mode == 0 : VerticalLayout {
+                        spacing: 4px;
+
+                        Rectangle {
+                            height: 28px;
+                            border-radius: 4px;
+                            background: root.filter-yes-no-value == 1
+                                ? Palette.accent-background
+                                : (yn-yes-touch.has-hover ? Palette.alternate-background : transparent);
+                            accessible-role: button;
+                            accessible-label: "Yes";
+                            accessible-action-default => { root.filter-yes-no-selected(1); }
+
+                            Text {
+                                x: 10px;
+                                width: parent.width - 20px;
+                                height: parent.height;
+                                text: "Yes";
+                                color: root.filter-yes-no-value == 1 ? #ffffff : Palette.foreground;
+                                vertical-alignment: center;
+                            }
+
+                            yn-yes-touch := TouchArea {
+                                width: 100%;
+                                height: 100%;
+                                mouse-cursor: pointer;
+                                clicked => { root.filter-yes-no-selected(1); }
+                            }
+                        }
+
+                        Rectangle {
+                            height: 28px;
+                            border-radius: 4px;
+                            background: root.filter-yes-no-value == 2
+                                ? Palette.accent-background
+                                : (yn-no-touch.has-hover ? Palette.alternate-background : transparent);
+                            accessible-role: button;
+                            accessible-label: "No";
+                            accessible-action-default => { root.filter-yes-no-selected(2); }
+
+                            Text {
+                                x: 10px;
+                                width: parent.width - 20px;
+                                height: parent.height;
+                                text: "No";
+                                color: root.filter-yes-no-value == 2 ? #ffffff : Palette.foreground;
+                                vertical-alignment: center;
+                            }
+
+                            yn-no-touch := TouchArea {
+                                width: 100%;
+                                height: 100%;
+                                mouse-cursor: pointer;
+                                clicked => { root.filter-yes-no-selected(2); }
+                            }
+                        }
+                    }
+
+                    // Mode 1: Amt Due (Owes money / Needs refund)
+                    if root.filter-popup-mode == 1 : VerticalLayout {
+                        spacing: 4px;
+
+                        Rectangle {
+                            height: 28px;
+                            border-radius: 4px;
+                            background: root.filter-amt-due-value == 1
+                                ? Palette.accent-background
+                                : (amt-owes-touch.has-hover ? Palette.alternate-background : transparent);
+                            accessible-role: button;
+                            accessible-label: "Owes money";
+                            accessible-action-default => { root.filter-amt-due-selected(1); }
+
+                            Text {
+                                x: 10px;
+                                width: parent.width - 20px;
+                                height: parent.height;
+                                text: "Owes money";
+                                color: root.filter-amt-due-value == 1 ? #ffffff : Palette.foreground;
+                                vertical-alignment: center;
+                            }
+
+                            amt-owes-touch := TouchArea {
+                                width: 100%;
+                                height: 100%;
+                                mouse-cursor: pointer;
+                                clicked => { root.filter-amt-due-selected(1); }
+                            }
+                        }
+
+                        Rectangle {
+                            height: 28px;
+                            border-radius: 4px;
+                            background: root.filter-amt-due-value == 2
+                                ? Palette.accent-background
+                                : (amt-refund-touch.has-hover ? Palette.alternate-background : transparent);
+                            accessible-role: button;
+                            accessible-label: "Needs refund";
+                            accessible-action-default => { root.filter-amt-due-selected(2); }
+
+                            Text {
+                                x: 10px;
+                                width: parent.width - 20px;
+                                height: parent.height;
+                                text: "Needs refund";
+                                color: root.filter-amt-due-value == 2 ? #ffffff : Palette.foreground;
+                                vertical-alignment: center;
+                            }
+
+                            amt-refund-touch := TouchArea {
+                                width: 100%;
+                                height: 100%;
+                                mouse-cursor: pointer;
+                                clicked => { root.filter-amt-due-selected(2); }
+                            }
+                        }
+                    }
+
+                    // Mode 2: Year min-max range
+                    if root.filter-popup-mode == 2 : VerticalLayout {
+                        spacing: 6px;
+
+                        HorizontalLayout {
+                            spacing: 8px;
+                            Text {
+                                width: 34px;
+                                text: "Min";
+                                vertical-alignment: center;
+                                color: Palette.foreground;
+                            }
+                            FormTextInput {
+                                horizontal-stretch: 1;
+                                label: "Minimum year";
+                                placeholder: "Any";
+                                text <=> root.filter-year-min-text;
+                                edited(value) => { root.filter-year-min-edited(value); }
+                            }
+                        }
+
+                        HorizontalLayout {
+                            spacing: 8px;
+                            Text {
+                                width: 34px;
+                                text: "Max";
+                                vertical-alignment: center;
+                                color: Palette.foreground;
+                            }
+                            FormTextInput {
+                                horizontal-stretch: 1;
+                                label: "Maximum year";
+                                placeholder: "Any";
+                                text <=> root.filter-year-max-text;
+                                edited(value) => { root.filter-year-max-edited(value); }
+                            }
+                        }
+                    }
+
+                    // Mode 3: Multi-select (Make / Model)
+                    if root.filter-popup-mode == 3 : VerticalLayout {
+                        spacing: 4px;
+
+                        if root.filter-multi-options.length == 0 : Text {
+                            text: "No values available.";
+                            color: Palette.foreground;
+                            opacity: 0.65;
+                            horizontal-alignment: center;
+                        }
+
+                        if root.filter-multi-options.length > 0 : ScrollView {
+                            height: min(176px, root.filter-multi-options.length * 28px + 4px);
+                            horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
+                            vertical-scrollbar-policy: ScrollBarPolicy.as-needed;
+
+                            VerticalLayout {
+                                spacing: 2px;
+                                alignment: start;
+
+                                for opt[idx] in root.filter-multi-options : CheckBox {
+                                    height: 26px;
+                                    text: opt.label;
+                                    checked: opt.selected;
+                                    accessible-label: opt.label;
+                                    toggled => {
+                                        root.filter-multi-toggled(idx, self.checked);
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    Rectangle {
+                        height: 1px;
+                        background: Palette.border;
+                    }
+
+                    HorizontalLayout {
+                        alignment: end;
+
+                        Button {
+                            text: "Reset";
+                            accessible-label: "Reset filter";
+                            clicked => { root.filter-reset-clicked(); }
                         }
                     }
                 }

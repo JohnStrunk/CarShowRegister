@@ -53,12 +53,16 @@ Each launch window button shows a description next to the button. The
 `Print...` controls show a floating tooltip near each control on hover.
 Each column header in the `People`, `Owners`, `Vehicles`, `Vendors`,
 and `Shirts` tables also shows a floating tooltip near the header on hover.
+Each filter icon on the `Owners`, `Vehicles`, `Vendors`, and `Shirts` tables
+also shows a floating tooltip on hover.
+
 The modal buttons (`Cancel`, `Discard`, `Save`, `Reset`, `OK`, `Keep Editing`,
 and `Delete`) and the `Pick Start Date` and `Pick End Date` calendar icon
-buttons also show floating hover tooltips. The nine price input fields expose tooltip text only as
-accessibility descriptions. Canceling a file dialog returns quietly to the
-launch window. Open or create errors show a native error alert from the
-operating system and keep the launch window open.
+buttons also show floating hover tooltips. The `Reset` button inside a filter
+dropdown has no hover tooltip. The nine price input fields and `Amount Paid`
+expose tooltip text only as accessibility descriptions. Canceling a file dialog
+returns quietly to the launch window. Open or create errors show a native error
+alert from the operating system and keep the launch window open.
 
 After you open or create a valid show database, the window switches to a tabbed
 interface with `Configuration` selected first. A status bar at the bottom
@@ -142,34 +146,34 @@ The main screen includes four additional read-only table tabs after `People`:
 above the table. The `Print...` button is enabled when the table has at least
 one row and disabled when the table has zero rows. Click any row on these tabs
 to open the Edit Person dialog for that row's person. Saving or deleting a
-person refreshes all tables immediately while keeping the active tab and its
-sort order.
+person refreshes all tables immediately while keeping the active tab, its sort
+order, and its active filters.
 
-- **`Owners`** (one row per person with at least one vehicle; empty message:
-  `No owners registered.`): `Name` (`Last, First`), `Member` (read-only
-  checkbox), `Phone` (`XXX-XXX-XXXX`, or blank when empty), `Email` (or blank
-  when empty), and `Vehicle Numbers` (ascending comma-separated car numbers,
-  sorted numerically). Default sort is `Name` ascending.
-- **`Vehicles`** (one row per vehicle; empty message:
-  `No vehicles registered.`): `Car Number` (sorted numerically), `Year` (sorted
-  numerically), `Make`, `Model`, `Name` (`Last, First`), `Featured` (read-only
-  checkbox), `Member` (read-only checkbox), and `Phone` (`XXX-XXX-XXXX`, or
-  blank when empty). Default sort is `Car Number` ascending.
-- **`Vendors`** (one row per vendor booth record, repeating `Name` when a
-  person has multiple booths; empty message: `No vendors registered.`): `Name`
-  (`Last, First`), `Company` (or blank when empty), `Phone` (`XXX-XXX-XXXX`, or
-  blank when empty), `Spaces` (sorted numerically), and `Description`. Default
-  sort is `Name` ascending.
-- **`Shirts`** (one row per person with at least one shirt order; empty
-  message: `No shirts ordered.`): `Name` (`Last, First`), `Phone`
+- **`Owners`**: Shows one row per person with at least one vehicle. Empty
+  message: `No owners registered.` Columns are `Name` (`Last, First`),
+  `Member` (read-only checkbox), `Phone` (`XXX-XXX-XXXX`, or blank when empty),
+  `Email` (or blank when empty), and `Vehicle Numbers` (ascending
+  comma-separated car numbers, sorted numerically). Default sort is `Name`
+  ascending.
+- **`Vehicles`**: Shows one row per vehicle. Empty message:
+  `No vehicles registered.` Columns are `Car Number` (sorted numerically),
+  `Year` (sorted numerically), `Make`, `Model`, `Name` (`Last, First`),
+  `Featured` (read-only checkbox), `Member` (read-only checkbox), and `Phone`
+  (`XXX-XXX-XXXX`, or blank when empty). Default sort is `Car Number`
+  ascending.
+- **`Vendors`**: Shows one row per vendor booth record, repeating `Name` when a
+  person has multiple booths. Empty message: `No vendors registered.` Columns
+  are `Name` (`Last, First`), `Company` (or blank when empty), `Phone`
+  (`XXX-XXX-XXXX`, or blank when empty), `Spaces` (sorted numerically), and
+  `Description`. Default sort is `Name` ascending.
+- **`Shirts`**: Shows one row per person with at least one shirt order. Empty
+  message: `No shirts ordered.` Columns are `Name` (`Last, First`), `Phone`
   (`XXX-XXX-XXXX`, or blank when empty), size columns `S`, `M`, `L`, `XL`,
-  `XXL`, and `XXXL` (displaying `-` for zero and sorting numerically by
-  quantity), and `Amt Due` (overall balance due `Owed - Paid`, matching the
-  `People` tab formatting and bold red overpayment parentheses, sorted
-  numerically).
-  Default sort is `Name` ascending.
+  `XXL`, and `XXXL` (`-` for zero, sorted numerically), and `Amt Due`
+  (`Owed - Paid`, matching `People` tab formatting and bold red overpayment
+  parentheses, sorted numerically). Default sort is `Name` ascending.
 
-All four view tables share these sorting and layout rules:
+All four view tables share these sorting, filtering, and layout rules:
 
 - Clicking an inactive column header sorts that column ascending (`▲`).
 - Clicking the active column header toggles between ascending (`▲`) and
@@ -181,14 +185,56 @@ All four view tables share these sorting and layout rules:
   ascending.
 - Columns auto-size proportionally without a horizontal scrollbar. A vertical
   scrollbar appears when rows exceed the table height.
-- Each tab keeps its own sort across tab switches while the database stays
-  open. Opening, creating, or closing a database resets every tab to its
-  first column ascending.
+- Each tab keeps its own sort and filter state across tab switches while the
+  database stays open. Opening, creating, or closing a database resets every
+  tab to its first column ascending and clears all filters.
+
+The `Owners`, `Vehicles`, `Vendors`, and `Shirts` tabs support per-column
+filtering (`Configuration` and `People` do not):
+
+- **`Owners`**: `Member` (Yes/No), `Phone` (Yes/No), `Email` (Yes/No).
+- **`Vehicles`**: `Year` (inclusive optional min–max range), `Make`
+  (multi-select), `Model` (multi-select), `Featured` (Yes/No), `Member`
+  (Yes/No), `Phone` (Yes/No).
+- **`Vendors`**: `Phone` (Yes/No).
+- **`Shirts`**: `Phone` (Yes/No), `Amt Due` (`Owes money` for balances above
+  `$0`, `Needs refund` for balances below `$0`).
+
+Each filterable column header shows a funnel icon next to the sort label:
+
+- The icon is hollow (outline) when the filter is clear and solid (filled) when
+  the filter is active. Hovering the icon displays a tooltip naming the filter
+  and its active value when set.
+- Clicking a filter icon opens that column's dropdown without changing sort
+  order. Changes apply immediately.
+- Every dropdown includes a `Reset` button that clears only that column's
+  filter. Clicking outside the dropdown (including on the filter icon, another
+  tab, or a row) or pressing `Escape` closes the dropdown without activating
+  the underlying control. Switching tabs, opening the Edit Person dialog, or
+  opening, creating, or closing a database programmatically also closes it.
+- For `Email` and `Phone`, `Yes` matches non-empty values and `No` matches
+  blank values.
+- `Make` and `Model` list all unique values in the show sorted alphabetically
+  (case-insensitive). Multiple selections within one column match any selected
+  value. Unchecking all items clears that column's filter. If edits or
+  deletions remove a selected value from the show, the application removes that
+  selection automatically.
+- `Year` accepts ASCII digits only for its optional minimum and maximum bounds.
+  If minimum is greater than maximum, zero rows match without error.
+- Active filters across different columns on a tab combine with logical AND.
+- When a tab has underlying records but active filters match zero rows, the
+  table displays `No matching records.` centered in the body and disables
+  `Print...`.
 
 Clicking `Print...` on `Owners`, `Vehicles`, `Vendors`, or `Shirts` opens the
-operating system native print dialog for that tab's report using the same
-columns and active sort order shown in the tab (formatted for US Letter
-portrait pages with `0.5"` margins):
+operating system native print workflow (on macOS, opens the PDF in Preview) for
+that tab's report. The report uses the tab's columns, active sort order, and
+active filters. Pages use US Letter portrait format with `0.5"` margins.
+Filtered report totals summarize only the matching rows. When one or more
+filters are active, every page repeats the filter summary between the report
+title and column headers. It uses the format
+`Filter applied – <Column>: <Value>; ...` and wraps within page margins.
+Unfiltered reports omit the filter summary line.
 
 - **`Registered Owners`**: `Name` (`Last, First`), `Member` (`✓` or blank),
   `Phone`, `Email`, and `Vehicle Numbers` (ascending comma-separated car
@@ -201,7 +247,7 @@ portrait pages with `0.5"` margins):
   records and total spaces.
 - **`Shirts Ordered`**: `Name`, `Phone`, quantities for `S` through `XXXL`
   (`-` for zero), and overall `Amt Due`. Totals show the count of people with
-  shirt orders, sum quantities per size (`-` for zero), and sum the total
+  shirt orders, the summed quantity per size (`-` for zero), and the total
   amount due.
 
 Every page repeats the report title and column headers at the top. Data rows

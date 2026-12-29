@@ -32,5 +32,6 @@ pub mod the_repository_working_tree_contains_source_files_and_documentation;
 pub mod v0_sqlite_exists;
 pub mod v1_sqlite_seeded;
 pub mod valid_sqlite_exists;
+pub mod vendors_phone_db;
 pub mod views_db_seeded;
 pub mod views_many_seeded;
