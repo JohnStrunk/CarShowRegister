@@ -32,6 +32,7 @@ fn rpt_flt_prop(app: &mut AppWorld) {
         let table = ReportTable {
             kind: ReportKind::RegisteredVehicles,
             title: "Registered Vehicles".to_string(),
+            sort: ReportKind::RegisteredVehicles.default_sort(),
             columns: vec![
                 ColumnSpec {
                     label: "Car Number",

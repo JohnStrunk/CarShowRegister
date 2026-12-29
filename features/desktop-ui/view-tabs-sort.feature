@@ -23,6 +23,12 @@ Feature: While the "Owners", "Vehicles", "Vendors", or "Shirts" tab is selected,
     When the organizer clicks the "Owners" column header "Member"
     Then the "Owners" sort indicator shall be column "Member" ascending
     And the "Owners" table row keys shall be "3,1,2"
+    When the organizer clicks the "Owners" column header "Amt Due"
+    Then the "Owners" sort indicator shall be column "Amt Due" ascending
+    And the "Owners" table row keys shall be "3,1,2"
+    When the organizer clicks the "Owners" column header "Amt Due"
+    Then the "Owners" sort indicator shall be column "Amt Due" descending
+    And the "Owners" table row keys shall be "2,1,3"
 
   Scenario: Vehicles sorts numerically by Car Number and Year, flags Featured first, and sorts by Phone
     Given a valid show database with sample view records exists
@@ -60,6 +66,12 @@ Feature: While the "Owners", "Vehicles", "Vendors", or "Shirts" tab is selected,
     When the organizer clicks the "Vendors" column header "Phone"
     Then the "Vendors" sort indicator shall be column "Phone" ascending
     And the "Vendors" table row keys shall be "1,2,3,4"
+    When the organizer clicks the "Vendors" column header "Amt Due"
+    Then the "Vendors" sort indicator shall be column "Amt Due" ascending
+    And the "Vendors" table row keys shall be "4,3,1,2"
+    When the organizer clicks the "Vendors" column header "Amt Due"
+    Then the "Vendors" sort indicator shall be column "Amt Due" descending
+    And the "Vendors" table row keys shall be "1,2,4,3"
 
   Scenario: Shirts sorts shirt size columns numerically treating dashes as zero and sorts Amt Due numerically
     Given a valid show database with sample view records exists

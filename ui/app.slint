@@ -21,6 +21,8 @@ export struct OwnersTableRow {
     phone: string,
     email: string,
     vehicle-numbers: string,
+    amt-due: string,
+    due-overpaid: bool,
 }
 
 export struct VehiclesTableRow {
@@ -44,6 +46,8 @@ export struct VendorsTableRow {
     phone: string,
     spaces: string,
     description: string,
+    amt-due: string,
+    due-overpaid: bool,
 }
 
 export struct TShirtsTableRow {
@@ -1104,6 +1108,8 @@ export component AppWindow inherits Window {
     in-out property <string> owners-filter-phone-tooltip: "Filter Phone.";
     in-out property <bool> owners-filter-email-active: false;
     in-out property <string> owners-filter-email-tooltip: "Filter Email.";
+    in-out property <bool> owners-filter-amt-due-active: false;
+    in-out property <string> owners-filter-amt-due-tooltip: "Filter Amt Due.";
 
     in-out property <bool> vehicles-filter-year-active: false;
     in-out property <string> vehicles-filter-year-tooltip: "Filter Year.";
@@ -1120,6 +1126,8 @@ export component AppWindow inherits Window {
 
     in-out property <bool> vendors-filter-phone-active: false;
     in-out property <string> vendors-filter-phone-tooltip: "Filter Phone.";
+    in-out property <bool> vendors-filter-amt-due-active: false;
+    in-out property <string> vendors-filter-amt-due-tooltip: "Filter Amt Due.";
 
     in-out property <bool> tshirts-filter-phone-active: false;
     in-out property <string> tshirts-filter-phone-tooltip: "Filter Phone.";
@@ -2171,7 +2179,7 @@ export component AppWindow inherits Window {
                             SortableHeaderCell {
                                 min-width: 0px;
                                 preferred-width: 0px;
-                                horizontal-stretch: 22;
+                                horizontal-stretch: 20;
                                 label: "Name";
                                 tooltip: "Sort by owner name (Last, First).";
                                 column-index: 0;
@@ -2187,7 +2195,7 @@ export component AppWindow inherits Window {
                             SortableHeaderCell {
                                 min-width: 0px;
                                 preferred-width: 0px;
-                                horizontal-stretch: 11;
+                                horizontal-stretch: 10;
                                 label: "Member";
                                 tooltip: "Sort by club membership status.";
                                 column-index: 1;
@@ -2207,7 +2215,7 @@ export component AppWindow inherits Window {
                             SortableHeaderCell {
                                 min-width: 0px;
                                 preferred-width: 0px;
-                                horizontal-stretch: 15;
+                                horizontal-stretch: 14;
                                 label: "Phone";
                                 tooltip: "Sort by phone number.";
                                 column-index: 2;
@@ -2227,7 +2235,7 @@ export component AppWindow inherits Window {
                             SortableHeaderCell {
                                 min-width: 0px;
                                 preferred-width: 0px;
-                                horizontal-stretch: 28;
+                                horizontal-stretch: 24;
                                 label: "Email";
                                 tooltip: "Sort by email address.";
                                 column-index: 3;
@@ -2247,7 +2255,7 @@ export component AppWindow inherits Window {
                             SortableHeaderCell {
                                 min-width: 0px;
                                 preferred-width: 0px;
-                                horizontal-stretch: 24;
+                                horizontal-stretch: 19;
                                 label: "Vehicle Numbers";
                                 tooltip: "Sort by assigned car numbers.";
                                 column-index: 4;
@@ -2255,6 +2263,26 @@ export component AppWindow inherits Window {
                                 sort-ascending: root.owners-sort-ascending;
                                 align: left;
                                 clicked => { root.owners-header-clicked(4); }
+                                hover-changed(hovered, text, ax, ay, ah) => {
+                                    root.update-tooltip(hovered, text, ax, ay, ah);
+                                }
+                            }
+
+                            SortableHeaderCell {
+                                min-width: 0px;
+                                preferred-width: 0px;
+                                horizontal-stretch: 13;
+                                label: "Amt Due";
+                                tooltip: "Sort by overall amount due.";
+                                column-index: 5;
+                                sort-column: root.owners-sort-column;
+                                sort-ascending: root.owners-sort-ascending;
+                                align: right;
+                                filterable: true;
+                                filter-active: root.owners-filter-amt-due-active;
+                                filter-tooltip: root.owners-filter-amt-due-tooltip;
+                                clicked => { root.owners-header-clicked(5); }
+                                filter-clicked(ax, ay, aw, ah) => { root.filter-icon-clicked(0, 5, ax, ay, aw, ah); }
                                 hover-changed(hovered, text, ax, ay, ah) => {
                                     root.update-tooltip(hovered, text, ax, ay, ah);
                                 }
@@ -2312,7 +2340,7 @@ export component AppWindow inherits Window {
                                     Text {
                                         min-width: 0px;
                                         preferred-width: 0px;
-                                        horizontal-stretch: 22;
+                                        horizontal-stretch: 20;
                                         text: row.name;
                                         vertical-alignment: center;
                                         horizontal-alignment: left;
@@ -2323,7 +2351,7 @@ export component AppWindow inherits Window {
                                     Rectangle {
                                         min-width: 0px;
                                         preferred-width: 0px;
-                                        horizontal-stretch: 11;
+                                        horizontal-stretch: 10;
 
                                         ReadOnlyCheckbox {
                                             x: (parent.width - self.width) / 2;
@@ -2336,7 +2364,7 @@ export component AppWindow inherits Window {
                                     Text {
                                         min-width: 0px;
                                         preferred-width: 0px;
-                                        horizontal-stretch: 15;
+                                        horizontal-stretch: 14;
                                         text: row.phone;
                                         vertical-alignment: center;
                                         horizontal-alignment: left;
@@ -2347,7 +2375,7 @@ export component AppWindow inherits Window {
                                     Text {
                                         min-width: 0px;
                                         preferred-width: 0px;
-                                        horizontal-stretch: 28;
+                                        horizontal-stretch: 24;
                                         text: row.email;
                                         vertical-alignment: center;
                                         horizontal-alignment: left;
@@ -2358,12 +2386,24 @@ export component AppWindow inherits Window {
                                     Text {
                                         min-width: 0px;
                                         preferred-width: 0px;
-                                        horizontal-stretch: 24;
+                                        horizontal-stretch: 19;
                                         text: row.vehicle-numbers;
                                         vertical-alignment: center;
                                         horizontal-alignment: left;
                                         overflow: elide;
                                         color: #1a1a1a;
+                                    }
+
+                                    Text {
+                                        min-width: 0px;
+                                        preferred-width: 0px;
+                                        horizontal-stretch: 13;
+                                        text: row.amt-due;
+                                        vertical-alignment: center;
+                                        horizontal-alignment: right;
+                                        overflow: elide;
+                                        font-weight: row.due-overpaid ? 700 : 400;
+                                        color: row.due-overpaid ? #c0392b : #1a1a1a;
                                     }
                                 }
 
@@ -2816,7 +2856,7 @@ export component AppWindow inherits Window {
                             SortableHeaderCell {
                                 min-width: 0px;
                                 preferred-width: 0px;
-                                horizontal-stretch: 22;
+                                horizontal-stretch: 20;
                                 label: "Name";
                                 tooltip: "Sort by vendor name (Last, First).";
                                 column-index: 0;
@@ -2832,7 +2872,7 @@ export component AppWindow inherits Window {
                             SortableHeaderCell {
                                 min-width: 0px;
                                 preferred-width: 0px;
-                                horizontal-stretch: 20;
+                                horizontal-stretch: 18;
                                 label: "Company";
                                 tooltip: "Sort by company name.";
                                 column-index: 1;
@@ -2848,7 +2888,7 @@ export component AppWindow inherits Window {
                             SortableHeaderCell {
                                 min-width: 0px;
                                 preferred-width: 0px;
-                                horizontal-stretch: 15;
+                                horizontal-stretch: 14;
                                 label: "Phone";
                                 tooltip: "Sort by phone number.";
                                 column-index: 2;
@@ -2868,7 +2908,7 @@ export component AppWindow inherits Window {
                             SortableHeaderCell {
                                 min-width: 0px;
                                 preferred-width: 0px;
-                                horizontal-stretch: 9;
+                                horizontal-stretch: 8;
                                 label: "Spaces";
                                 tooltip: "Sort by booth space count.";
                                 column-index: 3;
@@ -2884,7 +2924,7 @@ export component AppWindow inherits Window {
                             SortableHeaderCell {
                                 min-width: 0px;
                                 preferred-width: 0px;
-                                horizontal-stretch: 34;
+                                horizontal-stretch: 27;
                                 label: "Description";
                                 tooltip: "Sort by booth description.";
                                 column-index: 4;
@@ -2892,6 +2932,26 @@ export component AppWindow inherits Window {
                                 sort-ascending: root.vendors-sort-ascending;
                                 align: left;
                                 clicked => { root.vendors-header-clicked(4); }
+                                hover-changed(hovered, text, ax, ay, ah) => {
+                                    root.update-tooltip(hovered, text, ax, ay, ah);
+                                }
+                            }
+
+                            SortableHeaderCell {
+                                min-width: 0px;
+                                preferred-width: 0px;
+                                horizontal-stretch: 13;
+                                label: "Amt Due";
+                                tooltip: "Sort by overall amount due.";
+                                column-index: 5;
+                                sort-column: root.vendors-sort-column;
+                                sort-ascending: root.vendors-sort-ascending;
+                                align: right;
+                                filterable: true;
+                                filter-active: root.vendors-filter-amt-due-active;
+                                filter-tooltip: root.vendors-filter-amt-due-tooltip;
+                                clicked => { root.vendors-header-clicked(5); }
+                                filter-clicked(ax, ay, aw, ah) => { root.filter-icon-clicked(2, 5, ax, ay, aw, ah); }
                                 hover-changed(hovered, text, ax, ay, ah) => {
                                     root.update-tooltip(hovered, text, ax, ay, ah);
                                 }
@@ -2949,7 +3009,7 @@ export component AppWindow inherits Window {
                                     Text {
                                         min-width: 0px;
                                         preferred-width: 0px;
-                                        horizontal-stretch: 22;
+                                        horizontal-stretch: 20;
                                         text: row.name;
                                         vertical-alignment: center;
                                         horizontal-alignment: left;
@@ -2960,7 +3020,7 @@ export component AppWindow inherits Window {
                                     Text {
                                         min-width: 0px;
                                         preferred-width: 0px;
-                                        horizontal-stretch: 20;
+                                        horizontal-stretch: 18;
                                         text: row.company;
                                         vertical-alignment: center;
                                         horizontal-alignment: left;
@@ -2971,7 +3031,7 @@ export component AppWindow inherits Window {
                                     Text {
                                         min-width: 0px;
                                         preferred-width: 0px;
-                                        horizontal-stretch: 15;
+                                        horizontal-stretch: 14;
                                         text: row.phone;
                                         vertical-alignment: center;
                                         horizontal-alignment: left;
@@ -2982,7 +3042,7 @@ export component AppWindow inherits Window {
                                     Text {
                                         min-width: 0px;
                                         preferred-width: 0px;
-                                        horizontal-stretch: 9;
+                                        horizontal-stretch: 8;
                                         text: row.spaces;
                                         vertical-alignment: center;
                                         horizontal-alignment: right;
@@ -2993,12 +3053,24 @@ export component AppWindow inherits Window {
                                     Text {
                                         min-width: 0px;
                                         preferred-width: 0px;
-                                        horizontal-stretch: 34;
+                                        horizontal-stretch: 27;
                                         text: row.description;
                                         vertical-alignment: center;
                                         horizontal-alignment: left;
                                         overflow: elide;
                                         color: #1a1a1a;
+                                    }
+
+                                    Text {
+                                        min-width: 0px;
+                                        preferred-width: 0px;
+                                        horizontal-stretch: 13;
+                                        text: row.amt-due;
+                                        vertical-alignment: center;
+                                        horizontal-alignment: right;
+                                        overflow: elide;
+                                        font-weight: row.due-overpaid ? 700 : 400;
+                                        color: row.due-overpaid ? #c0392b : #1a1a1a;
                                     }
                                 }
 
