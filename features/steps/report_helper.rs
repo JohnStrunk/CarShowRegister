@@ -4,8 +4,8 @@ use car_show_register::registration::{
     VendorBoothInput, add_vehicle, create_person_with_paid, update_show_config,
 };
 use car_show_register::reports::{
-    LocalDateTime, PageSpec, ReportKind, build_report_table, format_show_footer, paginate_report,
-    render_report_pdf,
+    LocalDateTime, PageSpec, PaginatedReport, ReportKind, TITLE_BLOCK_HEIGHT_PT,
+    build_report_table, format_show_footer, paginate_report, render_report_pdf, row_fill_rgb,
 };
 use car_show_register::storage::ShowDatabase;
 use proptest::prelude::*;
@@ -480,6 +480,254 @@ pub fn run_report_kind_proptest(kind: ReportKind) -> Vec<String> {
                         prop_assert!(pair[0][0] <= pair[1][0]);
                     }
                 }
+            }
+        }
+        Ok(())
+    });
+    if let Err(err) = res {
+        failures.push(err.to_string());
+    }
+    failures
+}
+
+#[derive(Debug, Clone, PartialEq)]
+struct PdfFillRect {
+    rgb: [f32; 3],
+    x: f32,
+    y: f32,
+    w: f32,
+    h: f32,
+}
+
+fn extract_pdf_page_streams(pdf: &[u8]) -> Result<Vec<String>, String> {
+    let text = String::from_utf8_lossy(pdf);
+    let mut streams = Vec::new();
+    let mut rest = text.as_ref();
+    while let Some(start) = rest.find("stream\n") {
+        let body = &rest[start + "stream\n".len()..];
+        let end = body
+            .find("endstream")
+            .ok_or_else(|| "unterminated PDF stream".to_string())?;
+        streams.push(body[..end].to_string());
+        rest = &body[end + "endstream".len()..];
+    }
+    Ok(streams)
+}
+
+fn parse_fill_rects(stream: &str) -> Vec<PdfFillRect> {
+    let mut rects = Vec::new();
+    for line in stream.lines() {
+        let tokens: Vec<&str> = line.split_whitespace().collect();
+        if tokens.len() == 10
+            && tokens[3] == "rg"
+            && tokens[8] == "re"
+            && tokens[9] == "f"
+            && let (Ok(r), Ok(g), Ok(b), Ok(x), Ok(y), Ok(w), Ok(h)) = (
+                tokens[0].parse::<f32>(),
+                tokens[1].parse::<f32>(),
+                tokens[2].parse::<f32>(),
+                tokens[4].parse::<f32>(),
+                tokens[5].parse::<f32>(),
+                tokens[6].parse::<f32>(),
+                tokens[7].parse::<f32>(),
+            )
+        {
+            rects.push(PdfFillRect {
+                rgb: [r, g, b],
+                x,
+                y,
+                w,
+                h,
+            });
+        }
+    }
+    rects
+}
+
+fn parse_text_fonts(stream: &str) -> Vec<(f32, String)> {
+    let mut items = Vec::new();
+    for line in stream.lines() {
+        let tokens: Vec<&str> = line.split_whitespace().collect();
+        // Pattern: BT /F2 8.00 Tf x y Td (...) Tj ET
+        if tokens.len() >= 8
+            && tokens[0] == "BT"
+            && tokens[3] == "Tf"
+            && tokens[6] == "Td"
+            && let Ok(y) = tokens[5].parse::<f32>()
+        {
+            items.push((y, tokens[1].to_string()));
+        }
+    }
+    items
+}
+
+fn approx_eq(a: f32, b: f32) -> bool {
+    (a - b).abs() <= 0.02
+}
+
+pub fn verify_report_row_shading_model(report: &PaginatedReport) -> Result<(), String> {
+    const HEADER_TOTALS: (u8, u8, u8) = (235, 235, 235);
+    const ALT_DATA: (u8, u8, u8) = (242, 242, 242);
+
+    for page in &report.pages {
+        for (row_idx, row) in page.rows.iter().enumerate() {
+            let expected = if row.is_totals {
+                Some(HEADER_TOTALS)
+            } else if row_idx % 2 == 1 {
+                Some(ALT_DATA)
+            } else {
+                None
+            };
+            let actual = row_fill_rgb(row_idx, row.is_totals);
+            if actual != expected {
+                return Err(format!(
+                    "page {} row {} (is_totals={}): expected fill {:?}, got {:?}",
+                    page.page_number, row_idx, row.is_totals, expected, actual
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
+pub fn verify_pdf_row_shading(report: &PaginatedReport) -> Result<(), String> {
+    const HEADER_TOTALS_PDF: [f32; 3] = [0.92, 0.92, 0.92];
+    const ALT_DATA_PDF: [f32; 3] = [0.95, 0.95, 0.95];
+
+    let pdf = render_report_pdf(report);
+    let streams = extract_pdf_page_streams(&pdf)?;
+    if streams.len() != report.pages.len() {
+        return Err(format!(
+            "expected {} PDF page streams, got {}",
+            report.pages.len(),
+            streams.len()
+        ));
+    }
+
+    let spec = report.page_spec;
+    let left = spec.margin_pt;
+    let top = spec.height_pt - spec.margin_pt;
+    let header_top = top - TITLE_BLOCK_HEIGHT_PT;
+
+    for (page, stream) in report.pages.iter().zip(streams.iter()) {
+        let table_width: f32 = page.columns.iter().map(|c| c.width_pt).sum();
+        let header_bottom = header_top - page.header_height_pt;
+
+        let mut expected_rects = vec![PdfFillRect {
+            rgb: HEADER_TOTALS_PDF,
+            x: left,
+            y: header_bottom,
+            w: table_width,
+            h: page.header_height_pt,
+        }];
+
+        let mut cursor_y = header_bottom;
+        let mut totals_band = None;
+        for (row_idx, row) in page.rows.iter().enumerate() {
+            let row_bottom = cursor_y - row.height_pt;
+            if row.is_totals {
+                expected_rects.push(PdfFillRect {
+                    rgb: HEADER_TOTALS_PDF,
+                    x: left,
+                    y: row_bottom,
+                    w: table_width,
+                    h: row.height_pt,
+                });
+                totals_band = Some((row_bottom, cursor_y));
+            } else if row_idx % 2 == 1 {
+                expected_rects.push(PdfFillRect {
+                    rgb: ALT_DATA_PDF,
+                    x: left,
+                    y: row_bottom,
+                    w: table_width,
+                    h: row.height_pt,
+                });
+            }
+            cursor_y = row_bottom;
+        }
+
+        let actual_rects = parse_fill_rects(stream);
+        if actual_rects.len() != expected_rects.len() {
+            return Err(format!(
+                "page {}: expected {} fill rects, got {} ({actual_rects:?})",
+                page.page_number,
+                expected_rects.len(),
+                actual_rects.len()
+            ));
+        }
+
+        for (i, (actual, expected)) in actual_rects.iter().zip(expected_rects.iter()).enumerate() {
+            let color_ok = actual
+                .rgb
+                .iter()
+                .zip(expected.rgb.iter())
+                .all(|(a, b)| approx_eq(*a, *b));
+            let geom_ok = approx_eq(actual.x, expected.x)
+                && approx_eq(actual.y, expected.y)
+                && approx_eq(actual.w, expected.w)
+                && approx_eq(actual.h, expected.h);
+            if !color_ok || !geom_ok {
+                return Err(format!(
+                    "page {} rect {i}: expected {expected:?}, got {actual:?}",
+                    page.page_number
+                ));
+            }
+        }
+
+        let text_fonts = parse_text_fonts(stream);
+        let header_fonts: Vec<&String> = text_fonts
+            .iter()
+            .filter(|(y, _)| *y >= header_bottom && *y <= header_top)
+            .map(|(_, f)| f)
+            .collect();
+        if header_fonts.is_empty() || header_fonts.iter().any(|f| f.as_str() != "/F2") {
+            return Err(format!(
+                "page {}: expected bold /F2 for all header text, got {header_fonts:?}",
+                page.page_number
+            ));
+        }
+
+        if let Some((t_bottom, t_top)) = totals_band {
+            let totals_fonts: Vec<&String> = text_fonts
+                .iter()
+                .filter(|(y, _)| *y >= t_bottom && *y <= t_top)
+                .map(|(_, f)| f)
+                .collect();
+            if totals_fonts.is_empty() || totals_fonts.iter().any(|f| f.as_str() != "/F2") {
+                return Err(format!(
+                    "page {}: expected bold /F2 for all totals text, got {totals_fonts:?}",
+                    page.page_number
+                ));
+            }
+        }
+    }
+
+    Ok(())
+}
+
+pub fn run_row_shading_proptest() -> Vec<String> {
+    let mut runner = TestRunner::default();
+    let strategy = (
+        0..4usize,
+        (1..55usize).prop_flat_map(|n| (0..n).map(arb_person_reg).collect::<Vec<_>>()),
+    );
+    let mut failures = Vec::new();
+    let dt = LocalDateTime {
+        year: 2026,
+        month: 12,
+        day: 28,
+        hour: 20,
+        minute: 11,
+    };
+    let res = runner.run(&strategy, |(kind_idx, regs)| {
+        let kind = ReportKind::ALL[kind_idx];
+        if let Some(table) = build_report_table(kind, &ShowConfig::default(), &regs, dt) {
+            let paginated = paginate_report(&table, PageSpec::US_LETTER_PORTRAIT);
+            if let Err(err) = verify_report_row_shading_model(&paginated) {
+                prop_assert!(false, "{err}");
+            }
+            if let Err(err) = verify_pdf_row_shading(&paginated) {
+                prop_assert!(false, "{err}");
             }
         }
         Ok(())

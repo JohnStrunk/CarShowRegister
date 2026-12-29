@@ -41,6 +41,25 @@ pub const CELL_PADDING_X_PT: f32 = 4.0;
 pub const FOOTER_FONT_SIZE_PT: f32 = 8.0;
 /// Reserved height for the footer area at the bottom of the printable box (pt).
 pub const FOOTER_AREA_HEIGHT_PT: f32 = 20.0;
+/// Fill color for column header bands and totals rows (`#ebebeb`).
+pub const HEADER_TOTALS_FILL_RGB: (u8, u8, u8) = (235, 235, 235);
+/// Fill color for shaded alternating data rows (`#f2f2f2`).
+pub const DATA_ROW_ALT_FILL_RGB: (u8, u8, u8) = (242, 242, 242);
+
+/// Returns the background fill RGB color for a row on a report page.
+///
+/// Totals rows always use `HEADER_TOTALS_FILL_RGB`. Data rows reset shading on
+/// every page: even `page_row_index` values are unshaded (`None`), and odd
+/// `page_row_index` values use `DATA_ROW_ALT_FILL_RGB`.
+pub const fn row_fill_rgb(page_row_index: usize, is_totals: bool) -> Option<(u8, u8, u8)> {
+    if is_totals {
+        Some(HEADER_TOTALS_FILL_RGB)
+    } else if page_row_index % 2 == 1 {
+        Some(DATA_ROW_ALT_FILL_RGB)
+    } else {
+        None
+    }
+}
 
 /// Horizontal text alignment within a report column.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1112,6 +1131,15 @@ fn emit_pdf_text(stream: &mut String, font_key: &str, font_size: f32, x: f32, y:
     }
 }
 
+fn pdf_rgb_fill((r, g, b): (u8, u8, u8)) -> String {
+    format!(
+        "{:.2} {:.2} {:.2} rg",
+        f32::from(r) / 255.0,
+        f32::from(g) / 255.0,
+        f32::from(b) / 255.0
+    )
+}
+
 fn build_page_content_stream(page: &ReportPage, spec: PageSpec) -> String {
     let mut s = String::with_capacity(4096);
     let left = spec.margin_pt;
@@ -1127,9 +1155,10 @@ fn build_page_content_stream(page: &ReportPage, spec: PageSpec) -> String {
     // Column header band
     let header_top = top - TITLE_BLOCK_HEIGHT_PT;
     let header_bottom = header_top - page.header_height_pt;
+    let header_fill = pdf_rgb_fill(HEADER_TOTALS_FILL_RGB);
     let _ = writeln!(
         s,
-        "0.92 0.92 0.92 rg {left:.2} {header_bottom:.2} {table_width:.2} {:.2} re f",
+        "{header_fill} {left:.2} {header_bottom:.2} {table_width:.2} {:.2} re f",
         page.header_height_pt
     );
     let _ = writeln!(
@@ -1159,14 +1188,17 @@ fn build_page_content_stream(page: &ReportPage, spec: PageSpec) -> String {
 
     // Body and totals rows
     let mut cursor_y = header_bottom;
-    for row in &page.rows {
+    for (row_idx, row) in page.rows.iter().enumerate() {
         let row_bottom = cursor_y - row.height_pt;
-        if row.is_totals {
+        if let Some(fill_rgb) = row_fill_rgb(row_idx, row.is_totals) {
+            let fill = pdf_rgb_fill(fill_rgb);
             let _ = writeln!(
                 s,
-                "0.95 0.95 0.95 rg {left:.2} {row_bottom:.2} {table_width:.2} {:.2} re f",
+                "{fill} {left:.2} {row_bottom:.2} {table_width:.2} {:.2} re f",
                 row.height_pt
             );
+        }
+        if row.is_totals {
             let _ = writeln!(
                 s,
                 "0.15 0.15 0.15 RG 1.0 w {left:.2} {cursor_y:.2} m {:.2} {cursor_y:.2} l S",
@@ -1606,5 +1638,79 @@ mod tests {
         let wrapped_phrase = wrap_text(phrase, 80.0, 8.0);
         assert!(wrapped_phrase.len() > 1);
         assert_eq!(wrapped_phrase.join(" "), phrase);
+    }
+
+    #[test]
+    fn row_fill_rgb_alternates_per_page_and_highlights_totals() {
+        assert_eq!(row_fill_rgb(0, false), None);
+        assert_eq!(row_fill_rgb(1, false), Some(DATA_ROW_ALT_FILL_RGB));
+        assert_eq!(row_fill_rgb(2, false), None);
+        assert_eq!(row_fill_rgb(3, false), Some(DATA_ROW_ALT_FILL_RGB));
+        assert_eq!(row_fill_rgb(0, true), Some(HEADER_TOTALS_FILL_RGB));
+        assert_eq!(row_fill_rgb(1, true), Some(HEADER_TOTALS_FILL_RGB));
+        assert_eq!(row_fill_rgb(2, true), Some(HEADER_TOTALS_FILL_RGB));
+        assert_eq!(pdf_rgb_fill(HEADER_TOTALS_FILL_RGB), "0.92 0.92 0.92 rg");
+        assert_eq!(pdf_rgb_fill(DATA_ROW_ALT_FILL_RGB), "0.95 0.95 0.95 rg");
+    }
+
+    #[test]
+    fn pdf_content_stream_emits_header_alt_data_and_totals_fills() {
+        let dt = LocalDateTime {
+            year: 2026,
+            month: 5,
+            day: 15,
+            hour: 9,
+            minute: 5,
+        };
+        let regs: Vec<PersonRegistration> = (1..=60)
+            .map(|i| PersonRegistration {
+                person: person(
+                    i,
+                    "Owner",
+                    &format!("{i:03}"),
+                    i % 2 == 0,
+                    Some("5551234567"),
+                    None,
+                    0,
+                ),
+                vehicles: vec![Vehicle {
+                    id: i,
+                    person_id: i,
+                    car_number: i,
+                    year: 1970,
+                    make: "Ford".to_string(),
+                    model: "Mustang".to_string(),
+                    is_featured: false,
+                }],
+                vendor_booths: vec![],
+                tshirt_orders: vec![],
+                fees_due_cents: 0,
+                refund_due_cents: 0,
+            })
+            .collect();
+
+        let table = build_report_table(ReportKind::RegisteredVehicles, &sample_config(), &regs, dt)
+            .expect("non-empty vehicle report");
+        let paginated = paginate_report(&table, PageSpec::US_LETTER_PORTRAIT);
+        assert!(paginated.pages.len() > 1);
+
+        for page in &paginated.pages {
+            let stream = build_page_content_stream(page, paginated.page_spec);
+            let fill_lines: Vec<&str> = stream.lines().filter(|l| l.ends_with(" re f")).collect();
+            let expected_count = 1 + page
+                .rows
+                .iter()
+                .enumerate()
+                .filter(|(idx, row)| row_fill_rgb(*idx, row.is_totals).is_some())
+                .count();
+            assert_eq!(fill_lines.len(), expected_count);
+            assert!(fill_lines[0].starts_with("0.92 0.92 0.92 rg "));
+            if page.rows.last().is_some_and(|r| r.is_totals) {
+                assert!(fill_lines.last().unwrap().starts_with("0.92 0.92 0.92 rg "));
+            }
+            if page.rows.len() > 1 && !page.rows[1].is_totals {
+                assert!(fill_lines[1].starts_with("0.95 0.95 0.95 rg "));
+            }
+        }
     }
 }

@@ -188,14 +188,21 @@ four fixed tabular reports that open the operating system native print dialog
   (`-` for zero), and overall `Amount Due`. Sorted by name, with totals per
   size and for total amount due.
 
-Every page repeats the report title and column headings at the top. Every page
-footer shows the configured show name and dates (`MM/DD/YYYY`) on the left,
-the page number in `X/Y` format in the center, and the local generation
-timestamp (`MM/DD/YYYY h:mm AM/PM`) on the right. Long values wrap within their
-column width so all text stays visible. If a report has zero matching records,
-the application shows an informational dialog instead of opening the print
-dialog. If printing fails, the application shows an error alert and keeps the
-active database open.
+Every page repeats the report title and column headers at the top. Data rows
+alternate between unshaded and `#f2f2f2` shaded backgrounds. This pattern
+resets on each page, so the first data row is unshaded. Both the column header
+band on each page and the final totals row use a `#ebebeb` shaded background
+with bold text. Long cell values wrap within their column widths so all text
+stays visible. Each page footer shows three items:
+
+- Left: the configured show name and dates (`MM/DD/YYYY` or
+  `MM/DD/YYYY - MM/DD/YYYY`).
+- Center: the page number in `X/Y` format.
+- Right: the local generation timestamp (`MM/DD/YYYY h:mm AM/PM`).
+
+If a report has zero matching records, the application shows an informational
+dialog instead of opening the print dialog. If printing fails, the application
+shows an error alert and keeps the active database open.
 
 The Add/Edit Person dialog lets you add or update a person, their contact
 information, their items (vehicles, vendor booths, and t-shirt orders), and
