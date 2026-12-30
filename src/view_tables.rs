@@ -4,7 +4,7 @@
 use std::cmp::Ordering;
 use std::collections::BTreeSet;
 
-use crate::people_table::{SortDirection, format_due_usd};
+use crate::people_table::{SortDirection, cmp_text_ci, format_due_usd};
 use crate::person_form::format_phone_dashes;
 use crate::registration::{PersonRegistration, TShirtSize};
 
@@ -30,9 +30,7 @@ pub fn parse_year_bound(raw: &str) -> Option<i64> {
 }
 
 fn cmp_alpha_ci(a: &str, b: &str) -> Ordering {
-    a.to_ascii_lowercase()
-        .cmp(&b.to_ascii_lowercase())
-        .then_with(|| a.cmp(b))
+    cmp_text_ci(a, b).then_with(|| a.cmp(b))
 }
 
 fn format_filter_summary(parts: &[(&str, String)]) -> Option<String> {
@@ -599,9 +597,8 @@ fn compare_name_then_id(
     b_first: &str,
     b_id: i64,
 ) -> Ordering {
-    a_last
-        .cmp(b_last)
-        .then_with(|| a_first.cmp(b_first))
+    cmp_text_ci(a_last, b_last)
+        .then_with(|| cmp_text_ci(a_first, b_first))
         .then_with(|| a_id.cmp(&b_id))
 }
 
@@ -743,14 +740,12 @@ fn compare_owner_rows(
     b: &OwnerRowData,
 ) -> Ordering {
     let primary = match column {
-        OwnersSortColumn::Name => a
-            .last_name
-            .cmp(&b.last_name)
-            .then_with(|| a.first_name.cmp(&b.first_name)),
+        OwnersSortColumn::Name => cmp_text_ci(&a.last_name, &b.last_name)
+            .then_with(|| cmp_text_ci(&a.first_name, &b.first_name)),
         // Club members appear first on ascending sort.
         OwnersSortColumn::Member => b.is_club_member.cmp(&a.is_club_member),
-        OwnersSortColumn::Phone => a.phone_text.cmp(&b.phone_text),
-        OwnersSortColumn::Email => a.email_text.cmp(&b.email_text),
+        OwnersSortColumn::Phone => cmp_text_ci(&a.phone_text, &b.phone_text),
+        OwnersSortColumn::Email => cmp_text_ci(&a.email_text, &b.email_text),
         OwnersSortColumn::VehicleNumbers => a.car_numbers.cmp(&b.car_numbers),
         OwnersSortColumn::AmtDue => a.due_cents.cmp(&b.due_cents),
     };
@@ -1033,15 +1028,13 @@ fn compare_vehicle_rows(
         // Featured vehicles appear first on ascending sort.
         VehiclesSortColumn::Featured => b.is_featured.cmp(&a.is_featured),
         VehiclesSortColumn::Year => a.year.cmp(&b.year),
-        VehiclesSortColumn::Make => a.make.cmp(&b.make),
-        VehiclesSortColumn::Model => a.model.cmp(&b.model),
-        VehiclesSortColumn::Name => a
-            .last_name
-            .cmp(&b.last_name)
-            .then_with(|| a.first_name.cmp(&b.first_name)),
+        VehiclesSortColumn::Make => cmp_text_ci(&a.make, &b.make),
+        VehiclesSortColumn::Model => cmp_text_ci(&a.model, &b.model),
+        VehiclesSortColumn::Name => cmp_text_ci(&a.last_name, &b.last_name)
+            .then_with(|| cmp_text_ci(&a.first_name, &b.first_name)),
         // Club members appear first on ascending sort.
         VehiclesSortColumn::Member => b.is_club_member.cmp(&a.is_club_member),
-        VehiclesSortColumn::Phone => a.phone_text.cmp(&b.phone_text),
+        VehiclesSortColumn::Phone => cmp_text_ci(&a.phone_text, &b.phone_text),
     };
     compare_direction(primary, direction)
         .then_with(|| a.car_number.cmp(&b.car_number))
@@ -1322,14 +1315,12 @@ fn compare_vendor_rows(
     b: &VendorRowData,
 ) -> Ordering {
     let primary = match column {
-        VendorsSortColumn::Name => a
-            .last_name
-            .cmp(&b.last_name)
-            .then_with(|| a.first_name.cmp(&b.first_name)),
-        VendorsSortColumn::Company => a.company_text.cmp(&b.company_text),
-        VendorsSortColumn::Phone => a.phone_text.cmp(&b.phone_text),
+        VendorsSortColumn::Name => cmp_text_ci(&a.last_name, &b.last_name)
+            .then_with(|| cmp_text_ci(&a.first_name, &b.first_name)),
+        VendorsSortColumn::Company => cmp_text_ci(&a.company_text, &b.company_text),
+        VendorsSortColumn::Phone => cmp_text_ci(&a.phone_text, &b.phone_text),
         VendorsSortColumn::Spaces => a.quantity.cmp(&b.quantity),
-        VendorsSortColumn::Description => a.description.cmp(&b.description),
+        VendorsSortColumn::Description => cmp_text_ci(&a.description, &b.description),
         VendorsSortColumn::AmtDue => a.due_cents.cmp(&b.due_cents),
     };
     compare_direction(primary, direction).then_with(|| {
@@ -1623,11 +1614,9 @@ fn compare_tshirt_rows(
     b: &TShirtRowData,
 ) -> Ordering {
     let primary = match column {
-        TShirtsSortColumn::Name => a
-            .last_name
-            .cmp(&b.last_name)
-            .then_with(|| a.first_name.cmp(&b.first_name)),
-        TShirtsSortColumn::Phone => a.phone_text.cmp(&b.phone_text),
+        TShirtsSortColumn::Name => cmp_text_ci(&a.last_name, &b.last_name)
+            .then_with(|| cmp_text_ci(&a.first_name, &b.first_name)),
+        TShirtsSortColumn::Phone => cmp_text_ci(&a.phone_text, &b.phone_text),
         TShirtsSortColumn::S => a.quantities[0].cmp(&b.quantities[0]),
         TShirtsSortColumn::M => a.quantities[1].cmp(&b.quantities[1]),
         TShirtsSortColumn::L => a.quantities[2].cmp(&b.quantities[2]),
@@ -2353,5 +2342,268 @@ mod tests {
         vendors.refresh();
         assert!(vendors.rows().is_empty());
         assert_eq!(vendors.empty_message(), NO_MATCHING_RECORDS);
+    }
+
+    #[test]
+    fn text_columns_sort_unicode_case_insensitively_across_all_view_tables() {
+        let regs = vec![
+            PersonRegistration {
+                person: person(6, "Zoe", "françois", false, None, Some("zoe@example.com")),
+                vehicles: vec![Vehicle {
+                    id: 60,
+                    person_id: 6,
+                    car_number: 6,
+                    year: 1970,
+                    make: "ford".to_string(),
+                    model: "mustang".to_string(),
+                    is_featured: false,
+                }],
+                vendor_booths: vec![VendorBooth {
+                    id: 600,
+                    person_id: 6,
+                    quantity: 1,
+                    company_name: Some("zeta".to_string()),
+                    description: "wraps".to_string(),
+                }],
+                tshirt_orders: vec![TShirtOrder {
+                    person_id: 6,
+                    size: TShirtSize::M,
+                    quantity: 1,
+                }],
+                fees_due_cents: 0,
+                refund_due_cents: 0,
+            },
+            PersonRegistration {
+                person: person(3, "bob", "Adams", false, None, Some("Bob@example.com")),
+                vehicles: vec![Vehicle {
+                    id: 30,
+                    person_id: 3,
+                    car_number: 3,
+                    year: 1970,
+                    make: "CHEVY".to_string(),
+                    model: "CAMARO".to_string(),
+                    is_featured: false,
+                }],
+                vendor_booths: vec![VendorBooth {
+                    id: 300,
+                    person_id: 3,
+                    quantity: 1,
+                    company_name: Some("Alpha".to_string()),
+                    description: "parts".to_string(),
+                }],
+                tshirt_orders: vec![TShirtOrder {
+                    person_id: 3,
+                    size: TShirtSize::M,
+                    quantity: 1,
+                }],
+                fees_due_cents: 0,
+                refund_due_cents: 0,
+            },
+            PersonRegistration {
+                person: person(5, "zack", "élodie", false, None, Some("école@example.com")),
+                vehicles: vec![Vehicle {
+                    id: 50,
+                    person_id: 5,
+                    car_number: 5,
+                    year: 1970,
+                    make: "Élan".to_string(),
+                    model: "épice".to_string(),
+                    is_featured: false,
+                }],
+                vendor_booths: vec![VendorBooth {
+                    id: 500,
+                    person_id: 5,
+                    quantity: 1,
+                    company_name: Some("écho".to_string()),
+                    description: "Édition".to_string(),
+                }],
+                tshirt_orders: vec![TShirtOrder {
+                    person_id: 5,
+                    size: TShirtSize::M,
+                    quantity: 1,
+                }],
+                fees_due_cents: 0,
+                refund_due_cents: 0,
+            },
+            PersonRegistration {
+                person: person(2, "Bob", "Adams", false, None, Some("alpha@example.com")),
+                vehicles: vec![Vehicle {
+                    id: 20,
+                    person_id: 2,
+                    car_number: 2,
+                    year: 1970,
+                    make: "chevy".to_string(),
+                    model: "bel air".to_string(),
+                    is_featured: false,
+                }],
+                vendor_booths: vec![VendorBooth {
+                    id: 200,
+                    person_id: 2,
+                    quantity: 1,
+                    company_name: Some("alpha".to_string()),
+                    description: "Parts".to_string(),
+                }],
+                tshirt_orders: vec![TShirtOrder {
+                    person_id: 2,
+                    size: TShirtSize::M,
+                    quantity: 1,
+                }],
+                fees_due_cents: 0,
+                refund_due_cents: 0,
+            },
+            PersonRegistration {
+                person: person(1, "Alice", "adams", false, None, Some("Émile@example.com")),
+                vehicles: vec![Vehicle {
+                    id: 10,
+                    person_id: 1,
+                    car_number: 1,
+                    year: 1970,
+                    make: "audi".to_string(),
+                    model: "élan".to_string(),
+                    is_featured: false,
+                }],
+                vendor_booths: vec![VendorBooth {
+                    id: 100,
+                    person_id: 1,
+                    quantity: 1,
+                    company_name: Some("Élite".to_string()),
+                    description: "audio".to_string(),
+                }],
+                tshirt_orders: vec![TShirtOrder {
+                    person_id: 1,
+                    size: TShirtSize::M,
+                    quantity: 1,
+                }],
+                fees_due_cents: 0,
+                refund_due_cents: 0,
+            },
+            PersonRegistration {
+                person: person(
+                    4,
+                    "Anna",
+                    "Élodie",
+                    false,
+                    None,
+                    Some("charlie@example.com"),
+                ),
+                vehicles: vec![Vehicle {
+                    id: 40,
+                    person_id: 4,
+                    car_number: 4,
+                    year: 1970,
+                    make: "Dodge".to_string(),
+                    model: "charger".to_string(),
+                    is_featured: false,
+                }],
+                vendor_booths: vec![VendorBooth {
+                    id: 400,
+                    person_id: 4,
+                    quantity: 1,
+                    company_name: Some("beta".to_string()),
+                    description: "decals".to_string(),
+                }],
+                tshirt_orders: vec![TShirtOrder {
+                    person_id: 4,
+                    size: TShirtSize::M,
+                    quantity: 1,
+                }],
+                fees_due_cents: 0,
+                refund_due_cents: 0,
+            },
+        ];
+
+        let mut owners = OwnersTableState::default();
+        owners.set_rows(OwnerRowData::from_registrations(&regs));
+        assert_eq!(
+            owners
+                .rows()
+                .iter()
+                .map(|r| r.person_id)
+                .collect::<Vec<_>>(),
+            vec![1, 2, 3, 6, 4, 5]
+        );
+        owners.click_header(OwnersSortColumn::Email);
+        assert_eq!(
+            owners
+                .rows()
+                .iter()
+                .map(|r| r.person_id)
+                .collect::<Vec<_>>(),
+            vec![2, 3, 4, 6, 5, 1]
+        );
+
+        let mut vehicles = VehiclesTableState::default();
+        vehicles.set_rows(VehicleRowData::from_registrations(&regs));
+        vehicles.click_header(VehiclesSortColumn::Name);
+        assert_eq!(
+            vehicles
+                .rows()
+                .iter()
+                .map(|r| r.car_number)
+                .collect::<Vec<_>>(),
+            vec![1, 2, 3, 6, 4, 5]
+        );
+        vehicles.click_header(VehiclesSortColumn::Make);
+        assert_eq!(
+            vehicles
+                .rows()
+                .iter()
+                .map(|r| r.car_number)
+                .collect::<Vec<_>>(),
+            vec![1, 2, 3, 4, 6, 5]
+        );
+        vehicles.click_header(VehiclesSortColumn::Model);
+        assert_eq!(
+            vehicles
+                .rows()
+                .iter()
+                .map(|r| r.car_number)
+                .collect::<Vec<_>>(),
+            vec![2, 3, 4, 6, 1, 5]
+        );
+
+        let mut vendors = VendorsTableState::default();
+        vendors.set_rows(VendorRowData::from_registrations(&regs));
+        assert_eq!(
+            vendors
+                .rows()
+                .iter()
+                .map(|r| r.booth_id)
+                .collect::<Vec<_>>(),
+            vec![100, 200, 300, 600, 400, 500]
+        );
+        vendors.click_header(VendorsSortColumn::Company);
+        assert_eq!(
+            vendors
+                .rows()
+                .iter()
+                .map(|r| r.booth_id)
+                .collect::<Vec<_>>(),
+            vec![200, 300, 400, 600, 500, 100]
+        );
+        vendors.click_header(VendorsSortColumn::Description);
+        assert_eq!(
+            vendors
+                .rows()
+                .iter()
+                .map(|r| r.booth_id)
+                .collect::<Vec<_>>(),
+            vec![100, 400, 200, 300, 600, 500]
+        );
+
+        let mut shirts = TShirtsTableState::default();
+        shirts.set_rows(TShirtRowData::from_registrations(&regs));
+        assert_eq!(
+            shirts
+                .rows()
+                .iter()
+                .map(|r| r.person_id)
+                .collect::<Vec<_>>(),
+            vec![1, 2, 3, 6, 4, 5]
+        );
+
+        // cmp_alpha_ci sorts Unicode case-insensitively and breaks case-only ties deterministically.
+        assert_eq!(cmp_alpha_ci("élan", "Élan"), Ordering::Greater);
+        assert_eq!(cmp_alpha_ci("ford", "Élan"), Ordering::Less);
     }
 }

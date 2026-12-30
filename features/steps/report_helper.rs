@@ -412,6 +412,13 @@ pub fn run_pagination_proptest() -> Vec<String> {
     failures
 }
 
+fn ci_name_le(a: &str, b: &str) -> bool {
+    let (a_last, a_first) = a.split_once(", ").unwrap_or((a, ""));
+    let (b_last, b_first) = b.split_once(", ").unwrap_or((b, ""));
+    (a_last.to_lowercase(), a_first.to_lowercase())
+        <= (b_last.to_lowercase(), b_first.to_lowercase())
+}
+
 pub fn run_report_kind_proptest(kind: ReportKind) -> Vec<String> {
     let mut runner = TestRunner::default();
     let strategy = (0..12usize).prop_flat_map(|n| (0..n).map(arb_person_reg).collect::<Vec<_>>());
@@ -434,7 +441,7 @@ pub fn run_report_kind_proptest(kind: ReportKind) -> Vec<String> {
                     let t = maybe_table.unwrap();
                     prop_assert_eq!(t.rows.len(), expected_owners);
                     for pair in t.rows.windows(2) {
-                        prop_assert!(pair[0][0] <= pair[1][0]);
+                        prop_assert!(ci_name_le(&pair[0][0], &pair[1][0]));
                     }
                     let total_v: usize = regs.iter().map(|r| r.vehicles.len()).sum();
                     prop_assert_eq!(&t.totals_row[0], &format!("Total ({expected_owners})"));
@@ -487,6 +494,9 @@ pub fn run_report_kind_proptest(kind: ReportKind) -> Vec<String> {
                 } else {
                     let t = maybe_table.unwrap();
                     prop_assert_eq!(t.rows.len(), expected_b);
+                    for pair in t.rows.windows(2) {
+                        prop_assert!(ci_name_le(&pair[0][0], &pair[1][0]));
+                    }
                     let expected_spaces: i128 = regs
                         .iter()
                         .flat_map(|r| r.vendor_booths.iter())
@@ -513,7 +523,7 @@ pub fn run_report_kind_proptest(kind: ReportKind) -> Vec<String> {
                     let t = maybe_table.unwrap();
                     prop_assert_eq!(t.rows.len(), expected_p);
                     for pair in t.rows.windows(2) {
-                        prop_assert!(pair[0][0] <= pair[1][0]);
+                        prop_assert!(ci_name_le(&pair[0][0], &pair[1][0]));
                     }
                     let mut size_totals = [0_i128; 6];
                     for r in &regs {

@@ -97,6 +97,8 @@ pub mod storage_overwrite_rand;
 pub mod submit_bad_items;
 pub mod submit_bad_people;
 pub mod submit_bad_vehicles;
+pub mod text_sort_ci_check;
+pub mod text_sort_ci_prop;
 pub mod the_cargo_configuration_is_evaluated;
 pub mod the_ci_workflow_evaluates_the_aggregate_prerequisite_status;
 pub mod the_ci_workflow_event_dispatcher_evaluates_the_dispatch_event;

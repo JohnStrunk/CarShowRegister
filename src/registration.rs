@@ -5,6 +5,7 @@ use std::str::FromStr;
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
 
 use crate::date_util::CalendarDate;
+use crate::people_table::cmp_text_ci;
 use crate::storage::{ShowDatabase, StorageError};
 
 /// Supported t-shirt sizes in canonical order.
@@ -1254,15 +1255,23 @@ pub fn get_person(
     read_person_registration_conn(db.connection(), person_id)
 }
 
-/// Lists all person registrations ordered by last name, first name, and id.
+/// Lists all person registrations ordered case-insensitively (Unicode) by last name,
+/// first name, and id.
 pub fn list_people(db: &ShowDatabase) -> Result<Vec<PersonRegistration>, RegistrationError> {
-    let mut stmt = db
-        .connection()
-        .prepare("SELECT id FROM people ORDER BY last_name, first_name, id;")?;
+    let mut stmt = db.connection().prepare("SELECT id FROM people;")?;
     let ids: Vec<i64> = stmt
         .query_map([], |row| row.get(0))?
         .collect::<Result<Vec<_>, _>>()?;
-    ids.into_iter().map(|id| get_person(db, id)).collect()
+    let mut people = ids
+        .into_iter()
+        .map(|id| get_person(db, id))
+        .collect::<Result<Vec<_>, _>>()?;
+    people.sort_by(|a, b| {
+        cmp_text_ci(&a.person.last_name, &b.person.last_name)
+            .then_with(|| cmp_text_ci(&a.person.first_name, &b.person.first_name))
+            .then_with(|| a.person.id.cmp(&b.person.id))
+    });
+    Ok(people)
 }
 
 /// Updates a person's personal, contact, and membership fields.
@@ -2116,5 +2125,51 @@ mod tests {
             create_person(&mut db, &bad_phone_with_email, &one_shirt),
             Err(RegistrationError::InvalidPhone(_))
         ));
+    }
+
+    #[test]
+    fn list_people_sorts_unicode_case_insensitively_with_id_tie_breaker() {
+        let dir = TempDir::new().expect("temp dir");
+        let mut db = ShowDatabase::create_new(&dir.path().join("list-ci.sqlite")).expect("db");
+        let items = InitialItems {
+            tshirt_orders: vec![TShirtOrderInput {
+                size: TShirtSize::M,
+                quantity: 1,
+            }],
+            ..InitialItems::default()
+        };
+        let mut ids = Vec::new();
+        for (first, last) in [
+            ("Zoe", "françois"),
+            ("Bob", "Adams"),
+            ("bob", "Adams"),
+            ("Alice", "adams"),
+            ("zack", "élodie"),
+            ("Anna", "Élodie"),
+            ("Carl", "äcker"),
+            ("Ben", "Äcker"),
+        ] {
+            let mut input = sample_person(false);
+            input.first_name = first.to_string();
+            input.last_name = last.to_string();
+            ids.push(
+                create_person(&mut db, &input, &items)
+                    .expect("create")
+                    .person
+                    .id,
+            );
+        }
+
+        let ordered: Vec<i64> = list_people(&db)
+            .expect("list_people")
+            .into_iter()
+            .map(|r| r.person.id)
+            .collect();
+        assert_eq!(
+            ordered,
+            vec![
+                ids[3], ids[1], ids[2], ids[0], ids[7], ids[6], ids[5], ids[4]
+            ]
+        );
     }
 }

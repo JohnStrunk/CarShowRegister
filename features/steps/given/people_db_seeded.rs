@@ -47,7 +47,7 @@ fn people_db_seeded(app: &mut AppWorld) {
     prices.tshirt_prices.insert(TShirtSize::L, 2200);
     update_show_prices(&mut db, &prices).expect("failed to seed show prices");
 
-    // ID 1: smith, Alice (member, lowercase last name for case-sensitive sort check)
+    // ID 1: smith, Alice (member, lowercase last name for case-insensitive sort check)
     // 1 car -> owed $15.00, paid $15.00, due $0.00
     let p1 = create_person(
         &mut db,
@@ -132,7 +132,7 @@ fn people_db_seeded(app: &mut AppWorld) {
     .expect("create p4");
     set_fees_paid(&mut db, p4.person.id, 7500).expect("paid p4");
 
-    // ID 5: Zebra, Zack (non-member, uppercase 'Z' < lowercase 's', multi-digit shirts)
+    // ID 5: Zebra, Zack (non-member, 'smith' < 'Zebra' case-insensitively, multi-digit shirts)
     // 10M shirts ($200) -> owed $200.00, paid $200.00, due $0.00
     let p5 = create_person(
         &mut db,
