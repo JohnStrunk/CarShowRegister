@@ -7,16 +7,16 @@ Feature: While the "People" tab is selected, when the organizer clicks a column 
   I want to sort the People table by clicking column headers
   So that I can quickly find people by name, membership, item count, or balance
 
-  Scenario: Default sort is case-sensitive Name ascending with ID tie-breaker
+  Scenario: Default sort is case-insensitive Name ascending with ID tie-breaker
     Given a valid show database with sample registered people exists
     And the Car Show Register application is initialized
     When the organizer selects "Open..." and confirms that database file
     And the organizer requests switching to tab index 1
     Then the People sort indicator shall be column "Name" ascending
-    And the People table row IDs shall be "2,4,3,5,1"
+    And the People table row IDs shall be "2,4,3,1,5"
     When the organizer clicks the People column header "Name"
     Then the People sort indicator shall be column "Name" descending
-    And the People table row IDs shall be "1,5,3,2,4"
+    And the People table row IDs shall be "5,1,3,2,4"
 
   Scenario: Member sorts club members first by default and toggles to non-members first
     Given a valid show database with sample registered people exists
@@ -40,7 +40,7 @@ Feature: While the "People" tab is selected, when the organizer clicks a column 
     And the People table row IDs shall be "5,4,3,1,2"
     When the organizer clicks the People column header "Booths"
     Then the People sort indicator shall be column "Booths" ascending
-    And the People table row IDs shall be "3,5,1,4,2"
+    And the People table row IDs shall be "3,1,5,4,2"
     When the organizer clicks the People column header "Shirts"
     Then the People sort indicator shall be column "Shirts" ascending
     And the People table row IDs shall be "4,1,3,2,5"
@@ -52,10 +52,10 @@ Feature: While the "People" tab is selected, when the organizer clicks a column 
     And the People table row IDs shall be "1,3,4,2,5"
     When the organizer clicks the People column header "Due"
     Then the People sort indicator shall be column "Due" ascending
-    And the People table row IDs shall be "3,4,5,1,2"
+    And the People table row IDs shall be "3,4,1,5,2"
     When the organizer clicks the People column header "Due"
     Then the People sort indicator shall be column "Due" descending
-    And the People table row IDs shall be "2,4,5,1,3"
+    And the People table row IDs shall be "2,4,1,5,3"
 
   Scenario: Property check for People table sorting across random inputs
     When random people tables are sorted across all columns

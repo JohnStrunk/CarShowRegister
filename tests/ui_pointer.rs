@@ -595,16 +595,16 @@ fn run_people_tab_pointer_checks() {
             .collect()
     };
 
-    // Default sort: case-sensitive Name ascending ('Zebra' < 'smith').
+    // Default sort: case-insensitive Name ascending ('smith' < 'Zebra').
     assert_eq!(window.get_people_sort_column(), 0);
     assert!(window.get_people_sort_ascending());
-    assert_eq!(row_ids(&window), vec!["2", "1"]);
+    assert_eq!(row_ids(&window), vec!["1", "2"]);
 
     // Click Name header via pointer -> descending.
     pointer_click(&window, "Name");
     assert_eq!(window.get_people_sort_column(), 0);
     assert!(!window.get_people_sort_ascending());
-    assert_eq!(row_ids(&window), vec!["1", "2"]);
+    assert_eq!(row_ids(&window), vec!["2", "1"]);
 
     // Click Member header -> club members first (id 1 then id 2).
     pointer_click(&window, "Member");
@@ -654,7 +654,7 @@ fn run_people_tab_pointer_checks() {
     pointer_click(&window, "People");
     assert_eq!(window.get_people_sort_column(), 0);
     assert!(window.get_people_sort_ascending());
-    assert_eq!(row_ids(&window), vec!["2", "1"]);
+    assert_eq!(row_ids(&window), vec!["1", "2"]);
 
     // Resizing keeps all 8 column headers and People rows inside the window width.
     let resized = slint::LogicalSize::new(1200.0, 720.0);

@@ -169,6 +169,7 @@ pub mod status_bar_path;
 pub mod strict_tables_exist;
 pub mod tab_selected;
 pub mod text_input_scrolls;
+pub mod text_sort_ci_ok;
 pub mod the_cargo_global_minimum_publish_age_shall_be_age;
 pub mod the_cargo_resolver_incompatible_publish_age_policy_shall_be_policy;
 pub mod the_ci_workflow_shall_execute_the_successful_ci_job;

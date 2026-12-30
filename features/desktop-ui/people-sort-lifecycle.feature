@@ -15,14 +15,14 @@ Feature: While the same show database remains open, the desktop-ui shall retain 
     And the organizer clicks the People column header "Due"
     And the organizer clicks the People column header "Due"
     Then the People sort indicator shall be column "Due" descending
-    And the People table row IDs shall be "2,4,5,1,3"
+    And the People table row IDs shall be "2,4,1,5,3"
     When the organizer requests switching to tab index 0
     And the organizer requests switching to tab index 1
     Then the People sort indicator shall be column "Due" descending
-    And the People table row IDs shall be "2,4,5,1,3"
+    And the People table row IDs shall be "2,4,1,5,3"
     When the organizer requests switching to tab index 0
     And the organizer selects "Close Database"
     And the organizer selects "Open..." and confirms that database file
     And the organizer requests switching to tab index 1
     Then the People sort indicator shall be column "Name" ascending
-    And the People table row IDs shall be "2,4,3,5,1"
+    And the People table row IDs shall be "2,4,3,1,5"

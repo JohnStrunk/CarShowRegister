@@ -128,7 +128,9 @@ The `People` tab applies these rules:
 - When you click an inactive column header, the table sorts by that column
   in ascending order. When you click the active column header, the table
   toggles between ascending (`▲`) and descending (`▼`) order.
-- `Name` sorts case-sensitively by last name, then first name.
+- `Name` sorts case-insensitively (Unicode) by last name, then first name;
+  names that differ only in letter case fall through to the next field or
+  tie-breaker.
 - `Member` sorts club members first on ascending sort.
 - Numeric and monetary columns sort numerically, including negative
   overpayment balances in `Due`.
@@ -182,6 +184,9 @@ All four view tables share these sorting, filtering, and layout rules:
 - Clicking an inactive column header sorts that column ascending (`▲`).
 - Clicking the active column header toggles between ascending (`▲`) and
   descending (`▼`).
+- All text columns (`Name`, `Email`, `Make`, `Model`, `Company`, and
+  `Description`) sort case-insensitively (Unicode). Values that differ only in
+  letter case fall through to the next field or tie-breaker.
 - Boolean columns sort `true` first on ascending sort.
 - `Owners` and `Shirts` break ties by `Name` ascending, then person ID
   ascending. `Vehicles` breaks ties by `Car Number` ascending, then vehicle

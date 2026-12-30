@@ -217,6 +217,14 @@ impl PersonRowData {
     }
 }
 
+/// Compares two text strings case-insensitively using Unicode lowercase folding.
+///
+/// Strings that differ only in letter case compare as `Ordering::Equal` so the
+/// caller's next field or tie-breaker determines the order.
+pub fn cmp_text_ci(a: &str, b: &str) -> Ordering {
+    a.to_lowercase().cmp(&b.to_lowercase())
+}
+
 fn compare_rows(
     column: PeopleSortColumn,
     direction: SortDirection,
@@ -224,10 +232,8 @@ fn compare_rows(
     b: &PersonRowData,
 ) -> Ordering {
     let primary = match column {
-        PeopleSortColumn::Name => a
-            .last_name
-            .cmp(&b.last_name)
-            .then_with(|| a.first_name.cmp(&b.first_name)),
+        PeopleSortColumn::Name => cmp_text_ci(&a.last_name, &b.last_name)
+            .then_with(|| cmp_text_ci(&a.first_name, &b.first_name)),
         // Club members appear first on ascending sort.
         PeopleSortColumn::Member => b.is_club_member.cmp(&a.is_club_member),
         PeopleSortColumn::Cars => a.car_count.cmp(&b.car_count),
@@ -244,8 +250,8 @@ fn compare_rows(
     };
 
     directed
-        .then_with(|| a.last_name.cmp(&b.last_name))
-        .then_with(|| a.first_name.cmp(&b.first_name))
+        .then_with(|| cmp_text_ci(&a.last_name, &b.last_name))
+        .then_with(|| cmp_text_ci(&a.first_name, &b.first_name))
         .then_with(|| a.id.cmp(&b.id))
 }
 
@@ -449,7 +455,7 @@ mod tests {
     }
 
     #[test]
-    fn sorting_all_columns_case_sensitivity_members_first_and_reset() {
+    fn sorting_all_columns_case_insensitive_members_first_and_reset() {
         let sample = vec![
             row(1, ("Alice", "smith"), true, (1, 0, 0), (1500, 1500)),
             row(2, ("Bob", "Adams"), false, (2, 3, 3), (26200, 10000)),
@@ -463,12 +469,12 @@ mod tests {
         assert_eq!(state.sort_direction(), SortDirection::Ascending);
         state.set_rows(sample);
 
-        // Case-sensitive Name asc ('Zebra' < 'smith'), tie-break by ID.
-        assert_eq!(ids(&state), vec![2, 4, 3, 5, 1]);
+        // Case-insensitive Name asc ('smith' < 'Zebra'), tie-break by ID.
+        assert_eq!(ids(&state), vec![2, 4, 3, 1, 5]);
 
         state.click_header(PeopleSortColumn::Name);
         assert_eq!(state.sort_direction(), SortDirection::Descending);
-        assert_eq!(ids(&state), vec![1, 5, 3, 2, 4]);
+        assert_eq!(ids(&state), vec![5, 1, 3, 2, 4]);
 
         // Club members first on Member ascending.
         state.click_header(PeopleSortColumn::Member);
@@ -482,7 +488,7 @@ mod tests {
         state.click_header(PeopleSortColumn::Cars);
         assert_eq!(ids(&state), vec![5, 4, 3, 1, 2]);
         state.click_header(PeopleSortColumn::Booths);
-        assert_eq!(ids(&state), vec![3, 5, 1, 4, 2]);
+        assert_eq!(ids(&state), vec![3, 1, 5, 4, 2]);
         state.click_header(PeopleSortColumn::TShirts);
         assert_eq!(ids(&state), vec![4, 1, 3, 2, 5]);
         state.click_header(PeopleSortColumn::Owed);
@@ -490,15 +496,38 @@ mod tests {
         state.click_header(PeopleSortColumn::Paid);
         assert_eq!(ids(&state), vec![1, 3, 4, 2, 5]);
         state.click_header(PeopleSortColumn::Due);
-        assert_eq!(ids(&state), vec![3, 4, 5, 1, 2]);
+        assert_eq!(ids(&state), vec![3, 4, 1, 5, 2]);
         state.click_header(PeopleSortColumn::Due);
-        assert_eq!(ids(&state), vec![2, 4, 5, 1, 3]);
+        assert_eq!(ids(&state), vec![2, 4, 1, 5, 3]);
 
         // Reset clears rows and returns to Name ascending.
         state.reset();
         assert!(state.rows().is_empty());
         assert_eq!(state.sort_column(), PeopleSortColumn::Name);
         assert_eq!(state.sort_direction(), SortDirection::Ascending);
+    }
+
+    #[test]
+    fn sorting_case_only_ties_and_unicode_case_folding() {
+        let sample = vec![
+            row(6, ("Zoe", "françois"), false, (0, 0, 1), (0, 0)),
+            row(3, ("bob", "Adams"), false, (0, 0, 1), (0, 0)),
+            row(5, ("zack", "élodie"), false, (0, 0, 1), (0, 0)),
+            row(2, ("Bob", "Adams"), false, (0, 0, 1), (0, 0)),
+            row(1, ("Alice", "adams"), false, (0, 0, 1), (0, 0)),
+            row(4, ("Anna", "Élodie"), false, (0, 0, 1), (0, 0)),
+            row(7, ("Carl", "äcker"), false, (0, 0, 1), (0, 0)),
+            row(8, ("Ben", "Äcker"), false, (0, 0, 1), (0, 0)),
+        ];
+
+        let mut state = PeopleTableState::default();
+        state.set_rows(sample);
+        // "adams, Alice" < "Adams, Bob" == "Adams, bob" (ID 2 < 3)
+        // < "françois, Zoe" < "Äcker, Ben" < "äcker, Carl" < "Élodie, Anna" < "élodie, zack"
+        assert_eq!(ids(&state), vec![1, 2, 3, 6, 8, 7, 4, 5]);
+
+        state.click_header(PeopleSortColumn::Name);
+        assert_eq!(ids(&state), vec![5, 4, 7, 8, 6, 2, 3, 1]);
     }
 
     #[test]

@@ -6,7 +6,8 @@ use proptest::test_runner::{Config, TestRunner};
 use rstest_bdd_macros::when;
 
 use car_show_register::people_table::{
-    PeopleSortColumn, PeopleTableState, PersonRowData, SortDirection, format_due_usd, format_usd,
+    PeopleSortColumn, PeopleTableState, PersonRowData, SortDirection, cmp_text_ci, format_due_usd,
+    format_usd,
 };
 
 use crate::steps::app_world::AppWorld;
@@ -43,10 +44,8 @@ fn make_row(
 
 fn primary_cmp(col: PeopleSortColumn, a: &PersonRowData, b: &PersonRowData) -> Ordering {
     match col {
-        PeopleSortColumn::Name => a
-            .last_name
-            .cmp(&b.last_name)
-            .then_with(|| a.first_name.cmp(&b.first_name)),
+        PeopleSortColumn::Name => cmp_text_ci(&a.last_name, &b.last_name)
+            .then_with(|| cmp_text_ci(&a.first_name, &b.first_name)),
         PeopleSortColumn::Member => b.is_club_member.cmp(&a.is_club_member),
         PeopleSortColumn::Cars => a.car_count.cmp(&b.car_count),
         PeopleSortColumn::Booths => a.booth_count.cmp(&b.booth_count),
@@ -131,8 +130,8 @@ fn people_prop_sort(app: &mut AppWorld) {
                         SortDirection::Descending => ord.reverse(),
                     };
                     let full = directed
-                        .then_with(|| a.last_name.cmp(&b.last_name))
-                        .then_with(|| a.first_name.cmp(&b.first_name))
+                        .then_with(|| cmp_text_ci(&a.last_name, &b.last_name))
+                        .then_with(|| cmp_text_ci(&a.first_name, &b.first_name))
                         .then_with(|| a.id.cmp(&b.id));
                     if full == Ordering::Greater {
                         app.prop_failures.push(format!(

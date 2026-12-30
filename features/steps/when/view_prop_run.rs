@@ -1,3 +1,5 @@
+use std::cmp::Ordering;
+
 use proptest::prelude::*;
 use proptest::strategy::ValueTree;
 use proptest::test_runner::{Config, TestRunner};
@@ -142,6 +144,56 @@ fn view_prop_run(app: &mut AppWorld) {
         o_state.set_rows(owner_rows);
         for col in OwnersSortColumn::ALL {
             o_state.click_header(col);
+            if o_state.sort_column() != col {
+                app.prop_failures
+                    .push("owners sort column mismatch".to_string());
+            }
+            if matches!(
+                col,
+                OwnersSortColumn::Name | OwnersSortColumn::Phone | OwnersSortColumn::Email
+            ) {
+                for pair in o_state.rows().windows(2) {
+                    let a = &pair[0];
+                    let b = &pair[1];
+                    let primary = match col {
+                        OwnersSortColumn::Name => a
+                            .last_name
+                            .to_lowercase()
+                            .cmp(&b.last_name.to_lowercase())
+                            .then_with(|| {
+                                a.first_name
+                                    .to_lowercase()
+                                    .cmp(&b.first_name.to_lowercase())
+                            }),
+                        OwnersSortColumn::Phone => a
+                            .phone_text
+                            .to_lowercase()
+                            .cmp(&b.phone_text.to_lowercase()),
+                        OwnersSortColumn::Email => a
+                            .email_text
+                            .to_lowercase()
+                            .cmp(&b.email_text.to_lowercase()),
+                        _ => unreachable!(),
+                    };
+                    let directed = if o_state.sort_direction() == SortDirection::Ascending {
+                        primary
+                    } else {
+                        primary.reverse()
+                    };
+                    let full = directed
+                        .then_with(|| a.last_name.to_lowercase().cmp(&b.last_name.to_lowercase()))
+                        .then_with(|| {
+                            a.first_name
+                                .to_lowercase()
+                                .cmp(&b.first_name.to_lowercase())
+                        })
+                        .then_with(|| a.person_id.cmp(&b.person_id));
+                    if full == Ordering::Greater {
+                        app.prop_failures
+                            .push(format!("owners text sort out of order on {col:?}"));
+                    }
+                }
+            }
             o_state.click_header(col);
             if o_state.sort_column() != col {
                 app.prop_failures
@@ -159,6 +211,56 @@ fn view_prop_run(app: &mut AppWorld) {
         v_state.set_rows(veh_rows);
         for col in VehiclesSortColumn::ALL {
             v_state.click_header(col);
+            if v_state.sort_column() != col {
+                app.prop_failures
+                    .push("vehicles sort column mismatch".to_string());
+            }
+            if matches!(
+                col,
+                VehiclesSortColumn::Make
+                    | VehiclesSortColumn::Model
+                    | VehiclesSortColumn::Name
+                    | VehiclesSortColumn::Phone
+            ) {
+                for pair in v_state.rows().windows(2) {
+                    let a = &pair[0];
+                    let b = &pair[1];
+                    let primary = match col {
+                        VehiclesSortColumn::Make => {
+                            a.make.to_lowercase().cmp(&b.make.to_lowercase())
+                        }
+                        VehiclesSortColumn::Model => {
+                            a.model.to_lowercase().cmp(&b.model.to_lowercase())
+                        }
+                        VehiclesSortColumn::Name => a
+                            .last_name
+                            .to_lowercase()
+                            .cmp(&b.last_name.to_lowercase())
+                            .then_with(|| {
+                                a.first_name
+                                    .to_lowercase()
+                                    .cmp(&b.first_name.to_lowercase())
+                            }),
+                        VehiclesSortColumn::Phone => a
+                            .phone_text
+                            .to_lowercase()
+                            .cmp(&b.phone_text.to_lowercase()),
+                        _ => unreachable!(),
+                    };
+                    let directed = if v_state.sort_direction() == SortDirection::Ascending {
+                        primary
+                    } else {
+                        primary.reverse()
+                    };
+                    let full = directed
+                        .then_with(|| a.car_number.cmp(&b.car_number))
+                        .then_with(|| a.vehicle_id.cmp(&b.vehicle_id));
+                    if full == Ordering::Greater {
+                        app.prop_failures
+                            .push(format!("vehicles text sort out of order on {col:?}"));
+                    }
+                }
+            }
             v_state.click_header(col);
             if v_state.sort_column() != col {
                 app.prop_failures
@@ -175,6 +277,63 @@ fn view_prop_run(app: &mut AppWorld) {
         b_state.set_rows(ven_rows);
         for col in VendorsSortColumn::ALL {
             b_state.click_header(col);
+            if b_state.sort_column() != col {
+                app.prop_failures
+                    .push("vendors sort column mismatch".to_string());
+            }
+            if matches!(
+                col,
+                VendorsSortColumn::Name
+                    | VendorsSortColumn::Company
+                    | VendorsSortColumn::Phone
+                    | VendorsSortColumn::Description
+            ) {
+                for pair in b_state.rows().windows(2) {
+                    let a = &pair[0];
+                    let b = &pair[1];
+                    let primary = match col {
+                        VendorsSortColumn::Name => a
+                            .last_name
+                            .to_lowercase()
+                            .cmp(&b.last_name.to_lowercase())
+                            .then_with(|| {
+                                a.first_name
+                                    .to_lowercase()
+                                    .cmp(&b.first_name.to_lowercase())
+                            }),
+                        VendorsSortColumn::Company => a
+                            .company_text
+                            .to_lowercase()
+                            .cmp(&b.company_text.to_lowercase()),
+                        VendorsSortColumn::Phone => a
+                            .phone_text
+                            .to_lowercase()
+                            .cmp(&b.phone_text.to_lowercase()),
+                        VendorsSortColumn::Description => a
+                            .description
+                            .to_lowercase()
+                            .cmp(&b.description.to_lowercase()),
+                        _ => unreachable!(),
+                    };
+                    let directed = if b_state.sort_direction() == SortDirection::Ascending {
+                        primary
+                    } else {
+                        primary.reverse()
+                    };
+                    let full = directed
+                        .then_with(|| a.last_name.to_lowercase().cmp(&b.last_name.to_lowercase()))
+                        .then_with(|| {
+                            a.first_name
+                                .to_lowercase()
+                                .cmp(&b.first_name.to_lowercase())
+                        })
+                        .then_with(|| a.booth_id.cmp(&b.booth_id));
+                    if full == Ordering::Greater {
+                        app.prop_failures
+                            .push(format!("vendors text sort out of order on {col:?}"));
+                    }
+                }
+            }
             b_state.click_header(col);
             if b_state.sort_column() != col {
                 app.prop_failures
@@ -217,6 +376,40 @@ fn view_prop_run(app: &mut AppWorld) {
             if t_state.sort_direction() != SortDirection::Ascending {
                 app.prop_failures
                     .push("tshirts new column not ascending".to_string());
+            }
+            if matches!(col, TShirtsSortColumn::Name | TShirtsSortColumn::Phone) {
+                for pair in t_state.rows().windows(2) {
+                    let a = &pair[0];
+                    let b = &pair[1];
+                    let primary = match col {
+                        TShirtsSortColumn::Name => a
+                            .last_name
+                            .to_lowercase()
+                            .cmp(&b.last_name.to_lowercase())
+                            .then_with(|| {
+                                a.first_name
+                                    .to_lowercase()
+                                    .cmp(&b.first_name.to_lowercase())
+                            }),
+                        TShirtsSortColumn::Phone => a
+                            .phone_text
+                            .to_lowercase()
+                            .cmp(&b.phone_text.to_lowercase()),
+                        _ => unreachable!(),
+                    };
+                    let full = primary
+                        .then_with(|| a.last_name.to_lowercase().cmp(&b.last_name.to_lowercase()))
+                        .then_with(|| {
+                            a.first_name
+                                .to_lowercase()
+                                .cmp(&b.first_name.to_lowercase())
+                        })
+                        .then_with(|| a.person_id.cmp(&b.person_id));
+                    if full == Ordering::Greater {
+                        app.prop_failures
+                            .push(format!("tshirts text sort out of order on {col:?}"));
+                    }
+                }
             }
             t_state.click_header(col);
         }
