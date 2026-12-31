@@ -12,6 +12,10 @@
 - Car Show Register is cross-platform and also builds for Linux and macOS. CI
   builds release binaries for Windows and Linux and saves each binary as a
   workflow artifact (macOS CI builds are temporarily disabled).
+- Tagged releases validate the semantic version tag against `Cargo.toml`, build
+  versioned release binaries for all enabled platforms, and publish them with
+  SHA-256 checksums to a draft GitHub Release for manual review and final
+  publication.
 - It stores each car show locally as one SQLite file, called a show database.
 - [`SCHEMA.md`](SCHEMA.md) documents the show database schema and must stay up
   to date with every schema change. It includes an embedded Mermaid
@@ -46,9 +50,9 @@
   registration data from the active show database for the operating system
   native print dialog.
 - **`repo-infrastructure`**: Repository automation, continuous integration (CI)
-  workflows, cross-platform builds and binary artifact uploads, automated
-  dependency updates, verification pipelines, code-quality linters, and
-  merge-gate coordination.
+  workflows, cross-platform builds and binary artifact uploads, release
+  automation, automated dependency updates, verification pipelines,
+  code-quality linters, and merge-gate coordination.
 
 ## External Interfaces
 
@@ -64,8 +68,9 @@
   interface on Windows, Linux, and macOS. Car Show Register uses it to print
   formatted show reports.
 - **`github-actions`**: GitHub Actions event hooks (pull requests, branch
-  pushes, and workflow dispatches) and the GitHub Checks API. It reports job
-  conclusions and enforces merge gates for branch protection.
+  pushes, tag pushes, and workflow dispatches), the GitHub Checks API, and the
+  GitHub Releases API. It reports job conclusions, enforces merge gates for
+  branch protection, and creates draft releases with versioned binary assets.
 - **`renovate`**: Configuration interface for the Renovate bot. It automates
   dependency updates, pins digests, enforces release-age cooldowns, and
   rebases pull requests.

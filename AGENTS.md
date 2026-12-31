@@ -74,6 +74,11 @@ The development workflows are defined as skills in
 - **[`review-pr`](.agents/skills/review-pr/SKILL.md)** —
   Fetch a pull request, run `workflow-software-review` in PR mode, and
   format the review output. Use when asked to review a PR.
+- **[`create-release`](.agents/skills/create-release/SKILL.md)** —
+  Confirm release versions, align `Cargo.toml` through a pull request if
+  needed, tag `main`, draft user-focused release notes from merged pull
+  requests, and update the draft GitHub Release created by CI. Never publishes
+  the release.
 - **[`asd-ste100`](.agents/skills/asd-ste100/SKILL.md)** —
   Rewrite ambiguous English into ASD-STE100 Simplified Technical English.
   All English writing in this repository conforms to it. Vendored from
