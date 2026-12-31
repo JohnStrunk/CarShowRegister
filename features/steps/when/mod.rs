@@ -1,3 +1,4 @@
+pub mod about_click_ctl;
 pub mod cap_prop_run;
 pub mod cards_generate;
 pub mod cards_prop_pdf;
@@ -37,6 +38,7 @@ pub mod flt_toggle_icon;
 pub mod flt_toggle_multi;
 pub mod init_schema_db;
 pub mod insert_bad_rows;
+pub mod license_close;
 pub mod new_cancels_dialog;
 pub mod new_confirms_existing;
 pub mod new_confirms_target;

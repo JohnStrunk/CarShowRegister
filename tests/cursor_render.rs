@@ -67,6 +67,10 @@ impl SystemDialogs for StubDialogs {
     ) -> Result<car_show_register::print_backend::PrintOutcome, String> {
         Ok(car_show_register::print_backend::PrintOutcome::Printed)
     }
+
+    fn open_url(&self, _url: &str) -> Result<(), String> {
+        Ok(())
+    }
 }
 
 type SoftwarePlatformState = (Rc<MinimalSoftwareWindow>, Rc<Cell<Duration>>);
