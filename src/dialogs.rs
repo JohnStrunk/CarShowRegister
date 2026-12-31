@@ -8,6 +8,10 @@ use crate::reports::PaginatedReport;
 pub const SQLITE_FILTER_NAME: &str = "SQLite Databases";
 /// Allowed extensions for the primary SQLite database file filter.
 pub const SQLITE_FILTER_EXTENSIONS: &[&str] = &["sqlite"];
+/// Display name for the CSV file filter.
+pub const CSV_FILTER_NAME: &str = "CSV Files";
+/// Allowed extensions for the CSV file filter.
+pub const CSV_FILTER_EXTENSIONS: &[&str] = &["csv"];
 /// Display name for the fallback all-files filter.
 pub const ALL_FILES_FILTER_NAME: &str = "All Files";
 /// Allowed extensions for the fallback all-files filter.
@@ -47,6 +51,26 @@ pub fn database_file_filters() -> Vec<FileFilter> {
     ]
 }
 
+/// Returns the standard filters for CSV save dialogs.
+pub fn csv_file_filters() -> Vec<FileFilter> {
+    vec![
+        FileFilter {
+            name: CSV_FILTER_NAME.to_string(),
+            extensions: CSV_FILTER_EXTENSIONS
+                .iter()
+                .map(|ext| (*ext).to_string())
+                .collect(),
+        },
+        FileFilter {
+            name: ALL_FILES_FILTER_NAME.to_string(),
+            extensions: ALL_FILES_FILTER_EXTENSIONS
+                .iter()
+                .map(|ext| (*ext).to_string())
+                .collect(),
+        },
+    ]
+}
+
 /// Abstraction over native OS file dialogs, alerts, and report printing for testing.
 pub trait SystemDialogs {
     /// Opens a native single-file Open dialog with the provided filters.
@@ -54,6 +78,9 @@ pub trait SystemDialogs {
 
     /// Opens a native single-file Save dialog with the provided filters.
     fn save_sqlite_file(&self, filters: &[FileFilter]) -> Option<PathBuf>;
+
+    /// Opens a native single-file Save dialog for CSV export with a pre-filled filename.
+    fn save_csv_file(&self, filters: &[FileFilter], default_file_name: &str) -> Option<PathBuf>;
 
     /// Displays a native OS error alert with the given message.
     fn show_error(&self, message: &str);
@@ -81,6 +108,15 @@ impl SystemDialogs for NativeDialogs {
 
     fn save_sqlite_file(&self, filters: &[FileFilter]) -> Option<PathBuf> {
         let mut dialog = rfd::FileDialog::new();
+        for filter in filters {
+            let exts: Vec<&str> = filter.extensions.iter().map(String::as_str).collect();
+            dialog = dialog.add_filter(&filter.name, &exts);
+        }
+        dialog.save_file()
+    }
+
+    fn save_csv_file(&self, filters: &[FileFilter], default_file_name: &str) -> Option<PathBuf> {
+        let mut dialog = rfd::FileDialog::new().set_file_name(default_file_name);
         for filter in filters {
             let exts: Vec<&str> = filter.extensions.iter().map(String::as_str).collect();
             dialog = dialog.add_filter(&filter.name, &exts);

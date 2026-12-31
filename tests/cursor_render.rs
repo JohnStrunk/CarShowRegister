@@ -44,6 +44,14 @@ impl SystemDialogs for StubDialogs {
         None
     }
 
+    fn save_csv_file(
+        &self,
+        _filters: &[FileFilter],
+        _default_file_name: &str,
+    ) -> Option<std::path::PathBuf> {
+        None
+    }
+
     fn show_error(&self, _message: &str) {}
 
     fn print_report(
