@@ -98,6 +98,13 @@ export struct FilterOptionItem {
     selected: bool,
 }
 
+export struct ConflictFieldRow {
+    label: string,
+    existing_value: string,
+    imported_value: string,
+    differs: bool,
+}
+
 component FormTextInput inherits Rectangle {
     in-out property <string> text;
     in property <string> label;
@@ -1074,6 +1081,19 @@ export component AppWindow inherits Window {
     in property <string> import-export-tab-tooltip: "Import or export show data.";
     in property <string> export-vehicles-csv-label: "Export as CSV...";
     in property <string> export-vehicles-csv-tooltip: "Export all registered vehicles to a CSV file.";
+    in property <string> import-vehicles-csv-label: "Import from CSV...";
+    in property <string> import-vehicles-csv-tooltip: "Import registered vehicles from a CSV file.";
+
+    // CSV import conflict-resolution modal state.
+    in-out property <bool> import-conflict-visible: false;
+    in-out property <string> import-conflict-pass-label: "";
+    in-out property <string> import-conflict-title: "";
+    in-out property <string> import-conflict-subtitle: "";
+    in-out property <string> import-conflict-existing-label: "Existing Record";
+    in-out property <string> import-conflict-imported-label: "Imported CSV Record";
+    in-out property <int> import-conflict-candidate-index: 0;
+    in-out property <int> import-conflict-candidate-count: 1;
+    in-out property <[ConflictFieldRow]> import-conflict-fields: [];
 
     in property <string> print-button-label: "Print...";
     in property <string> print-owners-tooltip: "Print the Registered Owners report in the current order.";
@@ -1221,6 +1241,14 @@ export component AppWindow inherits Window {
     callback print-report-requested(index: int);
     callback print-cards-requested();
     callback export-vehicles-csv-requested();
+    callback import-vehicles-csv-requested();
+    callback import-conflict-prev-candidate();
+    callback import-conflict-next-candidate();
+    callback import-conflict-use-imported();
+    callback import-conflict-use-existing();
+    callback import-conflict-keep-both();
+    callback import-conflict-skip-import();
+    callback import-conflict-cancel();
 
     callback person-text-edited(field: int, value: string);
     callback person-text-blur(field: int);
@@ -3634,6 +3662,16 @@ export component AppWindow inherits Window {
                                 root.update-tooltip(hovered, text, ax, ay, ah);
                             }
                         }
+
+                        TooltipButton {
+                            text: root.import-vehicles-csv-label;
+                            tooltip: root.import-vehicles-csv-tooltip;
+                            enabled: true;
+                            clicked => { root.import-vehicles-csv-requested(); }
+                            hover-changed(hovered, text, ax, ay, ah) => {
+                                root.update-tooltip(hovered, text, ax, ay, ah);
+                            }
+                        }
                     }
                 }
             }
@@ -3702,6 +3740,7 @@ export component AppWindow inherits Window {
             key-pressed(event) => {
                 if event.text == Key.Escape
                     && !root.person-delete-confirm-visible
+                    && !root.import-conflict-visible
                     && !root.error-modal-visible
                 {
                     root.person-cancel-clicked();
@@ -4825,6 +4864,223 @@ export component AppWindow inherits Window {
                             text: "Cancel";
                             accessible-label: "Cancel Date Picker";
                             clicked => { root.date-picker-cancel-clicked(); }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // In-window CSV import conflict-resolution modal
+    if root.import-conflict-visible : Rectangle {
+        x: 0px;
+        y: 0px;
+        width: 100%;
+        height: 100%;
+        background: #00000066;
+
+        TouchArea {
+            width: 100%;
+            height: 100%;
+        }
+
+        conflict-scope := FocusScope {
+            width: 100%;
+            height: 100%;
+
+            init => {
+                self.focus();
+            }
+
+            key-pressed(event) => {
+                if event.text == Key.Escape {
+                    root.import-conflict-cancel();
+                    return accept;
+                }
+                return reject;
+            }
+
+            Rectangle {
+                width: min(760px, root.width - 48px);
+                height: min(conflict-content.preferred-height, root.height - 48px);
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                background: Palette.background;
+                border-radius: 8px;
+                border-width: 1px;
+                border-color: Palette.border;
+                drop-shadow-blur: 16px;
+                drop-shadow-offset-y: 4px;
+                drop-shadow-color: #00000060;
+
+                conflict-content := VerticalBox {
+                    padding: 20px;
+                    spacing: 12px;
+
+                    Text {
+                        text: root.import-conflict-pass-label;
+                        font-size: 12px;
+                        color: Palette.foreground;
+                        opacity: 0.75;
+                    }
+
+                    Text {
+                        text: root.import-conflict-title;
+                        font-size: 18px;
+                        font-weight: 600;
+                        color: Palette.foreground;
+                    }
+
+                    Text {
+                        text: root.import-conflict-subtitle;
+                        wrap: word-wrap;
+                        color: Palette.foreground;
+                    }
+
+                    if root.import-conflict-candidate-count > 1 : HorizontalBox {
+                        padding: 0px;
+                        spacing: 8px;
+                        alignment: start;
+
+                        TooltipButton {
+                            text: "Previous Match";
+                            tooltip: "Compare the previous matching record.";
+                            clicked => { root.import-conflict-prev-candidate(); }
+                            hover-changed(hovered, text, ax, ay, ah) => {
+                                root.update-tooltip(hovered, text, ax, ay, ah);
+                            }
+                        }
+
+                        Text {
+                            text: "Match " + (root.import-conflict-candidate-index + 1) + " of " + root.import-conflict-candidate-count;
+                            vertical-alignment: center;
+                            color: Palette.foreground;
+                        }
+
+                        TooltipButton {
+                            text: "Next Match";
+                            tooltip: "Compare the next matching record.";
+                            clicked => { root.import-conflict-next-candidate(); }
+                            hover-changed(hovered, text, ax, ay, ah) => {
+                                root.update-tooltip(hovered, text, ax, ay, ah);
+                            }
+                        }
+                    }
+
+                    // Header row
+                    HorizontalLayout {
+                        spacing: 8px;
+                        padding-top: 4px;
+                        padding-bottom: 4px;
+
+                        Text {
+                            width: 110px;
+                            text: "Field";
+                            font-weight: 600;
+                            color: Palette.foreground;
+                        }
+                        Text {
+                            horizontal-stretch: 1;
+                            text: root.import-conflict-existing-label;
+                            font-weight: 600;
+                            color: Palette.foreground;
+                        }
+                        Text {
+                            horizontal-stretch: 1;
+                            text: root.import-conflict-imported-label;
+                            font-weight: 600;
+                            color: Palette.foreground;
+                        }
+                    }
+
+                    VerticalLayout {
+                        spacing: 4px;
+
+                        for row in root.import-conflict-fields : Rectangle {
+                            height: 28px;
+                            border-radius: 3px;
+                            background: row.differs ? #ffd96644 : transparent;
+
+                            HorizontalLayout {
+                                padding-left: 6px;
+                                padding-right: 6px;
+                                spacing: 8px;
+
+                                Text {
+                                    width: 104px;
+                                    text: row.label;
+                                    font-weight: row.differs ? 600 : 400;
+                                    vertical-alignment: center;
+                                    color: Palette.foreground;
+                                }
+                                Text {
+                                    horizontal-stretch: 1;
+                                    text: row.existing_value == "" ? "(blank)" : row.existing_value;
+                                    vertical-alignment: center;
+                                    overflow: elide;
+                                    color: Palette.foreground;
+                                }
+                                Text {
+                                    horizontal-stretch: 1;
+                                    text: row.imported_value == "" ? "(blank)" : row.imported_value;
+                                    font-weight: row.differs ? 600 : 400;
+                                    vertical-alignment: center;
+                                    overflow: elide;
+                                    color: Palette.foreground;
+                                }
+                            }
+                        }
+                    }
+
+                    HorizontalBox {
+                        padding: 0px;
+                        spacing: 8px;
+                        alignment: end;
+
+                        TooltipButton {
+                            text: "Cancel Import";
+                            tooltip: "Abort the entire CSV import without changing the database.";
+                            clicked => { root.import-conflict-cancel(); }
+                            hover-changed(hovered, text, ax, ay, ah) => {
+                                root.update-tooltip(hovered, text, ax, ay, ah);
+                            }
+                        }
+
+                        TooltipButton {
+                            text: "Skip Import";
+                            tooltip: "Skip importing this record.";
+                            clicked => { root.import-conflict-skip-import(); }
+                            hover-changed(hovered, text, ax, ay, ah) => {
+                                root.update-tooltip(hovered, text, ax, ay, ah);
+                            }
+                        }
+
+                        TooltipButton {
+                            text: "Keep Both";
+                            tooltip: "Keep the existing record and add the imported record as a new entry.";
+                            clicked => { root.import-conflict-keep-both(); }
+                            hover-changed(hovered, text, ax, ay, ah) => {
+                                root.update-tooltip(hovered, text, ax, ay, ah);
+                            }
+                        }
+
+                        TooltipButton {
+                            text: "Use Existing";
+                            tooltip: "Keep the existing record unchanged.";
+                            clicked => { root.import-conflict-use-existing(); }
+                            hover-changed(hovered, text, ax, ay, ah) => {
+                                root.update-tooltip(hovered, text, ax, ay, ah);
+                            }
+                        }
+
+                        TooltipButton {
+                            text: "Use Imported";
+                            tooltip: "Replace the existing record's CSV fields with the imported values.";
+                            primary: true;
+                            clicked => { root.import-conflict-use-imported(); }
+                            hover-changed(hovered, text, ax, ay, ah) => {
+                                root.update-tooltip(hovered, text, ax, ay, ah);
+                            }
                         }
                     }
                 }

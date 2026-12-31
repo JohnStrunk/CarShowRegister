@@ -79,6 +79,9 @@ pub trait SystemDialogs {
     /// Opens a native single-file Save dialog with the provided filters.
     fn save_sqlite_file(&self, filters: &[FileFilter]) -> Option<PathBuf>;
 
+    /// Opens a native single-file Open dialog for CSV import.
+    fn open_csv_file(&self, filters: &[FileFilter]) -> Option<PathBuf>;
+
     /// Opens a native single-file Save dialog for CSV export with a pre-filled filename.
     fn save_csv_file(&self, filters: &[FileFilter], default_file_name: &str) -> Option<PathBuf>;
 
@@ -113,6 +116,15 @@ impl SystemDialogs for NativeDialogs {
             dialog = dialog.add_filter(&filter.name, &exts);
         }
         dialog.save_file()
+    }
+
+    fn open_csv_file(&self, filters: &[FileFilter]) -> Option<PathBuf> {
+        let mut dialog = rfd::FileDialog::new();
+        for filter in filters {
+            let exts: Vec<&str> = filter.extensions.iter().map(String::as_str).collect();
+            dialog = dialog.add_filter(&filter.name, &exts);
+        }
+        dialog.pick_file()
     }
 
     fn save_csv_file(&self, filters: &[FileFilter], default_file_name: &str) -> Option<PathBuf> {

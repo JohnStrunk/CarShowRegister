@@ -54,6 +54,10 @@ impl SystemDialogs for StubDialogs {
         self.save_path.borrow_mut().take()
     }
 
+    fn open_csv_file(&self, _filters: &[FileFilter]) -> Option<PathBuf> {
+        None
+    }
+
     fn save_csv_file(&self, _filters: &[FileFilter], _default_file_name: &str) -> Option<PathBuf> {
         None
     }

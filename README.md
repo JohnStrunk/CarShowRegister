@@ -51,8 +51,8 @@ standalone executable.
 Each launch window button shows a description next to the button. The
 `Open...`, `New...`, `Exit`, `Configuration`, `People`, `Owners`, `Vehicles`,
 `Vendors`, `Shirts`, `Cards`, `Import/Export`, `Save`, `Reset`,
-`Close Database`, `Add Person...`, `Print...`, and `Export as CSV...` controls
-show a floating tooltip near each control on hover.
+`Close Database`, `Add Person...`, `Print...`, `Export as CSV...`, and
+`Import from CSV...` controls show a floating tooltip near each control on hover.
 Each column header in the `People`, `Owners`, `Vehicles`, `Vendors`,
 and `Shirts` tables also shows a floating tooltip near the header on hover.
 Each filter icon on the `Owners`, `Vehicles`, `Vendors`, and `Shirts` tables
@@ -324,7 +324,8 @@ Each windshield card prints on one US Letter landscape page (`11" x 8.5"`):
   Non-member vehicle cards and blank cards omit both texts.
 
 The `Import/Export` tab is the last tab after `Cards`. It includes a framed
-`Registered vehicles` section with an enabled `Export as CSV...` button.
+`Registered vehicles` section with enabled `Export as CSV...` and
+`Import from CSV...` buttons.
 
 - When zero vehicles are registered and you select `Export as CSV...`, the
   application shows an in-window modal (`No Registered Vehicles`:
@@ -349,6 +350,48 @@ The `Import/Export` tab is the last tab after `Cards`. It includes a framed
 - Canceling the save dialog writes no file and keeps the active database open.
 - If writing the CSV file fails, the application shows a native error alert and
   keeps the active database open.
+
+`Import from CSV...` imports registered vehicles from a UTF-8 RFC 4180 CSV file
+into the active show database using a two-pass reconciliation workflow:
+
+- Selecting `Import from CSV...` opens a native file-open dialog filtered to
+  `CSV Files` (`.csv`) and `All Files` (`*`). Canceling the dialog makes no
+  changes and shows no error. If reading the file fails, the application shows
+  a native error alert and keeps the active database open.
+- Required headers (case-insensitive, trimmed, in any order): `Last Name`,
+  `First Name`, `Phone Number`, `Address`, `City`, `State`, `Zip Code`,
+  `Email`, `Make`, `Year`, `Model`, and `Member`. Extra unknown columns are
+  ignored. Missing or duplicate required headers, malformed CSV syntax, or any
+  invalid data row abort the import with zero database changes and list every
+  invalid 1-based row number and reason. A header-only CSV shows an
+  informational modal (`No Registration Rows`) and leaves the database
+  unchanged.
+- `Member` accepts `x`, `true`, `yes`, `y`, and `1` (case-insensitive) as true,
+  and blank, `false`, `no`, `n`, and `0` as false. Any other value fails row
+  validation.
+- **Pass 1 (People):** Matches rows by case-insensitive trimmed `First Name`
+  and `Last Name` plus at least one of matching 10-digit `Phone Number`,
+  case-insensitive `Email`, or case-insensitive street `Address`. Recognized US
+  state names and 2-letter codes compare as equivalent. Blank optional `Phone
+  Number` or `Email` cells do not conflict and fill missing values on silent
+  merge. A blank `Member` cell represents false and conflicts with an existing
+  club member. Disagreements within the CSV, disagreements with an existing
+  person, or matches against multiple existing people open the conflict
+  resolution modal.
+- **Pass 2 (Vehicles):** For each non-skipped person, exact `(Year, Make,
+  Model)` matches (case-insensitive) are skipped silently. Near-matches where
+  2 of the 3 fields match open the conflict resolution modal.
+- The conflict resolution modal compares records side-by-side, highlights
+  differing fields, and provides record-level actions: `Use Imported`,
+  `Use Existing`, `Keep Both`, `Skip Import`, and `Cancel Import`. Multi-match
+  conflicts include `Previous Match` and `Next Match` controls.
+- Changes commit atomically in a single SQLite transaction only after both
+  passes finish without cancellation. New people default to `$0.00` paid and
+  are omitted if all of their vehicles are skipped. New vehicles default to
+  non-featured with sequential non-reused car numbers. Existing payments,
+  vendor booths, shirt orders, car numbers, and featured flags are preserved.
+  After commit, all registration views refresh and an `Import Complete` modal
+  summarizes added, updated, and skipped people and vehicles.
 
 The Add/Edit Person dialog lets you add or update a person, their contact
 information, their items (vehicles, vendor booths, and shirt orders), and
