@@ -9,7 +9,9 @@ use crate::csv_export::{
     DEFAULT_VEHICLES_CSV_FILENAME, count_registered_vehicles, write_vehicles_csv_file,
 };
 use crate::date_util::{CalendarDate, today_utc};
-use crate::dialogs::{SystemDialogs, csv_file_filters, database_file_filters};
+use crate::dialogs::{
+    ISSUES_URL, RELEASES_URL, SystemDialogs, csv_file_filters, database_file_filters,
+};
 use crate::people_table::{PeopleSortColumn, PeopleTableState, PersonRowData};
 use crate::person_form::{
     BoothField, PersonFormState, PersonTextField, ValidatedPersonSave, VehicleField,
@@ -435,6 +437,7 @@ fn tab_label(index: i32) -> Option<&'static str> {
         5 => Some("Shirts"),
         6 => Some("Cards"),
         7 => Some("Import/Export"),
+        8 => Some("About"),
         _ => None,
     }
 }
@@ -633,6 +636,7 @@ fn apply_tab_switch(
         window.set_filter_popup_visible(false);
         window.set_filter_popup_table(-1);
         window.set_filter_popup_column(-1);
+        window.set_license_modal_visible(false);
         window.set_active_tab_index(index);
         window.set_active_tab_label(label.into());
         clear_tooltip(window);
@@ -831,6 +835,7 @@ fn activate_database(
     window.set_filter_popup_column(-1);
     sync_date_picker_to_window(window, None);
     window.set_unsaved_modal_visible(false);
+    window.set_license_modal_visible(false);
     window.set_error_modal_visible(false);
     window.set_error_modal_message("".into());
     window.set_active_view("main".into());
@@ -873,6 +878,7 @@ fn reset_to_launch(
     window.set_filter_popup_table(-1);
     window.set_filter_popup_column(-1);
     window.set_unsaved_modal_visible(false);
+    window.set_license_modal_visible(false);
     window.set_error_modal_visible(false);
     window.set_error_modal_message("".into());
     window.set_active_view("launch".into());
@@ -983,6 +989,9 @@ pub fn wire_app(
     let state_options: Vec<slint::SharedString> =
         state_names().into_iter().map(Into::into).collect();
     window.set_person_state_options(ModelRc::new(VecModel::from(state_options)));
+
+    window.set_about_app_version(format!("Version {}", env!("CARGO_PKG_VERSION")).into());
+    window.set_license_modal_text(include_str!("../LICENSE").into());
 
     {
         let window_weak = window.as_weak();
@@ -2899,6 +2908,58 @@ pub fn wire_app(
     }
 
     {
+        let window_weak = window.as_weak();
+        window.on_about_view_license_clicked(move || {
+            if let Some(window) = window_weak.upgrade() {
+                clear_tooltip(&window);
+                window.set_license_modal_visible(true);
+            }
+        });
+    }
+
+    {
+        let window_weak = window.as_weak();
+        window.on_license_modal_dismissed(move || {
+            if let Some(window) = window_weak.upgrade() {
+                clear_tooltip(&window);
+                window.set_license_modal_visible(false);
+            }
+        });
+    }
+
+    {
+        let window_weak = window.as_weak();
+        let dialogs = dialogs.clone();
+        window.on_about_releases_link_clicked(move || {
+            if let Err(err) = dialogs.open_url(RELEASES_URL)
+                && let Some(window) = window_weak.upgrade()
+            {
+                show_error_modal_titled(
+                    &window,
+                    "Unable to Open Link",
+                    format!("Could not open {RELEASES_URL} in your default web browser: {err}"),
+                );
+            }
+        });
+    }
+
+    {
+        let window_weak = window.as_weak();
+        let dialogs = dialogs.clone();
+        window.on_about_issues_link_clicked(move || {
+            if let Err(err) = dialogs.open_url(ISSUES_URL)
+                && let Some(window) = window_weak.upgrade()
+            {
+                show_error_modal_titled(
+                    &window,
+                    "Unable to Open Link",
+                    format!("Could not open {ISSUES_URL} in your default web browser: {err}"),
+                );
+            }
+        });
+    }
+
+    {
         let on_exit = on_exit.clone();
         window.on_exit_clicked(move || {
             on_exit();
@@ -2914,6 +2975,7 @@ pub fn wire_app(
         window.window().on_close_requested(move || {
             if let Some(window) = window_weak.upgrade()
                 && (window.get_error_modal_visible()
+                    || window.get_license_modal_visible()
                     || window.get_unsaved_modal_visible()
                     || window.get_date_picker_visible()
                     || window.get_person_dialog_visible()

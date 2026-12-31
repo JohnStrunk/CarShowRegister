@@ -48,6 +48,8 @@ pub struct FakeDialogs {
     pub printed_reports: RefCell<Vec<PaginatedReport>>,
     pub printed_cards: RefCell<Vec<WindshieldCardDeck>>,
     pub next_print_result: RefCell<Result<PrintOutcome, String>>,
+    pub opened_urls: RefCell<Vec<String>>,
+    pub next_open_url_result: RefCell<Result<(), String>>,
 }
 
 impl Default for FakeDialogs {
@@ -62,6 +64,8 @@ impl Default for FakeDialogs {
             printed_reports: RefCell::new(Vec::new()),
             printed_cards: RefCell::new(Vec::new()),
             next_print_result: RefCell::new(Ok(PrintOutcome::Printed)),
+            opened_urls: RefCell::new(Vec::new()),
+            next_open_url_result: RefCell::new(Ok(())),
         }
     }
 }
@@ -103,6 +107,11 @@ impl SystemDialogs for FakeDialogs {
     fn print_cards(&self, deck: &WindshieldCardDeck) -> Result<PrintOutcome, String> {
         self.printed_cards.borrow_mut().push(deck.clone());
         self.next_print_result.borrow().clone()
+    }
+
+    fn open_url(&self, url: &str) -> Result<(), String> {
+        self.opened_urls.borrow_mut().push(url.to_string());
+        self.next_open_url_result.borrow().clone()
     }
 }
 
