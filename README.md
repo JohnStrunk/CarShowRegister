@@ -23,7 +23,8 @@ specifications, and the initial Car Show Register application. It includes:
 
 The initial application implements the launch window, database
 open/create/close, and a tabbed main screen with the `Configuration`,
-`People`, `Owners`, `Vehicles`, `Vendors`, `Shirts`, and `Cards` tabs.
+`People`, `Owners`, `Vehicles`, `Vendors`, `Shirts`, `Cards`, and
+`Import/Export` tabs.
 `show-storage` initializes the schema version 2 tables in
 [`SCHEMA.md`](SCHEMA.md) and enables `PRAGMA foreign_keys = ON`. It upgrades
 version `0` and version `1` databases to version `2`, rejects negative
@@ -49,9 +50,9 @@ standalone executable.
 
 Each launch window button shows a description next to the button. The
 `Open...`, `New...`, `Exit`, `Configuration`, `People`, `Owners`, `Vehicles`,
-`Vendors`, `Shirts`, `Cards`, `Save`, `Reset`, `Close Database`,
-`Add Person...`, and `Print...` controls show a floating tooltip near each
-control on hover.
+`Vendors`, `Shirts`, `Cards`, `Import/Export`, `Save`, `Reset`,
+`Close Database`, `Add Person...`, `Print...`, and `Export as CSV...` controls
+show a floating tooltip near each control on hover.
 Each column header in the `People`, `Owners`, `Vehicles`, `Vendors`,
 and `Shirts` tables also shows a floating tooltip near the header on hover.
 Each filter icon on the `Owners`, `Vehicles`, `Vendors`, and `Shirts` tables
@@ -96,7 +97,8 @@ The `Configuration` tab applies these rules:
 - When `Configuration` has unsaved changes, the application shows an in-window
   modal with `Cancel`, `Discard`, and `Save`. This modal appears when you
   select `Close Database`, switch to another tab (`People`, `Owners`,
-  `Vehicles`, `Vendors`, `Shirts`, or `Cards`), or close the application window.
+  `Vehicles`, `Vendors`, `Shirts`, `Cards`, or `Import/Export`), or close the
+  application window.
 
 The `People` tab is the second tab after `Configuration`. It displays an
 enabled `Add Person...` button in the top-right corner above a read-only
@@ -282,7 +284,7 @@ stays visible. Each page footer shows three items:
 If printing fails, the application shows an error alert and keeps the active
 database open.
 
-The `Cards` tab is the last tab after `Shirts`. It lets you print windshield
+The `Cards` tab is the tab after `Shirts`. It lets you print windshield
 cards for registered vehicles through the operating system native print
 workflow (on macOS, opens the PDF in Preview).
 
@@ -320,6 +322,33 @@ Each windshield card prints on one US Letter landscape page (`11" x 8.5"`):
   `REGISTRATION NUMBER` box and `Member Vehicle` below the box. This applies
   when member cards print under `All`, `Featured Only`, or `Member Only`.
   Non-member vehicle cards and blank cards omit both texts.
+
+The `Import/Export` tab is the last tab after `Cards`. It includes a framed
+`Registered vehicles` section with an enabled `Export as CSV...` button.
+
+- When zero vehicles are registered and you select `Export as CSV...`, the
+  application shows an in-window modal (`No Registered Vehicles`:
+  `There are no registered vehicles to export.`), skips the file save dialog,
+  and keeps the active database open.
+- When at least one vehicle is registered, `Export as CSV...` opens a native
+  file-save dialog filtered to `CSV Files` (`.csv`) and `All Files` (`*`), with
+  `registered-vehicles.csv` pre-filled. It appends `.csv` when the chosen path
+  does not end with `.csv` (case-insensitive) and overwrites an existing file
+  after confirmation.
+- The exported UTF-8 RFC 4180 CSV file contains a header row with these twelve
+  columns in order: `Last Name`, `First Name`, `Phone Number`, `Address`,
+  `City`, `State` (2-letter USPS code), `Zip Code`, `Email`, `Make`, `Year`,
+  `Model`, and `Member` (`X` for club members, blank for non-members).
+- Rows contain one entry per registered vehicle (repeating owner details for
+  multi-vehicle owners and excluding people without vehicles), sorted
+  case-insensitively by `Last Name` then `First Name`. `Phone Number` uses 10
+  raw ASCII digits, and missing `Phone Number` or `Email` exports as a blank
+  cell.
+- After a successful export, the application shows an in-window modal
+  (`Export Complete`: `Successfully exported <count> records.`).
+- Canceling the save dialog writes no file and keeps the active database open.
+- If writing the CSV file fails, the application shows a native error alert and
+  keeps the active database open.
 
 The Add/Edit Person dialog lets you add or update a person, their contact
 information, their items (vehicles, vendor booths, and shirt orders), and

@@ -3,6 +3,7 @@
 pub mod app;
 pub mod cards;
 pub mod config_form;
+pub mod csv_export;
 pub mod date_util;
 pub mod dialogs;
 pub mod people_table;

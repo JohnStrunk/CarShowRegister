@@ -54,6 +54,10 @@ impl SystemDialogs for StubDialogs {
         self.save_path.borrow_mut().take()
     }
 
+    fn save_csv_file(&self, _filters: &[FileFilter], _default_file_name: &str) -> Option<PathBuf> {
+        None
+    }
+
     fn show_error(&self, message: &str) {
         self.errors.borrow_mut().push(message.to_string());
     }
