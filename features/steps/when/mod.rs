@@ -73,6 +73,7 @@ pub mod pointer_hovers_button;
 pub mod rand_vehicle_ops;
 pub mod reg_mixed_items;
 pub mod reg_remove_vehicles;
+pub mod release_wf_inspected;
 pub mod remove_last_cascade;
 pub mod req_tab_switch;
 pub mod req_win_close;

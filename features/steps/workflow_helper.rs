@@ -34,6 +34,14 @@ pub fn load_ci_workflow() -> Value {
     load_yaml_mapping(&workflow_path, "CI workflow")
 }
 
+pub fn load_release_workflow() -> Value {
+    let workflow_path = get_repo_root()
+        .join(".github")
+        .join("workflows")
+        .join("release.yml");
+    load_yaml_mapping(&workflow_path, "Release workflow")
+}
+
 pub fn get_workflow_triggers(workflow: &Value) -> Option<&Value> {
     workflow.get("on").or_else(|| workflow.get("true"))
 }
