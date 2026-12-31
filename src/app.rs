@@ -5,8 +5,11 @@ use slint::{ComponentHandle, Model, ModelRc, VecModel};
 
 use crate::cards::{CardSelection, build_windshield_cards};
 use crate::config_form::{ConfigField, ConfigFormState, DatePickerState, DatePickerTarget};
+use crate::csv_export::{
+    DEFAULT_VEHICLES_CSV_FILENAME, count_registered_vehicles, write_vehicles_csv_file,
+};
 use crate::date_util::{CalendarDate, today_utc};
-use crate::dialogs::{SystemDialogs, database_file_filters};
+use crate::dialogs::{SystemDialogs, csv_file_filters, database_file_filters};
 use crate::people_table::{PeopleSortColumn, PeopleTableState, PersonRowData};
 use crate::person_form::{
     BoothField, PersonFormState, PersonTextField, ValidatedPersonSave, VehicleField,
@@ -431,6 +434,7 @@ fn tab_label(index: i32) -> Option<&'static str> {
         4 => Some("Vendors"),
         5 => Some("Shirts"),
         6 => Some("Cards"),
+        7 => Some("Import/Export"),
         _ => None,
     }
 }
@@ -2836,6 +2840,60 @@ pub fn wire_app(
 
             if let Err(err) = dialogs.print_cards(&deck) {
                 dialogs.show_error(&err);
+            }
+        });
+    }
+
+    {
+        let window_weak = window.as_weak();
+        let active_db = active_db.clone();
+        let dialogs = dialogs.clone();
+        window.on_export_vehicles_csv_requested(move || {
+            let regs_result = {
+                let borrow = active_db.borrow();
+                let Some(db) = borrow.as_ref() else {
+                    return;
+                };
+                list_people(db)
+            };
+            let regs = match regs_result {
+                Ok(people) => people,
+                Err(err) => {
+                    dialogs.show_error(&format!("Could not load registrations: {err}"));
+                    return;
+                }
+            };
+
+            if count_registered_vehicles(&regs) == 0 {
+                if let Some(window) = window_weak.upgrade() {
+                    show_error_modal_titled(
+                        &window,
+                        "No Registered Vehicles",
+                        "There are no registered vehicles to export.".to_string(),
+                    );
+                }
+                return;
+            }
+
+            let filters = csv_file_filters();
+            let Some(target_path) = dialogs.save_csv_file(&filters, DEFAULT_VEHICLES_CSV_FILENAME)
+            else {
+                return;
+            };
+
+            match write_vehicles_csv_file(&target_path, &regs) {
+                Ok((_resolved, count)) => {
+                    if let Some(window) = window_weak.upgrade() {
+                        show_error_modal_titled(
+                            &window,
+                            "Export Complete",
+                            format!("Successfully exported {count} records."),
+                        );
+                    }
+                }
+                Err(err) => {
+                    dialogs.show_error(&err);
+                }
             }
         });
     }

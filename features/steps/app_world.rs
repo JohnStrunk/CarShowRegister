@@ -32,10 +32,18 @@ pub struct RecordedDialogCall {
     pub filters: Vec<FileFilter>,
 }
 
+#[derive(Debug, Clone)]
+pub struct RecordedCsvSaveCall {
+    pub filters: Vec<FileFilter>,
+    pub default_file_name: String,
+}
+
 pub struct FakeDialogs {
     pub next_open: RefCell<Option<PathBuf>>,
     pub next_save: RefCell<Option<PathBuf>>,
+    pub next_csv_save: RefCell<Option<PathBuf>>,
     pub calls: RefCell<Vec<RecordedDialogCall>>,
+    pub csv_save_calls: RefCell<Vec<RecordedCsvSaveCall>>,
     pub errors: RefCell<Vec<String>>,
     pub printed_reports: RefCell<Vec<PaginatedReport>>,
     pub printed_cards: RefCell<Vec<WindshieldCardDeck>>,
@@ -47,7 +55,9 @@ impl Default for FakeDialogs {
         Self {
             next_open: RefCell::new(None),
             next_save: RefCell::new(None),
+            next_csv_save: RefCell::new(None),
             calls: RefCell::new(Vec::new()),
+            csv_save_calls: RefCell::new(Vec::new()),
             errors: RefCell::new(Vec::new()),
             printed_reports: RefCell::new(Vec::new()),
             printed_cards: RefCell::new(Vec::new()),
@@ -71,6 +81,14 @@ impl SystemDialogs for FakeDialogs {
             filters: filters.to_vec(),
         });
         self.next_save.borrow_mut().take()
+    }
+
+    fn save_csv_file(&self, filters: &[FileFilter], default_file_name: &str) -> Option<PathBuf> {
+        self.csv_save_calls.borrow_mut().push(RecordedCsvSaveCall {
+            filters: filters.to_vec(),
+            default_file_name: default_file_name.to_string(),
+        });
+        self.next_csv_save.borrow_mut().take()
     }
 
     fn show_error(&self, message: &str) {
@@ -113,6 +131,8 @@ pub struct AppWorld {
     pub last_hovered_label: Option<String>,
     pub last_report: Option<PaginatedReport>,
     pub last_cards: Option<WindshieldCardDeck>,
+    pub csv_export_target: Option<PathBuf>,
+    pub csv_prop_failures: Vec<String>,
 }
 
 impl Default for AppWorld {
@@ -142,6 +162,8 @@ impl Default for AppWorld {
             last_hovered_label: None,
             last_report: None,
             last_cards: None,
+            csv_export_target: None,
+            csv_prop_failures: Vec::new(),
         }
     }
 }

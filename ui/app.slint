@@ -1070,6 +1070,11 @@ export component AppWindow inherits Window {
     in property <string> cards-tab-label: "Cards";
     in property <string> cards-tab-tooltip: "Print windshield cards for registered vehicles.";
 
+    in property <string> import-export-tab-label: "Import/Export";
+    in property <string> import-export-tab-tooltip: "Import or export show data.";
+    in property <string> export-vehicles-csv-label: "Export as CSV...";
+    in property <string> export-vehicles-csv-tooltip: "Export all registered vehicles to a CSV file.";
+
     in property <string> print-button-label: "Print...";
     in property <string> print-owners-tooltip: "Print the Registered Owners report in the current order.";
     in property <string> print-vehicles-tooltip: "Print the Registered Vehicles report in the current order.";
@@ -1215,6 +1220,7 @@ export component AppWindow inherits Window {
     callback filter-popup-closed();
     callback print-report-requested(index: int);
     callback print-cards-requested();
+    callback export-vehicles-csv-requested();
 
     callback person-text-edited(field: int, value: string);
     callback person-text-blur(field: int);
@@ -1433,6 +1439,16 @@ export component AppWindow inherits Window {
                     tooltip: root.cards-tab-tooltip;
                     selected: root.active-tab-index == 6;
                     clicked => { root.request-tab-switch(6); }
+                    hover-changed(hovered, text, ax, ay, ah) => {
+                        root.update-tooltip(hovered, text, ax, ay, ah);
+                    }
+                }
+
+                TabHeader {
+                    text: root.import-export-tab-label;
+                    tooltip: root.import-export-tab-tooltip;
+                    selected: root.active-tab-index == 7;
+                    clicked => { root.request-tab-switch(7); }
                     hover-changed(hovered, text, ax, ay, ah) => {
                         root.update-tooltip(hovered, text, ax, ay, ah);
                     }
@@ -3572,6 +3588,57 @@ export component AppWindow inherits Window {
             }
         }
 
+        if root.active-tab-index == 7 : VerticalLayout {
+            vertical-stretch: 1;
+            padding: 14px;
+            spacing: 12px;
+            alignment: start;
+
+            Text {
+                text: "Import/Export";
+                font-size: 20px;
+                font-weight: 600;
+                vertical-alignment: center;
+            }
+
+            Rectangle {
+                border-width: 1px;
+                border-color: Palette.border;
+                border-radius: 4px;
+                background: Palette.control-background;
+
+                VerticalLayout {
+                    padding: 20px;
+                    spacing: 12px;
+                    alignment: start;
+
+                    Text {
+                        text: "Registered vehicles";
+                        font-size: 16px;
+                        font-weight: 600;
+                        color: Palette.foreground;
+                        accessible-role: text;
+                        accessible-label: "Registered vehicles";
+                    }
+
+                    HorizontalLayout {
+                        spacing: 12px;
+                        alignment: start;
+
+                        TooltipButton {
+                            text: root.export-vehicles-csv-label;
+                            tooltip: root.export-vehicles-csv-tooltip;
+                            enabled: true;
+                            clicked => { root.export-vehicles-csv-requested(); }
+                            hover-changed(hovered, text, ax, ay, ah) => {
+                                root.update-tooltip(hovered, text, ax, ay, ah);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
         // Bottom status bar displaying the active database path
         Rectangle {
             height: 28px;
@@ -4834,7 +4901,7 @@ export component AppWindow inherits Window {
 
                         TooltipButton {
                             text: "OK";
-                            tooltip: "Dismiss this error message.";
+                            tooltip: "Dismiss this message.";
                             primary: true;
                             min-width: 96px;
                             clicked => { root.error-modal-dismissed(); }

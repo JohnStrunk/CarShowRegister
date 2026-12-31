@@ -25,6 +25,8 @@ fn tooltip_is_visible(app: &AppWorld) {
         }
         "Shirts" => window.get_tshirts_tab_tooltip().to_string(),
         "Cards" => window.get_cards_tab_tooltip().to_string(),
+        "Import/Export" => window.get_import_export_tab_tooltip().to_string(),
+        "Export as CSV..." => window.get_export_vehicles_csv_tooltip().to_string(),
         "Add Person..." => window.get_add_person_button_tooltip().to_string(),
         "Name" => "Sort by person name (Last, First).".to_string(),
         "Member" => "Sort by club membership status.".to_string(),
