@@ -255,6 +255,26 @@ fn compare_rows(
         .then_with(|| a.id.cmp(&b.id))
 }
 
+/// Summary totals computed over all displayed People rows.
+///
+/// `Owed` and `Paid` are intentionally omitted because no printed report totals them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PeopleTableTotals {
+    pub person_count: usize,
+    pub member_count: usize,
+    pub total_cars: i128,
+    pub total_booths: i128,
+    pub total_shirts: i128,
+    pub total_due_cents: i128,
+    pub name_text: String,
+    pub member_text: String,
+    pub cars_text: String,
+    pub booths_text: String,
+    pub shirts_text: String,
+    pub due_text: String,
+    pub is_overpaid: bool,
+}
+
 /// Holds the current rows and in-memory sort state for the People tab table.
 #[derive(Debug, Clone)]
 pub struct PeopleTableState {
@@ -314,6 +334,34 @@ impl PeopleTableState {
     /// Returns the sorted rows.
     pub fn rows(&self) -> &[PersonRowData] {
         &self.rows
+    }
+
+    /// Returns column totals over all displayed rows, or `None` when the table is empty.
+    pub fn totals(&self) -> Option<PeopleTableTotals> {
+        if self.rows.is_empty() {
+            return None;
+        }
+        let person_count = self.rows.len();
+        let member_count = self.rows.iter().filter(|r| r.is_club_member).count();
+        let total_cars: i128 = self.rows.iter().map(|r| i128::from(r.car_count)).sum();
+        let total_booths: i128 = self.rows.iter().map(|r| r.booth_count).sum();
+        let total_shirts: i128 = self.rows.iter().map(|r| r.tshirt_count).sum();
+        let total_due_cents: i128 = self.rows.iter().map(|r| r.due_cents).sum();
+        Some(PeopleTableTotals {
+            person_count,
+            member_count,
+            total_cars,
+            total_booths,
+            total_shirts,
+            total_due_cents,
+            name_text: format!("Total ({person_count})"),
+            member_text: member_count.to_string(),
+            cars_text: total_cars.to_string(),
+            booths_text: total_booths.to_string(),
+            shirts_text: total_shirts.to_string(),
+            due_text: format_due_usd(total_due_cents),
+            is_overpaid: total_due_cents < 0,
+        })
     }
 
     fn sort_rows(&mut self) {
@@ -597,5 +645,27 @@ mod tests {
         }
         assert_eq!(PeopleSortColumn::from_index(-1), None);
         assert_eq!(PeopleSortColumn::from_index(8), None);
+    }
+
+    #[test]
+    fn totals_empty_normal_and_overpaid() {
+        let mut state = PeopleTableState::default();
+        assert!(state.totals().is_none());
+
+        state.set_rows(vec![
+            row(1, ("Alice", "Adams"), true, (2, 1, 3), (5000, 7000)),
+            row(2, ("Bob", "Brown"), false, (1, 4, 2), (10000, 9500)),
+        ]);
+        let totals = state.totals().expect("people totals");
+        assert_eq!(totals.name_text, "Total (2)");
+        assert_eq!(totals.member_text, "1");
+        assert_eq!(totals.cars_text, "3");
+        assert_eq!(totals.booths_text, "5");
+        assert_eq!(totals.shirts_text, "5");
+        assert_eq!(totals.due_text, "($15)");
+        assert!(totals.is_overpaid);
+
+        state.reset();
+        assert!(state.totals().is_none());
     }
 }

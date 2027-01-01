@@ -1,11 +1,10 @@
 //! Pure report building, text wrapping, pagination, and PDF vector generation
 //! for the four fixed Car Show Register printable reports.
 
-use std::collections::BTreeSet;
 use std::fmt::Write as _;
 
 use crate::date_util::CalendarDate;
-use crate::people_table::{SortDirection, format_due_usd};
+use crate::people_table::SortDirection;
 use crate::registration::{PersonRegistration, ShowConfig};
 use crate::view_tables::{
     OwnerRowData, OwnersFilter, OwnersSortColumn, OwnersTableState, TShirtRowData, TShirtsFilter,
@@ -675,14 +674,6 @@ pub struct PaginatedReport {
     pub pages: Vec<ReportPage>,
 }
 
-fn format_vehicle_count(count: usize) -> String {
-    if count == 1 {
-        "1 vehicle".to_string()
-    } else {
-        format!("{count} vehicles")
-    }
-}
-
 fn format_bool_mark(flag: bool) -> String {
     if flag {
         MEMBER_CHECKMARK.to_string()
@@ -772,10 +763,7 @@ fn build_owners_rows(
         return None;
     }
 
-    let owner_count = state.rows().len();
-    let member_count = state.rows().iter().filter(|r| r.is_club_member).count();
-    let vehicle_count: usize = state.rows().iter().map(|r| r.car_numbers.len()).sum();
-    let total_due_cents: i128 = state.rows().iter().map(|r| r.due_cents).sum();
+    let totals = state.totals()?.to_report_cells();
 
     let rows = state
         .rows()
@@ -791,14 +779,6 @@ fn build_owners_rows(
             ]
         })
         .collect();
-    let totals = vec![
-        format!("Total ({owner_count})"),
-        member_count.to_string(),
-        String::new(),
-        String::new(),
-        format_vehicle_count(vehicle_count),
-        format_due_usd(total_due_cents),
-    ];
     Some((rows, totals, state.filter().summary_text()))
 }
 
@@ -812,13 +792,7 @@ fn build_vehicles_rows(
     state.set_sort(sort_column, sort_direction);
     state.set_filter(filter.clone());
     state.set_rows(VehicleRowData::from_registrations(registrations));
-    if state.rows().is_empty() {
-        return None;
-    }
-
-    let total_vehicles = state.rows().len();
-    let featured_vehicles = state.rows().iter().filter(|r| r.is_featured).count();
-    let member_vehicles = state.rows().iter().filter(|r| r.is_club_member).count();
+    let totals = state.totals()?.to_report_cells();
     let rows = state
         .rows()
         .iter()
@@ -835,16 +809,6 @@ fn build_vehicles_rows(
             ]
         })
         .collect();
-    let totals = vec![
-        "Total".to_string(),
-        String::new(),
-        format_vehicle_count(total_vehicles),
-        String::new(),
-        String::new(),
-        featured_vehicles.to_string(),
-        member_vehicles.to_string(),
-        String::new(),
-    ];
     Some((rows, totals, state.filter().summary_text()))
 }
 
@@ -858,19 +822,7 @@ fn build_vendors_rows(
     state.set_sort(sort_column, sort_direction);
     state.set_filter(filter.clone());
     state.set_rows(VendorRowData::from_registrations(registrations));
-    if state.rows().is_empty() {
-        return None;
-    }
-
-    let booth_count = state.rows().len();
-    let total_spaces: i128 = state.rows().iter().map(|r| i128::from(r.quantity)).sum();
-    let mut seen_people = BTreeSet::new();
-    let total_due_cents: i128 = state
-        .rows()
-        .iter()
-        .filter(|r| seen_people.insert(r.person_id))
-        .map(|r| r.due_cents)
-        .sum();
+    let totals = state.totals()?.to_report_cells();
     let rows = state
         .rows()
         .iter()
@@ -885,14 +837,6 @@ fn build_vendors_rows(
             ]
         })
         .collect();
-    let totals = vec![
-        format!("Total ({booth_count})"),
-        String::new(),
-        String::new(),
-        total_spaces.to_string(),
-        String::new(),
-        format_due_usd(total_due_cents),
-    ];
     Some((rows, totals, state.filter().summary_text()))
 }
 
@@ -906,19 +850,7 @@ fn build_tshirts_rows(
     state.set_sort(sort_column, sort_direction);
     state.set_filter(filter.clone());
     state.set_rows(TShirtRowData::from_registrations(registrations));
-    if state.rows().is_empty() {
-        return None;
-    }
-
-    let person_count = state.rows().len();
-    let mut size_totals = [0_i128; 6];
-    let mut total_due_cents: i128 = 0;
-    for r in state.rows() {
-        for (i, qty) in r.quantities.iter().enumerate() {
-            size_totals[i] += i128::from(*qty);
-        }
-        total_due_cents += r.due_cents;
-    }
+    let totals = state.totals()?.to_report_cells();
 
     let rows = state
         .rows()
@@ -934,17 +866,6 @@ fn build_tshirts_rows(
             cells
         })
         .collect();
-    let mut totals = Vec::with_capacity(9);
-    totals.push(format!("Total ({person_count})"));
-    totals.push(String::new());
-    for sum in size_totals {
-        if sum == 0 {
-            totals.push("-".to_string());
-        } else {
-            totals.push(sum.to_string());
-        }
-    }
-    totals.push(format_due_usd(total_due_cents));
     Some((rows, totals, state.filter().summary_text()))
 }
 

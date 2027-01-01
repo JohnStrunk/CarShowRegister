@@ -578,6 +578,121 @@ impl TShirtsFilter {
     }
 }
 
+/// Formats a vehicle count with singular or plural noun (`"1 vehicle"` or `"N vehicles"`).
+pub fn format_vehicle_count(count: usize) -> String {
+    if count == 1 {
+        "1 vehicle".to_string()
+    } else {
+        format!("{count} vehicles")
+    }
+}
+
+/// Summary totals computed over the currently visible (filtered) Owners rows.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OwnersTableTotals {
+    pub owner_count: usize,
+    pub member_count: usize,
+    pub vehicle_count: usize,
+    pub total_due_cents: i128,
+    pub name_text: String,
+    pub member_text: String,
+    pub vehicles_text: String,
+    pub amt_due_text: String,
+    pub is_overpaid: bool,
+}
+
+impl OwnersTableTotals {
+    /// Returns the report totals row cells matching `OWNERS_COLUMNS`.
+    pub fn to_report_cells(&self) -> Vec<String> {
+        vec![
+            self.name_text.clone(),
+            self.member_text.clone(),
+            String::new(),
+            String::new(),
+            self.vehicles_text.clone(),
+            self.amt_due_text.clone(),
+        ]
+    }
+}
+
+/// Summary totals computed over the currently visible (filtered) Vehicles rows.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct VehiclesTableTotals {
+    pub total_vehicles: usize,
+    pub featured_vehicles: usize,
+    pub member_vehicles: usize,
+    pub car_number_text: String,
+    pub vehicles_text: String,
+    pub featured_text: String,
+    pub member_text: String,
+}
+
+impl VehiclesTableTotals {
+    /// Returns the report totals row cells matching `VEHICLES_COLUMNS`.
+    pub fn to_report_cells(&self) -> Vec<String> {
+        vec![
+            self.car_number_text.clone(),
+            String::new(),
+            self.vehicles_text.clone(),
+            String::new(),
+            String::new(),
+            self.featured_text.clone(),
+            self.member_text.clone(),
+            String::new(),
+        ]
+    }
+}
+
+/// Summary totals computed over the currently visible (filtered) Vendors rows.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct VendorsTableTotals {
+    pub booth_count: usize,
+    pub total_spaces: i128,
+    pub total_due_cents: i128,
+    pub name_text: String,
+    pub spaces_text: String,
+    pub amt_due_text: String,
+    pub is_overpaid: bool,
+}
+
+impl VendorsTableTotals {
+    /// Returns the report totals row cells matching `VENDORS_COLUMNS`.
+    pub fn to_report_cells(&self) -> Vec<String> {
+        vec![
+            self.name_text.clone(),
+            String::new(),
+            String::new(),
+            self.spaces_text.clone(),
+            String::new(),
+            self.amt_due_text.clone(),
+        ]
+    }
+}
+
+/// Summary totals computed over the currently visible (filtered) Shirts rows.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TShirtsTableTotals {
+    pub person_count: usize,
+    pub size_totals: [i128; 6],
+    pub total_due_cents: i128,
+    pub name_text: String,
+    pub size_texts: [String; 6],
+    pub amt_due_text: String,
+    pub is_overpaid: bool,
+}
+
+impl TShirtsTableTotals {
+    /// Returns the report totals row cells matching `TSHIRTS_COLUMNS`.
+    pub fn to_report_cells(&self) -> Vec<String> {
+        let mut cells = Vec::with_capacity(9);
+        cells.push(self.name_text.clone());
+        cells.push(String::new());
+        cells.extend(self.size_texts.iter().cloned());
+        cells.push(self.amt_due_text.clone());
+        cells
+    }
+}
+
 fn format_optional_phone(phone: Option<&str>) -> String {
     phone.map(format_phone_dashes).unwrap_or_default()
 }
@@ -865,6 +980,28 @@ impl OwnersTableState {
     /// Returns the filtered and sorted rows.
     pub fn rows(&self) -> &[OwnerRowData] {
         &self.rows
+    }
+
+    /// Returns column totals over the currently visible (filtered) rows, or `None` when empty.
+    pub fn totals(&self) -> Option<OwnersTableTotals> {
+        if self.rows.is_empty() {
+            return None;
+        }
+        let owner_count = self.rows.len();
+        let member_count = self.rows.iter().filter(|r| r.is_club_member).count();
+        let vehicle_count: usize = self.rows.iter().map(|r| r.car_numbers.len()).sum();
+        let total_due_cents: i128 = self.rows.iter().map(|r| r.due_cents).sum();
+        Some(OwnersTableTotals {
+            owner_count,
+            member_count,
+            vehicle_count,
+            total_due_cents,
+            name_text: format!("Total ({owner_count})"),
+            member_text: member_count.to_string(),
+            vehicles_text: format_vehicle_count(vehicle_count),
+            amt_due_text: format_due_usd(total_due_cents),
+            is_overpaid: total_due_cents < 0,
+        })
     }
 
     fn apply_filter_and_sort(&mut self) {
@@ -1168,6 +1305,25 @@ impl VehiclesTableState {
         &self.rows
     }
 
+    /// Returns column totals over the currently visible (filtered) rows, or `None` when empty.
+    pub fn totals(&self) -> Option<VehiclesTableTotals> {
+        if self.rows.is_empty() {
+            return None;
+        }
+        let total_vehicles = self.rows.len();
+        let featured_vehicles = self.rows.iter().filter(|r| r.is_featured).count();
+        let member_vehicles = self.rows.iter().filter(|r| r.is_club_member).count();
+        Some(VehiclesTableTotals {
+            total_vehicles,
+            featured_vehicles,
+            member_vehicles,
+            car_number_text: "Total".to_string(),
+            vehicles_text: format_vehicle_count(total_vehicles),
+            featured_text: featured_vehicles.to_string(),
+            member_text: member_vehicles.to_string(),
+        })
+    }
+
     fn apply_filter_and_sort(&mut self) {
         self.rows = self
             .all_rows
@@ -1439,6 +1595,34 @@ impl VendorsTableState {
     /// Returns the filtered and sorted rows.
     pub fn rows(&self) -> &[VendorRowData] {
         &self.rows
+    }
+
+    /// Returns column totals over the currently visible (filtered) rows, or `None` when empty.
+    ///
+    /// Amount due is deduplicated once per unique `person_id` because one vendor can have
+    /// multiple booth rows.
+    pub fn totals(&self) -> Option<VendorsTableTotals> {
+        if self.rows.is_empty() {
+            return None;
+        }
+        let booth_count = self.rows.len();
+        let total_spaces: i128 = self.rows.iter().map(|r| i128::from(r.quantity)).sum();
+        let mut seen_people = BTreeSet::new();
+        let total_due_cents: i128 = self
+            .rows
+            .iter()
+            .filter(|r| seen_people.insert(r.person_id))
+            .map(|r| r.due_cents)
+            .sum();
+        Some(VendorsTableTotals {
+            booth_count,
+            total_spaces,
+            total_due_cents,
+            name_text: format!("Total ({booth_count})"),
+            spaces_text: total_spaces.to_string(),
+            amt_due_text: format_due_usd(total_due_cents),
+            is_overpaid: total_due_cents < 0,
+        })
     }
 
     fn apply_filter_and_sort(&mut self) {
@@ -1741,6 +1925,38 @@ impl TShirtsTableState {
     /// Returns the filtered and sorted rows.
     pub fn rows(&self) -> &[TShirtRowData] {
         &self.rows
+    }
+
+    /// Returns column totals over the currently visible (filtered) rows, or `None` when empty.
+    pub fn totals(&self) -> Option<TShirtsTableTotals> {
+        if self.rows.is_empty() {
+            return None;
+        }
+        let person_count = self.rows.len();
+        let mut size_totals = [0_i128; 6];
+        let mut total_due_cents: i128 = 0;
+        for r in &self.rows {
+            for (i, qty) in r.quantities.iter().enumerate() {
+                size_totals[i] += i128::from(*qty);
+            }
+            total_due_cents += r.due_cents;
+        }
+        let size_texts = size_totals.map(|sum| {
+            if sum == 0 {
+                "-".to_string()
+            } else {
+                sum.to_string()
+            }
+        });
+        Some(TShirtsTableTotals {
+            person_count,
+            size_totals,
+            total_due_cents,
+            name_text: format!("Total ({person_count})"),
+            size_texts,
+            amt_due_text: format_due_usd(total_due_cents),
+            is_overpaid: total_due_cents < 0,
+        })
     }
 
     fn apply_filter_and_sort(&mut self) {
@@ -2605,5 +2821,187 @@ mod tests {
         // cmp_alpha_ci sorts Unicode case-insensitively and breaks case-only ties deterministically.
         assert_eq!(cmp_alpha_ci("élan", "Élan"), Ordering::Greater);
         assert_eq!(cmp_alpha_ci("ford", "Élan"), Ordering::Less);
+    }
+
+    #[test]
+    fn totals_handle_empty_single_dedup_overpaid_and_filters() {
+        let mut owners = OwnersTableState::default();
+        assert!(owners.totals().is_none());
+
+        let mut vehicles = VehiclesTableState::default();
+        assert!(vehicles.totals().is_none());
+
+        let mut vendors = VendorsTableState::default();
+        assert!(vendors.totals().is_none());
+
+        let mut shirts = TShirtsTableState::default();
+        assert!(shirts.totals().is_none());
+
+        owners.set_rows(vec![
+            OwnerRowData {
+                person_id: 1,
+                first_name: "Alice".to_string(),
+                last_name: "Adams".to_string(),
+                display_name: "Adams, Alice".to_string(),
+                is_club_member: true,
+                phone_text: "555-111-2222".to_string(),
+                email_text: "a@example.com".to_string(),
+                car_numbers: vec![1],
+                vehicle_numbers_text: "1".to_string(),
+                due_cents: -1500,
+                due_text: "($15)".to_string(),
+                is_overpaid: true,
+            },
+            OwnerRowData {
+                person_id: 2,
+                first_name: "Bob".to_string(),
+                last_name: "Brown".to_string(),
+                display_name: "Brown, Bob".to_string(),
+                is_club_member: false,
+                phone_text: String::new(),
+                email_text: String::new(),
+                car_numbers: vec![2, 3],
+                vehicle_numbers_text: "2, 3".to_string(),
+                due_cents: 500,
+                due_text: "$5".to_string(),
+                is_overpaid: false,
+            },
+        ]);
+        let ot = owners.totals().expect("owners totals");
+        assert_eq!(
+            ot.to_report_cells(),
+            vec!["Total (2)", "1", "", "", "3 vehicles", "($10)"]
+        );
+        assert!(ot.is_overpaid);
+
+        let of = OwnersFilter {
+            member: YesNoFilter::Yes,
+            ..Default::default()
+        };
+        owners.set_filter(of);
+        let ot_f = owners.totals().expect("filtered owners totals");
+        assert_eq!(
+            ot_f.to_report_cells(),
+            vec!["Total (1)", "1", "", "", "1 vehicle", "($15)"]
+        );
+
+        let of_empty = OwnersFilter {
+            member: YesNoFilter::Yes,
+            phone: YesNoFilter::No,
+            ..Default::default()
+        };
+        owners.set_filter(of_empty);
+        assert!(owners.totals().is_none());
+
+        vehicles.set_rows(vec![
+            VehicleRowData {
+                vehicle_id: 1,
+                person_id: 1,
+                first_name: "Alice".to_string(),
+                last_name: "Adams".to_string(),
+                car_number: 1,
+                year: 1965,
+                make: "Ford".to_string(),
+                model: "Mustang".to_string(),
+                display_name: "Adams, Alice".to_string(),
+                is_featured: true,
+                is_club_member: true,
+                phone_text: String::new(),
+            },
+            VehicleRowData {
+                vehicle_id: 2,
+                person_id: 2,
+                first_name: "Bob".to_string(),
+                last_name: "Brown".to_string(),
+                car_number: 2,
+                year: 1970,
+                make: "Chevy".to_string(),
+                model: "Camaro".to_string(),
+                display_name: "Brown, Bob".to_string(),
+                is_featured: false,
+                is_club_member: true,
+                phone_text: String::new(),
+            },
+        ]);
+        let vt = vehicles.totals().expect("vehicles totals");
+        assert_eq!(
+            vt.to_report_cells(),
+            vec!["Total", "", "2 vehicles", "", "", "1", "2", ""]
+        );
+        let vf = VehiclesFilter {
+            featured: YesNoFilter::Yes,
+            ..Default::default()
+        };
+        vehicles.set_filter(vf);
+        assert_eq!(
+            vehicles
+                .totals()
+                .expect("filtered vehicles")
+                .to_report_cells(),
+            vec!["Total", "", "1 vehicle", "", "", "1", "1", ""]
+        );
+
+        vendors.set_rows(vec![
+            VendorRowData {
+                booth_id: 1,
+                person_id: 7,
+                first_name: "V".to_string(),
+                last_name: "One".to_string(),
+                display_name: "One, V".to_string(),
+                company_text: "C".to_string(),
+                phone_text: String::new(),
+                quantity: 2,
+                description: "D1".to_string(),
+                due_cents: 17000,
+                due_text: "$170".to_string(),
+                is_overpaid: false,
+            },
+            VendorRowData {
+                booth_id: 2,
+                person_id: 7,
+                first_name: "V".to_string(),
+                last_name: "One".to_string(),
+                display_name: "One, V".to_string(),
+                company_text: String::new(),
+                phone_text: String::new(),
+                quantity: 3,
+                description: "D2".to_string(),
+                due_cents: 17000,
+                due_text: "$170".to_string(),
+                is_overpaid: false,
+            },
+        ]);
+        let vnt = vendors.totals().expect("vendors totals");
+        assert_eq!(
+            vnt.to_report_cells(),
+            vec!["Total (2)", "", "", "5", "", "$170"]
+        );
+        assert!(!vnt.is_overpaid);
+
+        shirts.set_rows(vec![TShirtRowData {
+            person_id: 1,
+            first_name: "S".to_string(),
+            last_name: "One".to_string(),
+            display_name: "One, S".to_string(),
+            phone_text: String::new(),
+            quantities: [1, 0, 2, 0, 0, 3],
+            quantity_texts: [
+                "1".to_string(),
+                "-".to_string(),
+                "2".to_string(),
+                "-".to_string(),
+                "-".to_string(),
+                "3".to_string(),
+            ],
+            due_cents: -500,
+            due_text: "($5)".to_string(),
+            is_overpaid: true,
+        }]);
+        let st = shirts.totals().expect("shirts totals");
+        assert_eq!(
+            st.to_report_cells(),
+            vec!["Total (1)", "", "1", "-", "2", "-", "-", "3", "($5)"]
+        );
+        assert!(st.is_overpaid);
     }
 }
