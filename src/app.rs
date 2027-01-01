@@ -456,6 +456,16 @@ fn sync_owners_to_window(window: &AppWindow, state: &OwnersTableState) {
         })
         .collect();
     window.set_owners_rows(ModelRc::new(VecModel::from(rows)));
+    window.set_owners_totals(match state.totals() {
+        Some(t) => OwnersTableTotalsRow {
+            name: t.name_text.into(),
+            member: t.member_text.into(),
+            vehicles: t.vehicles_text.into(),
+            amt_due: t.amt_due_text.into(),
+            due_overpaid: t.is_overpaid,
+        },
+        None => OwnersTableTotalsRow::default(),
+    });
     window.set_owners_sort_column(state.sort_column().index());
     window.set_owners_sort_ascending(state.sort_direction().is_ascending());
     window.set_owners_empty_message(state.empty_message().into());
@@ -488,6 +498,15 @@ fn sync_vehicles_to_window(window: &AppWindow, state: &VehiclesTableState) {
         })
         .collect();
     window.set_vehicles_rows(ModelRc::new(VecModel::from(rows)));
+    window.set_vehicles_totals(match state.totals() {
+        Some(t) => VehiclesTableTotalsRow {
+            car_number: t.car_number_text.into(),
+            vehicles: t.vehicles_text.into(),
+            featured: t.featured_text.into(),
+            member: t.member_text.into(),
+        },
+        None => VehiclesTableTotalsRow::default(),
+    });
     window.set_vehicles_sort_column(state.sort_column().index());
     window.set_vehicles_sort_ascending(state.sort_direction().is_ascending());
     window.set_vehicles_empty_message(state.empty_message().into());
@@ -525,6 +544,15 @@ fn sync_vendors_to_window(window: &AppWindow, state: &VendorsTableState) {
         })
         .collect();
     window.set_vendors_rows(ModelRc::new(VecModel::from(rows)));
+    window.set_vendors_totals(match state.totals() {
+        Some(t) => VendorsTableTotalsRow {
+            name: t.name_text.into(),
+            spaces: t.spaces_text.into(),
+            amt_due: t.amt_due_text.into(),
+            due_overpaid: t.is_overpaid,
+        },
+        None => VendorsTableTotalsRow::default(),
+    });
     window.set_vendors_sort_column(state.sort_column().index());
     window.set_vendors_sort_ascending(state.sort_direction().is_ascending());
     window.set_vendors_empty_message(state.empty_message().into());
@@ -555,6 +583,20 @@ fn sync_tshirts_to_window(window: &AppWindow, state: &TShirtsTableState) {
         })
         .collect();
     window.set_tshirts_rows(ModelRc::new(VecModel::from(rows)));
+    window.set_tshirts_totals(match state.totals() {
+        Some(t) => TShirtsTableTotalsRow {
+            name: t.name_text.into(),
+            s: t.size_texts[0].clone().into(),
+            m: t.size_texts[1].clone().into(),
+            l: t.size_texts[2].clone().into(),
+            xl: t.size_texts[3].clone().into(),
+            xxl: t.size_texts[4].clone().into(),
+            xxxl: t.size_texts[5].clone().into(),
+            amt_due: t.amt_due_text.into(),
+            due_overpaid: t.is_overpaid,
+        },
+        None => TShirtsTableTotalsRow::default(),
+    });
     window.set_tshirts_sort_column(state.sort_column().index());
     window.set_tshirts_sort_ascending(state.sort_direction().is_ascending());
     window.set_tshirts_empty_message(state.empty_message().into());
@@ -591,6 +633,18 @@ fn sync_people_to_window(window: &AppWindow, state: &PeopleTableState) {
         })
         .collect();
     window.set_people_rows(ModelRc::new(VecModel::from(rows)));
+    window.set_people_totals(match state.totals() {
+        Some(t) => PeopleTableTotalsRow {
+            name: t.name_text.into(),
+            member: t.member_text.into(),
+            cars: t.cars_text.into(),
+            booths: t.booths_text.into(),
+            shirts: t.shirts_text.into(),
+            due: t.due_text.into(),
+            due_overpaid: t.is_overpaid,
+        },
+        None => PeopleTableTotalsRow::default(),
+    });
     window.set_people_sort_column(state.sort_column().index());
     window.set_people_sort_ascending(state.sort_direction().is_ascending());
 }

@@ -65,6 +65,50 @@ export struct TShirtsTableRow {
     due-overpaid: bool,
 }
 
+export struct PeopleTableTotalsRow {
+    name: string,
+    member: string,
+    cars: string,
+    booths: string,
+    shirts: string,
+    due: string,
+    due-overpaid: bool,
+}
+
+export struct OwnersTableTotalsRow {
+    name: string,
+    member: string,
+    vehicles: string,
+    amt-due: string,
+    due-overpaid: bool,
+}
+
+export struct VehiclesTableTotalsRow {
+    car-number: string,
+    vehicles: string,
+    featured: string,
+    member: string,
+}
+
+export struct VendorsTableTotalsRow {
+    name: string,
+    spaces: string,
+    amt-due: string,
+    due-overpaid: bool,
+}
+
+export struct TShirtsTableTotalsRow {
+    name: string,
+    s: string,
+    m: string,
+    l: string,
+    xl: string,
+    xxl: string,
+    xxxl: string,
+    amt-due: string,
+    due-overpaid: bool,
+}
+
 export struct PersonVehicleRow {
     car-number-label: string,
     year: string,
@@ -368,7 +412,7 @@ component StateDropdown inherits Rectangle {
                 ScrollView {
                     width: 100%;
                     height: 100%;
-                    viewport-y: -max(0, root.current-index - 5) * root.item-height;
+                    content-y: -max(0, root.current-index - 5) * root.item-height;
 
                     VerticalLayout {
                         padding: root.popup-padding;
@@ -1089,26 +1133,31 @@ export component AppWindow inherits Window {
     in property <string> add-person-button-tooltip: "Add a new person registration.";
 
     in-out property <[PeopleTableRow]> people-rows: [];
+    in-out property <PeopleTableTotalsRow> people-totals;
     in-out property <int> people-sort-column: 0;
     in-out property <bool> people-sort-ascending: true;
     in property <string> people-empty-message: "No people registered.";
 
     in-out property <[OwnersTableRow]> owners-rows: [];
+    in-out property <OwnersTableTotalsRow> owners-totals;
     in-out property <int> owners-sort-column: 0;
     in-out property <bool> owners-sort-ascending: true;
     in-out property <string> owners-empty-message: "No owners registered.";
 
     in-out property <[VehiclesTableRow]> vehicles-rows: [];
+    in-out property <VehiclesTableTotalsRow> vehicles-totals;
     in-out property <int> vehicles-sort-column: 0;
     in-out property <bool> vehicles-sort-ascending: true;
     in-out property <string> vehicles-empty-message: "No vehicles registered.";
 
     in-out property <[VendorsTableRow]> vendors-rows: [];
+    in-out property <VendorsTableTotalsRow> vendors-totals;
     in-out property <int> vendors-sort-column: 0;
     in-out property <bool> vendors-sort-ascending: true;
     in-out property <string> vendors-empty-message: "No vendors registered.";
 
     in-out property <[TShirtsTableRow]> tshirts-rows: [];
+    in-out property <TShirtsTableTotalsRow> tshirts-totals;
     in-out property <int> tshirts-sort-column: 0;
     in-out property <bool> tshirts-sort-ascending: true;
     in-out property <string> tshirts-empty-message: "No shirts ordered.";
@@ -2156,6 +2205,112 @@ export component AppWindow inherits Window {
                             accessible-label: root.people-empty-message;
                         }
                     }
+
+                    if root.people-rows.length > 0 : Rectangle {
+                        height: 34px;
+                        vertical-stretch: 0;
+                        background: #ebebeb;
+                        accessible-role: groupbox;
+                        accessible-label: "People totals row";
+                        accessible-description: root.people-totals.name + " | " + root.people-totals.member + " | " + root.people-totals.cars + " | " + root.people-totals.booths + " | " + root.people-totals.shirts + " |  |  | " + root.people-totals.due;
+
+                        Rectangle {
+                            y: 0px;
+                            width: parent.width;
+                            height: 1px;
+                            background: Palette.border;
+                        }
+
+                        HorizontalLayout {
+                            padding-left: 8px;
+                            padding-right: 8px;
+                            spacing: 6px;
+
+                            Text {
+                                min-width: 0px;
+                                preferred-width: 0px;
+                                horizontal-stretch: 28;
+                                text: root.people-totals.name;
+                                font-weight: 700;
+                                vertical-alignment: center;
+                                horizontal-alignment: left;
+                                overflow: elide;
+                                color: #1a1a1a;
+                            }
+
+                            Text {
+                                min-width: 0px;
+                                preferred-width: 0px;
+                                horizontal-stretch: 10;
+                                text: root.people-totals.member;
+                                font-weight: 700;
+                                vertical-alignment: center;
+                                horizontal-alignment: center;
+                                overflow: elide;
+                                color: #1a1a1a;
+                            }
+
+                            Text {
+                                min-width: 0px;
+                                preferred-width: 0px;
+                                horizontal-stretch: 8;
+                                text: root.people-totals.cars;
+                                font-weight: 700;
+                                vertical-alignment: center;
+                                horizontal-alignment: right;
+                                overflow: elide;
+                                color: #1a1a1a;
+                            }
+
+                            Text {
+                                min-width: 0px;
+                                preferred-width: 0px;
+                                horizontal-stretch: 9;
+                                text: root.people-totals.booths;
+                                font-weight: 700;
+                                vertical-alignment: center;
+                                horizontal-alignment: right;
+                                overflow: elide;
+                                color: #1a1a1a;
+                            }
+
+                            Text {
+                                min-width: 0px;
+                                preferred-width: 0px;
+                                horizontal-stretch: 10;
+                                text: root.people-totals.shirts;
+                                font-weight: 700;
+                                vertical-alignment: center;
+                                horizontal-alignment: right;
+                                overflow: elide;
+                                color: #1a1a1a;
+                            }
+
+                            Rectangle {
+                                min-width: 0px;
+                                preferred-width: 0px;
+                                horizontal-stretch: 11;
+                            }
+
+                            Rectangle {
+                                min-width: 0px;
+                                preferred-width: 0px;
+                                horizontal-stretch: 11;
+                            }
+
+                            Text {
+                                min-width: 0px;
+                                preferred-width: 0px;
+                                horizontal-stretch: 13;
+                                text: root.people-totals.due;
+                                font-weight: 700;
+                                vertical-alignment: center;
+                                horizontal-alignment: right;
+                                overflow: elide;
+                                color: root.people-totals.due-overpaid ? #c0392b : #1a1a1a;
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -2461,6 +2616,88 @@ export component AppWindow inherits Window {
                             opacity: 0.7;
                             accessible-role: text;
                             accessible-label: root.owners-empty-message;
+                        }
+                    }
+
+                    if root.owners-rows.length > 0 : Rectangle {
+                        height: 34px;
+                        vertical-stretch: 0;
+                        background: #ebebeb;
+                        accessible-role: groupbox;
+                        accessible-label: "Owners totals row";
+                        accessible-description: root.owners-totals.name + " | " + root.owners-totals.member + " |  |  | " + root.owners-totals.vehicles + " | " + root.owners-totals.amt-due;
+
+                        Rectangle {
+                            y: 0px;
+                            width: parent.width;
+                            height: 1px;
+                            background: Palette.border;
+                        }
+
+                        HorizontalLayout {
+                            padding-left: 8px;
+                            padding-right: 8px;
+                            spacing: 6px;
+
+                            Text {
+                                min-width: 0px;
+                                preferred-width: 0px;
+                                horizontal-stretch: 20;
+                                text: root.owners-totals.name;
+                                font-weight: 700;
+                                vertical-alignment: center;
+                                horizontal-alignment: left;
+                                overflow: elide;
+                                color: #1a1a1a;
+                            }
+
+                            Text {
+                                min-width: 0px;
+                                preferred-width: 0px;
+                                horizontal-stretch: 10;
+                                text: root.owners-totals.member;
+                                font-weight: 700;
+                                vertical-alignment: center;
+                                horizontal-alignment: center;
+                                overflow: elide;
+                                color: #1a1a1a;
+                            }
+
+                            Rectangle {
+                                min-width: 0px;
+                                preferred-width: 0px;
+                                horizontal-stretch: 14;
+                            }
+
+                            Rectangle {
+                                min-width: 0px;
+                                preferred-width: 0px;
+                                horizontal-stretch: 24;
+                            }
+
+                            Text {
+                                min-width: 0px;
+                                preferred-width: 0px;
+                                horizontal-stretch: 19;
+                                text: root.owners-totals.vehicles;
+                                font-weight: 700;
+                                vertical-alignment: center;
+                                horizontal-alignment: left;
+                                overflow: elide;
+                                color: #1a1a1a;
+                            }
+
+                            Text {
+                                min-width: 0px;
+                                preferred-width: 0px;
+                                horizontal-stretch: 13;
+                                text: root.owners-totals.amt-due;
+                                font-weight: 700;
+                                vertical-alignment: center;
+                                horizontal-alignment: right;
+                                overflow: elide;
+                                color: root.owners-totals.due-overpaid ? #c0392b : #1a1a1a;
+                            }
                         }
                     }
                 }
@@ -2833,6 +3070,100 @@ export component AppWindow inherits Window {
                             accessible-label: root.vehicles-empty-message;
                         }
                     }
+
+                    if root.vehicles-rows.length > 0 : Rectangle {
+                        height: 34px;
+                        vertical-stretch: 0;
+                        background: #ebebeb;
+                        accessible-role: groupbox;
+                        accessible-label: "Vehicles totals row";
+                        accessible-description: root.vehicles-totals.car-number + " |  | " + root.vehicles-totals.vehicles + " |  |  | " + root.vehicles-totals.featured + " | " + root.vehicles-totals.member + " | ";
+
+                        Rectangle {
+                            y: 0px;
+                            width: parent.width;
+                            height: 1px;
+                            background: Palette.border;
+                        }
+
+                        HorizontalLayout {
+                            padding-left: 8px;
+                            padding-right: 8px;
+                            spacing: 6px;
+
+                            Text {
+                                min-width: 0px;
+                                preferred-width: 0px;
+                                horizontal-stretch: 11;
+                                text: root.vehicles-totals.car-number;
+                                font-weight: 700;
+                                vertical-alignment: center;
+                                horizontal-alignment: right;
+                                overflow: elide;
+                                color: #1a1a1a;
+                            }
+
+                            Rectangle {
+                                min-width: 0px;
+                                preferred-width: 0px;
+                                horizontal-stretch: 9;
+                            }
+
+                            Text {
+                                min-width: 0px;
+                                preferred-width: 0px;
+                                horizontal-stretch: 13;
+                                text: root.vehicles-totals.vehicles;
+                                font-weight: 700;
+                                vertical-alignment: center;
+                                horizontal-alignment: left;
+                                overflow: elide;
+                                color: #1a1a1a;
+                            }
+
+                            Rectangle {
+                                min-width: 0px;
+                                preferred-width: 0px;
+                                horizontal-stretch: 15;
+                            }
+
+                            Rectangle {
+                                min-width: 0px;
+                                preferred-width: 0px;
+                                horizontal-stretch: 17;
+                            }
+
+                            Text {
+                                min-width: 0px;
+                                preferred-width: 0px;
+                                horizontal-stretch: 10;
+                                text: root.vehicles-totals.featured;
+                                font-weight: 700;
+                                vertical-alignment: center;
+                                horizontal-alignment: center;
+                                overflow: elide;
+                                color: #1a1a1a;
+                            }
+
+                            Text {
+                                min-width: 0px;
+                                preferred-width: 0px;
+                                horizontal-stretch: 10;
+                                text: root.vehicles-totals.member;
+                                font-weight: 700;
+                                vertical-alignment: center;
+                                horizontal-alignment: center;
+                                overflow: elide;
+                                color: #1a1a1a;
+                            }
+
+                            Rectangle {
+                                min-width: 0px;
+                                preferred-width: 0px;
+                                horizontal-stretch: 15;
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -3128,6 +3459,82 @@ export component AppWindow inherits Window {
                             opacity: 0.7;
                             accessible-role: text;
                             accessible-label: root.vendors-empty-message;
+                        }
+                    }
+
+                    if root.vendors-rows.length > 0 : Rectangle {
+                        height: 34px;
+                        vertical-stretch: 0;
+                        background: #ebebeb;
+                        accessible-role: groupbox;
+                        accessible-label: "Vendors totals row";
+                        accessible-description: root.vendors-totals.name + " |  |  | " + root.vendors-totals.spaces + " |  | " + root.vendors-totals.amt-due;
+
+                        Rectangle {
+                            y: 0px;
+                            width: parent.width;
+                            height: 1px;
+                            background: Palette.border;
+                        }
+
+                        HorizontalLayout {
+                            padding-left: 8px;
+                            padding-right: 8px;
+                            spacing: 6px;
+
+                            Text {
+                                min-width: 0px;
+                                preferred-width: 0px;
+                                horizontal-stretch: 20;
+                                text: root.vendors-totals.name;
+                                font-weight: 700;
+                                vertical-alignment: center;
+                                horizontal-alignment: left;
+                                overflow: elide;
+                                color: #1a1a1a;
+                            }
+
+                            Rectangle {
+                                min-width: 0px;
+                                preferred-width: 0px;
+                                horizontal-stretch: 18;
+                            }
+
+                            Rectangle {
+                                min-width: 0px;
+                                preferred-width: 0px;
+                                horizontal-stretch: 14;
+                            }
+
+                            Text {
+                                min-width: 0px;
+                                preferred-width: 0px;
+                                horizontal-stretch: 8;
+                                text: root.vendors-totals.spaces;
+                                font-weight: 700;
+                                vertical-alignment: center;
+                                horizontal-alignment: right;
+                                overflow: elide;
+                                color: #1a1a1a;
+                            }
+
+                            Rectangle {
+                                min-width: 0px;
+                                preferred-width: 0px;
+                                horizontal-stretch: 27;
+                            }
+
+                            Text {
+                                min-width: 0px;
+                                preferred-width: 0px;
+                                horizontal-stretch: 13;
+                                text: root.vendors-totals.amt-due;
+                                font-weight: 700;
+                                vertical-alignment: center;
+                                horizontal-alignment: right;
+                                overflow: elide;
+                                color: root.vendors-totals.due-overpaid ? #c0392b : #1a1a1a;
+                            }
                         }
                     }
                 }
@@ -3506,6 +3913,130 @@ export component AppWindow inherits Window {
                             opacity: 0.7;
                             accessible-role: text;
                             accessible-label: root.tshirts-empty-message;
+                        }
+                    }
+
+                    if root.tshirts-rows.length > 0 : Rectangle {
+                        height: 34px;
+                        vertical-stretch: 0;
+                        background: #ebebeb;
+                        accessible-role: groupbox;
+                        accessible-label: "Shirts totals row";
+                        accessible-description: root.tshirts-totals.name + " |  | " + root.tshirts-totals.s + " | " + root.tshirts-totals.m + " | " + root.tshirts-totals.l + " | " + root.tshirts-totals.xl + " | " + root.tshirts-totals.xxl + " | " + root.tshirts-totals.xxxl + " | " + root.tshirts-totals.amt-due;
+
+                        Rectangle {
+                            y: 0px;
+                            width: parent.width;
+                            height: 1px;
+                            background: Palette.border;
+                        }
+
+                        HorizontalLayout {
+                            padding-left: 8px;
+                            padding-right: 8px;
+                            spacing: 6px;
+
+                            Text {
+                                min-width: 0px;
+                                preferred-width: 0px;
+                                horizontal-stretch: 26;
+                                text: root.tshirts-totals.name;
+                                font-weight: 700;
+                                vertical-alignment: center;
+                                horizontal-alignment: left;
+                                overflow: elide;
+                                color: #1a1a1a;
+                            }
+
+                            Rectangle {
+                                min-width: 0px;
+                                preferred-width: 0px;
+                                horizontal-stretch: 16;
+                            }
+
+                            Text {
+                                min-width: 0px;
+                                preferred-width: 0px;
+                                horizontal-stretch: 7;
+                                text: root.tshirts-totals.s;
+                                font-weight: 700;
+                                vertical-alignment: center;
+                                horizontal-alignment: right;
+                                overflow: elide;
+                                color: #1a1a1a;
+                            }
+
+                            Text {
+                                min-width: 0px;
+                                preferred-width: 0px;
+                                horizontal-stretch: 7;
+                                text: root.tshirts-totals.m;
+                                font-weight: 700;
+                                vertical-alignment: center;
+                                horizontal-alignment: right;
+                                overflow: elide;
+                                color: #1a1a1a;
+                            }
+
+                            Text {
+                                min-width: 0px;
+                                preferred-width: 0px;
+                                horizontal-stretch: 7;
+                                text: root.tshirts-totals.l;
+                                font-weight: 700;
+                                vertical-alignment: center;
+                                horizontal-alignment: right;
+                                overflow: elide;
+                                color: #1a1a1a;
+                            }
+
+                            Text {
+                                min-width: 0px;
+                                preferred-width: 0px;
+                                horizontal-stretch: 7;
+                                text: root.tshirts-totals.xl;
+                                font-weight: 700;
+                                vertical-alignment: center;
+                                horizontal-alignment: right;
+                                overflow: elide;
+                                color: #1a1a1a;
+                            }
+
+                            Text {
+                                min-width: 0px;
+                                preferred-width: 0px;
+                                horizontal-stretch: 8;
+                                text: root.tshirts-totals.xxl;
+                                font-weight: 700;
+                                vertical-alignment: center;
+                                horizontal-alignment: right;
+                                overflow: elide;
+                                color: #1a1a1a;
+                            }
+
+                            Text {
+                                min-width: 0px;
+                                preferred-width: 0px;
+                                horizontal-stretch: 9;
+                                text: root.tshirts-totals.xxxl;
+                                font-weight: 700;
+                                vertical-alignment: center;
+                                horizontal-alignment: right;
+                                overflow: elide;
+                                color: #1a1a1a;
+                            }
+
+                            Text {
+                                min-width: 0px;
+                                preferred-width: 0px;
+                                horizontal-stretch: 13;
+                                text: root.tshirts-totals.amt-due;
+                                font-weight: 700;
+                                vertical-alignment: center;
+                                horizontal-alignment: right;
+                                overflow: elide;
+                                color: root.tshirts-totals.due-overpaid ? #c0392b : #1a1a1a;
+                            }
                         }
                     }
                 }
@@ -4866,7 +5397,10 @@ export component AppWindow inherits Window {
 
             Rectangle {
                 width: min(460px, root.width - 48px);
-                height: error-content.preferred-height;
+                height: min(
+                    max(140px, root.height - 48px),
+                    error-title.preferred-height + error-message-text.preferred-height + error-footer.preferred-height + 72px
+                );
                 x: (parent.width - self.width) / 2;
                 y: (parent.height - self.height) / 2;
                 background: Palette.background;
@@ -4876,25 +5410,45 @@ export component AppWindow inherits Window {
                 drop-shadow-blur: 16px;
                 drop-shadow-offset-y: 4px;
                 drop-shadow-color: #00000060;
+                accessible-role: groupbox;
+                accessible-label: "Error dialog";
 
-                error-content := VerticalBox {
+                VerticalLayout {
                     padding: 20px;
                     spacing: 16px;
 
-                    Text {
+                    error-title := Text {
+                        vertical-stretch: 0;
                         text: root.error-modal-title;
                         font-size: 18px;
                         font-weight: 600;
                         color: Palette.foreground;
+                        accessible-role: text;
+                        accessible-label: "Error dialog title";
                     }
 
-                    Text {
-                        text: root.error-modal-message;
-                        wrap: word-wrap;
-                        color: Palette.foreground;
+                    error-message-scroll := ScrollView {
+                        vertical-stretch: 1;
+                        min-height: 0px;
+                        horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
+                        vertical-scrollbar-policy: ScrollBarPolicy.as-needed;
+                        content-width: self.visible-width;
+                        content-height: error-message-text.preferred-height;
+                        accessible-role: groupbox;
+                        accessible-label: "Error message scroll area";
+
+                        error-message-text := Text {
+                            width: error-message-scroll.visible-width;
+                            text: root.error-modal-message;
+                            wrap: word-wrap;
+                            color: Palette.foreground;
+                            accessible-role: text;
+                            accessible-label: "Error message text";
+                        }
                     }
 
-                    HorizontalBox {
+                    error-footer := HorizontalLayout {
+                        vertical-stretch: 0;
                         padding: 0px;
                         spacing: 10px;
                         alignment: end;

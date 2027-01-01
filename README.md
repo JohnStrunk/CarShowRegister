@@ -94,6 +94,9 @@ The `Configuration` tab applies these rules:
   invalid fields or a storage write error occurs, the application shows an
   in-window error modal naming the problem. It stays on the `Configuration` tab
   and preserves buffered edits.
+- The in-window error modal stays within the window bounds so the title and
+  `OK` button remain visible. When a message exceeds the available space, the
+  message area scrolls vertically without horizontal overflow.
 - When `Configuration` has unsaved changes, the application shows an in-window
   modal with `Cancel`, `Discard`, and `Save`. This modal appears when you
   select `Close Database`, switch to another tab (`People`, `Owners`,
@@ -127,6 +130,11 @@ The `People` tab applies these rules:
   displays `No people registered.` centered in the table body.
 - Columns auto-size proportionally to fit the window without a horizontal
   scrollbar. A vertical scrollbar appears when rows exceed the table height.
+- When at least one person is displayed, a non-scrolling totals status row is
+  pinned at the bottom of the table showing `Total (<count>)` under `Name`,
+  the club member count under `Member`, summed totals under `Cars`, `Booths`,
+  `Shirts`, and `Due` (bold red parentheses when negative), and blank cells
+  under `Owed` and `Paid`. The totals row is hidden when the table is empty.
 - When you click an inactive column header, the table sorts by that column
   in ascending order. When you click the active column header, the table
   toggles between ascending (`▲`) and descending (`▼`) order.
@@ -196,6 +204,11 @@ All four view tables share these sorting, filtering, and layout rules:
   ascending.
 - Columns auto-size proportionally without a horizontal scrollbar. A vertical
   scrollbar appears when rows exceed the table height.
+- When at least one row is visible, a non-scrolling totals status row is pinned
+  at the bottom of each table showing the same column totals as the
+  corresponding printed report, computed over the currently filtered rows.
+  When a tab has no rows or active filters match zero rows, the totals row is
+  hidden.
 - Each tab keeps its own sort and filter state across tab switches while the
   database stays open. Opening, creating, or closing a database resets every
   tab to its first column ascending and clears all filters.
