@@ -27,6 +27,7 @@ fn tooltip_is_visible(app: &AppWorld) {
         "Cards" => window.get_cards_tab_tooltip().to_string(),
         "Import/Export" => window.get_import_export_tab_tooltip().to_string(),
         "Export as CSV..." => window.get_export_vehicles_csv_tooltip().to_string(),
+        "Import from CSV..." => window.get_import_vehicles_csv_tooltip().to_string(),
         "About" => window.get_about_tab_tooltip().to_string(),
         "View License" => window.get_about_view_license_tooltip().to_string(),
         "Find the current and previous releases on GitHub" => {

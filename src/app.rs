@@ -8,6 +8,10 @@ use crate::config_form::{ConfigField, ConfigFormState, DatePickerState, DatePick
 use crate::csv_export::{
     DEFAULT_VEHICLES_CSV_FILENAME, count_registered_vehicles, write_vehicles_csv_file,
 };
+use crate::csv_import::{
+    ConflictPresentation, ConflictResolution, CsvImportError, CsvImportSession, commit_csv_import,
+    read_vehicles_csv_file,
+};
 use crate::date_util::{CalendarDate, today_utc};
 use crate::dialogs::{
     ISSUES_URL, RELEASES_URL, SystemDialogs, csv_file_filters, database_file_filters,
@@ -963,6 +967,86 @@ fn execute_leave_action(
         PendingLeaveAction::Exit => {
             on_exit();
             let _ = window.hide();
+        }
+    }
+}
+
+fn sync_import_conflict_to_window(window: &AppWindow, conflict: &ConflictPresentation) {
+    clear_tooltip(window);
+    window.set_import_conflict_pass_label(conflict.pass_label.clone().into());
+    window.set_import_conflict_title(conflict.title.clone().into());
+    window.set_import_conflict_subtitle(conflict.subtitle.clone().into());
+    window.set_import_conflict_existing_label(conflict.existing_label.clone().into());
+    window.set_import_conflict_imported_label(conflict.imported_label.clone().into());
+    window.set_import_conflict_candidate_index(conflict.candidate_index as i32);
+    window.set_import_conflict_candidate_count(conflict.candidate_count as i32);
+    let rows: Vec<ConflictFieldRow> = conflict
+        .fields
+        .iter()
+        .map(|f| ConflictFieldRow {
+            label: f.label.clone().into(),
+            existing_value: f.existing_value.clone().into(),
+            imported_value: f.imported_value.clone().into(),
+            differs: f.differs,
+        })
+        .collect();
+    window.set_import_conflict_fields(ModelRc::from(Rc::new(VecModel::from(rows))));
+    window.set_import_conflict_visible(true);
+}
+
+fn hide_import_conflict(window: &AppWindow) {
+    window.set_import_conflict_visible(false);
+    window.set_import_conflict_fields(ModelRc::from(Rc::new(
+        VecModel::<ConflictFieldRow>::default(),
+    )));
+}
+
+#[allow(clippy::too_many_arguments)]
+fn advance_or_commit_csv_import(
+    window: &AppWindow,
+    active_db: &Rc<RefCell<Option<ShowDatabase>>>,
+    tables: &Rc<RefCell<TableStates>>,
+    form_state: &Rc<RefCell<ConfigFormState>>,
+    dialogs: &Rc<dyn SystemDialogs>,
+    import_session: &Rc<RefCell<Option<CsvImportSession>>>,
+) {
+    let conflict = import_session
+        .borrow()
+        .as_ref()
+        .and_then(CsvImportSession::current_conflict);
+    if let Some(c) = conflict {
+        sync_import_conflict_to_window(window, &c);
+        return;
+    }
+
+    hide_import_conflict(window);
+    let Some(session) = import_session.borrow_mut().take() else {
+        return;
+    };
+    let plan = match session.into_plan() {
+        Ok(p) => p,
+        Err(err) => {
+            dialogs.show_error(&err.to_string());
+            return;
+        }
+    };
+
+    let commit_result = {
+        let mut borrow = active_db.borrow_mut();
+        let Some(db) = borrow.as_mut() else {
+            return;
+        };
+        commit_csv_import(db, &plan)
+    };
+
+    match commit_result {
+        Ok(summary) => {
+            reload_all_tables_from_db(window, active_db, tables);
+            refresh_next_car_number(window, active_db, form_state);
+            show_error_modal_titled(window, "Import Complete", summary.format_message());
+        }
+        Err(err) => {
+            dialogs.show_error(&format!("Could not import CSV registrations: {err}"));
         }
     }
 }
@@ -2907,6 +2991,151 @@ pub fn wire_app(
         });
     }
 
+    let import_session: Rc<RefCell<Option<CsvImportSession>>> = Rc::new(RefCell::new(None));
+
+    {
+        let window_weak = window.as_weak();
+        let active_db = active_db.clone();
+        let tables = tables.clone();
+        let form_state = form_state.clone();
+        let dialogs = dialogs.clone();
+        let import_session = import_session.clone();
+        window.on_import_vehicles_csv_requested(move || {
+            let filters = csv_file_filters();
+            let Some(source_path) = dialogs.open_csv_file(&filters) else {
+                return;
+            };
+
+            let rows = match read_vehicles_csv_file(&source_path) {
+                Ok(r) => r,
+                Err(CsvImportError::Io(msg)) => {
+                    dialogs.show_error(&msg);
+                    return;
+                }
+                Err(err) => {
+                    if let Some(window) = window_weak.upgrade() {
+                        show_error_modal_titled(&window, "Import Error", err.to_string());
+                    }
+                    return;
+                }
+            };
+
+            if rows.is_empty() {
+                if let Some(window) = window_weak.upgrade() {
+                    show_error_modal_titled(
+                        &window,
+                        "No Registration Rows",
+                        "The selected CSV file contains no registration rows to import."
+                            .to_string(),
+                    );
+                }
+                return;
+            }
+
+            let existing_regs_result = {
+                let borrow = active_db.borrow();
+                let Some(db) = borrow.as_ref() else {
+                    return;
+                };
+                list_people(db)
+            };
+            let existing_regs = match existing_regs_result {
+                Ok(people) => people,
+                Err(err) => {
+                    dialogs.show_error(&format!("Could not load registrations: {err}"));
+                    return;
+                }
+            };
+
+            *import_session.borrow_mut() = Some(CsvImportSession::new(rows, existing_regs));
+            if let Some(window) = window_weak.upgrade() {
+                advance_or_commit_csv_import(
+                    &window,
+                    &active_db,
+                    &tables,
+                    &form_state,
+                    &dialogs,
+                    &import_session,
+                );
+            }
+        });
+    }
+
+    let make_resolve_handler = |resolution: ConflictResolution| {
+        let window_weak = window.as_weak();
+        let active_db = active_db.clone();
+        let tables = tables.clone();
+        let form_state = form_state.clone();
+        let dialogs = dialogs.clone();
+        let import_session = import_session.clone();
+        move || {
+            if let Some(session) = import_session.borrow_mut().as_mut() {
+                session.resolve_current(resolution);
+            }
+            if let Some(window) = window_weak.upgrade() {
+                advance_or_commit_csv_import(
+                    &window,
+                    &active_db,
+                    &tables,
+                    &form_state,
+                    &dialogs,
+                    &import_session,
+                );
+            }
+        }
+    };
+    window.on_import_conflict_use_imported(make_resolve_handler(ConflictResolution::UseImported));
+    window.on_import_conflict_use_existing(make_resolve_handler(ConflictResolution::UseExisting));
+    window.on_import_conflict_keep_both(make_resolve_handler(ConflictResolution::KeepBoth));
+    window.on_import_conflict_skip_import(make_resolve_handler(ConflictResolution::SkipImport));
+
+    {
+        let window_weak = window.as_weak();
+        let import_session = import_session.clone();
+        window.on_import_conflict_prev_candidate(move || {
+            let conflict = {
+                let mut borrow = import_session.borrow_mut();
+                let Some(session) = borrow.as_mut() else {
+                    return;
+                };
+                session.step_candidate(-1);
+                session.current_conflict()
+            };
+            if let (Some(window), Some(c)) = (window_weak.upgrade(), conflict) {
+                sync_import_conflict_to_window(&window, &c);
+            }
+        });
+    }
+
+    {
+        let window_weak = window.as_weak();
+        let import_session = import_session.clone();
+        window.on_import_conflict_next_candidate(move || {
+            let conflict = {
+                let mut borrow = import_session.borrow_mut();
+                let Some(session) = borrow.as_mut() else {
+                    return;
+                };
+                session.step_candidate(1);
+                session.current_conflict()
+            };
+            if let (Some(window), Some(c)) = (window_weak.upgrade(), conflict) {
+                sync_import_conflict_to_window(&window, &c);
+            }
+        });
+    }
+
+    {
+        let window_weak = window.as_weak();
+        let import_session = import_session.clone();
+        window.on_import_conflict_cancel(move || {
+            *import_session.borrow_mut() = None;
+            if let Some(window) = window_weak.upgrade() {
+                hide_import_conflict(&window);
+            }
+        });
+    }
+
     {
         let window_weak = window.as_weak();
         window.on_about_view_license_clicked(move || {
@@ -2979,7 +3208,8 @@ pub fn wire_app(
                     || window.get_unsaved_modal_visible()
                     || window.get_date_picker_visible()
                     || window.get_person_dialog_visible()
-                    || window.get_person_delete_confirm_visible())
+                    || window.get_person_delete_confirm_visible()
+                    || window.get_import_conflict_visible())
             {
                 return slint::CloseRequestResponse::KeepWindowShown;
             }
