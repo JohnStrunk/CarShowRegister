@@ -17,7 +17,7 @@ fn about_content_ok(app: &AppWorld) {
     assert_eq!(window.get_about_app_version().as_str(), expected_version);
     assert_eq!(
         window.get_about_copyright().as_str(),
-        "Copyright © 2026 John Strunk"
+        "Copyright © 2026-2027 John Strunk"
     );
     assert!(
         window
@@ -51,7 +51,7 @@ fn about_content_ok(app: &AppWorld) {
     for label in [
         "Car Show Register",
         expected_version.as_str(),
-        "Copyright © 2026 John Strunk",
+        "Copyright © 2026-2027 John Strunk",
         "View License",
         "Looking for the latest version?",
         "Find the current and previous releases on GitHub",
