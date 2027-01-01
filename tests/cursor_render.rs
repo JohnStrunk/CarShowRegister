@@ -44,6 +44,10 @@ impl SystemDialogs for StubDialogs {
         None
     }
 
+    fn open_csv_file(&self, _filters: &[FileFilter]) -> Option<std::path::PathBuf> {
+        None
+    }
+
     fn save_csv_file(
         &self,
         _filters: &[FileFilter],
@@ -66,6 +70,10 @@ impl SystemDialogs for StubDialogs {
         _deck: &car_show_register::cards::WindshieldCardDeck,
     ) -> Result<car_show_register::print_backend::PrintOutcome, String> {
         Ok(car_show_register::print_backend::PrintOutcome::Printed)
+    }
+
+    fn open_url(&self, _url: &str) -> Result<(), String> {
+        Ok(())
     }
 }
 

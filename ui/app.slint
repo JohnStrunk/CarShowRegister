@@ -142,6 +142,13 @@ export struct FilterOptionItem {
     selected: bool,
 }
 
+export struct ConflictFieldRow {
+    label: string,
+    existing_value: string,
+    imported_value: string,
+    differs: bool,
+}
+
 component FormTextInput inherits Rectangle {
     in-out property <string> text;
     in property <string> label;
@@ -537,7 +544,7 @@ component TabHeader inherits Rectangle {
     callback clicked();
     callback hover-changed(hovered: bool, text: string, anchor-x: length, anchor-y: length, anchor-height: length);
 
-    min-width: max(96px, label-text.preferred-width + 24px);
+    min-width: max(64px, label-text.preferred-width + 20px);
     min-height: 36px;
     horizontal-stretch: 0;
     background: root.selected ? Palette.background : Palette.alternate-background;
@@ -552,9 +559,9 @@ component TabHeader inherits Rectangle {
     accessible-action-default => { root.clicked(); }
 
     label-text := Text {
-        x: 12px;
+        x: 10px;
         y: 0px;
-        width: parent.width - 24px;
+        width: parent.width - 20px;
         height: parent.height - 3px;
         text: root.text;
         font-weight: root.selected ? 600 : 400;
@@ -983,6 +990,58 @@ component ReadOnlyCheckbox inherits Rectangle {
     }
 }
 
+component LinkText inherits Rectangle {
+    in property <string> text;
+    in property <string> tooltip;
+
+    callback clicked();
+    callback hover-changed(hovered: bool, text: string, anchor-x: length, anchor-y: length, anchor-height: length);
+
+    width: link-label.preferred-width;
+    height: max(22px, link-label.preferred-height + 2px);
+    horizontal-stretch: 0;
+    vertical-stretch: 0;
+
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-description: root.tooltip;
+    accessible-action-default => { root.clicked(); }
+
+    link-label := Text {
+        x: 0px;
+        y: (parent.height - self.height) / 2;
+        text: root.text;
+        color: Palette.accent-background;
+        vertical-alignment: center;
+    }
+
+    Rectangle {
+        x: 0px;
+        y: link-label.y + link-label.height - 1px;
+        width: link-label.preferred-width;
+        height: 1px;
+        background: Palette.accent-background;
+    }
+
+    hover := TouchArea {
+        width: 100%;
+        height: 100%;
+        mouse-cursor: pointer;
+
+        clicked => { root.clicked(); }
+
+        changed has-hover => {
+            root.hover-changed(
+                self.has-hover,
+                root.tooltip,
+                root.absolute-position.x,
+                root.absolute-position.y,
+                root.height
+            );
+        }
+    }
+}
+
 export component AppWindow inherits Window {
     title: "Car Show Register";
     preferred-width: 900px;
@@ -1031,6 +1090,9 @@ export component AppWindow inherits Window {
     in-out property <bool> error-modal-visible: false;
     in-out property <string> error-modal-title: "Error";
     in-out property <string> error-modal-message: "";
+
+    in-out property <bool> license-modal-visible: false;
+    in-out property <string> license-modal-text: "";
 
     in-out property <bool> person-dialog-visible: false;
     in-out property <string> person-dialog-title: "Add Person";
@@ -1118,6 +1180,35 @@ export component AppWindow inherits Window {
     in property <string> import-export-tab-tooltip: "Import or export show data.";
     in property <string> export-vehicles-csv-label: "Export as CSV...";
     in property <string> export-vehicles-csv-tooltip: "Export all registered vehicles to a CSV file.";
+    in property <string> import-vehicles-csv-label: "Import from CSV...";
+    in property <string> import-vehicles-csv-tooltip: "Import registered vehicles from a CSV file.";
+
+    // CSV import conflict-resolution modal state.
+    in-out property <bool> import-conflict-visible: false;
+    in-out property <string> import-conflict-pass-label: "";
+    in-out property <string> import-conflict-title: "";
+    in-out property <string> import-conflict-subtitle: "";
+    in-out property <string> import-conflict-existing-label: "Existing Record";
+    in-out property <string> import-conflict-imported-label: "Imported CSV Record";
+    in-out property <int> import-conflict-candidate-index: 0;
+    in-out property <int> import-conflict-candidate-count: 1;
+    in-out property <[ConflictFieldRow]> import-conflict-fields: [];
+
+    in property <string> about-tab-label: "About";
+    in property <string> about-tab-tooltip: "View application version, license, release, and support information.";
+    in property <string> about-app-name: "Car Show Register";
+    in-out property <string> about-app-version: "";
+    in property <string> about-copyright: "Copyright © 2026-2027 John Strunk";
+    in property <string> about-license-summary: "Licensed under the GNU Affero General Public License v3.0 (AGPL-3.0).";
+    in property <string> about-warranty-notice: "This program comes with ABSOLUTELY NO WARRANTY. This is free software, and you are welcome to redistribute it under the terms of the GNU Affero General Public License v3.0.";
+    in property <string> about-view-license-label: "View License";
+    in property <string> about-view-license-tooltip: "View the full GNU Affero General Public License v3.0 text.";
+    in property <string> about-releases-prompt: "Looking for the latest version?";
+    in property <string> about-releases-link-label: "Find the current and previous releases on GitHub";
+    in property <string> about-releases-link-tooltip: "Open https://github.com/JohnStrunk/CarShowRegister/releases in your default web browser.";
+    in property <string> about-issues-prompt: "Found a bug or need a new feature?";
+    in property <string> about-issues-link-label: "Open an issue";
+    in property <string> about-issues-link-tooltip: "Open https://github.com/JohnStrunk/CarShowRegister/issues in your default web browser.";
 
     in property <string> print-button-label: "Print...";
     in property <string> print-owners-tooltip: "Print the Registered Owners report in the current order.";
@@ -1270,6 +1361,14 @@ export component AppWindow inherits Window {
     callback print-report-requested(index: int);
     callback print-cards-requested();
     callback export-vehicles-csv-requested();
+    callback import-vehicles-csv-requested();
+    callback import-conflict-prev-candidate();
+    callback import-conflict-next-candidate();
+    callback import-conflict-use-imported();
+    callback import-conflict-use-existing();
+    callback import-conflict-keep-both();
+    callback import-conflict-skip-import();
+    callback import-conflict-cancel();
 
     callback person-text-edited(field: int, value: string);
     callback person-text-blur(field: int);
@@ -1299,6 +1398,10 @@ export component AppWindow inherits Window {
     callback unsaved-save-clicked();
     callback unsaved-discard-clicked();
     callback error-modal-dismissed();
+    callback about-view-license-clicked();
+    callback license-modal-dismissed();
+    callback about-releases-link-clicked();
+    callback about-issues-link-clicked();
 
     function update-tooltip(hovered: bool, text: string, ax: length, ay: length, ah: length) {
         if hovered {
@@ -1498,6 +1601,16 @@ export component AppWindow inherits Window {
                     tooltip: root.import-export-tab-tooltip;
                     selected: root.active-tab-index == 7;
                     clicked => { root.request-tab-switch(7); }
+                    hover-changed(hovered, text, ax, ay, ah) => {
+                        root.update-tooltip(hovered, text, ax, ay, ah);
+                    }
+                }
+
+                TabHeader {
+                    text: root.about-tab-label;
+                    tooltip: root.about-tab-tooltip;
+                    selected: root.active-tab-index == 8;
+                    clicked => { root.request-tab-switch(8); }
                     hover-changed(hovered, text, ax, ay, ah) => {
                         root.update-tooltip(hovered, text, ax, ay, ah);
                     }
@@ -4165,6 +4278,147 @@ export component AppWindow inherits Window {
                                 root.update-tooltip(hovered, text, ax, ay, ah);
                             }
                         }
+
+                        TooltipButton {
+                            text: root.import-vehicles-csv-label;
+                            tooltip: root.import-vehicles-csv-tooltip;
+                            enabled: true;
+                            clicked => { root.import-vehicles-csv-requested(); }
+                            hover-changed(hovered, text, ax, ay, ah) => {
+                                root.update-tooltip(hovered, text, ax, ay, ah);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        if root.active-tab-index == 8 : VerticalLayout {
+            vertical-stretch: 1;
+            padding: 14px;
+            spacing: 12px;
+            alignment: start;
+
+            Text {
+                text: "About";
+                font-size: 20px;
+                font-weight: 600;
+                vertical-alignment: center;
+            }
+
+            Rectangle {
+                border-width: 1px;
+                border-color: Palette.border;
+                border-radius: 4px;
+                background: Palette.control-background;
+
+                VerticalLayout {
+                    padding: 20px;
+                    spacing: 12px;
+                    alignment: start;
+
+                    Text {
+                        text: root.about-app-name;
+                        font-size: 22px;
+                        font-weight: 600;
+                        color: Palette.foreground;
+                        accessible-role: text;
+                        accessible-label: root.about-app-name;
+                    }
+
+                    Text {
+                        text: root.about-app-version;
+                        font-size: 14px;
+                        color: Palette.foreground;
+                        accessible-role: text;
+                        accessible-label: root.about-app-version;
+                    }
+
+                    Text {
+                        text: root.about-copyright;
+                        font-size: 14px;
+                        color: Palette.foreground;
+                        accessible-role: text;
+                        accessible-label: root.about-copyright;
+                    }
+
+                    Text {
+                        text: root.about-license-summary;
+                        font-size: 13px;
+                        wrap: word-wrap;
+                        color: Palette.foreground;
+                    }
+
+                    Text {
+                        text: root.about-warranty-notice;
+                        font-size: 13px;
+                        wrap: word-wrap;
+                        color: Palette.foreground;
+                    }
+
+                    HorizontalLayout {
+                        spacing: 12px;
+                        alignment: start;
+
+                        TooltipButton {
+                            text: root.about-view-license-label;
+                            tooltip: root.about-view-license-tooltip;
+                            clicked => { root.about-view-license-clicked(); }
+                            hover-changed(hovered, text, ax, ay, ah) => {
+                                root.update-tooltip(hovered, text, ax, ay, ah);
+                            }
+                        }
+                    }
+
+                    Rectangle {
+                        height: 1px;
+                        background: Palette.border;
+                    }
+
+                    HorizontalLayout {
+                        spacing: 6px;
+                        alignment: start;
+
+                        Text {
+                            text: root.about-releases-prompt;
+                            font-size: 14px;
+                            vertical-alignment: center;
+                            color: Palette.foreground;
+                            accessible-role: text;
+                            accessible-label: root.about-releases-prompt;
+                        }
+
+                        LinkText {
+                            text: root.about-releases-link-label;
+                            tooltip: root.about-releases-link-tooltip;
+                            clicked => { root.about-releases-link-clicked(); }
+                            hover-changed(hovered, text, ax, ay, ah) => {
+                                root.update-tooltip(hovered, text, ax, ay, ah);
+                            }
+                        }
+                    }
+
+                    HorizontalLayout {
+                        spacing: 6px;
+                        alignment: start;
+
+                        Text {
+                            text: root.about-issues-prompt;
+                            font-size: 14px;
+                            vertical-alignment: center;
+                            color: Palette.foreground;
+                            accessible-role: text;
+                            accessible-label: root.about-issues-prompt;
+                        }
+
+                        LinkText {
+                            text: root.about-issues-link-label;
+                            tooltip: root.about-issues-link-tooltip;
+                            clicked => { root.about-issues-link-clicked(); }
+                            hover-changed(hovered, text, ax, ay, ah) => {
+                                root.update-tooltip(hovered, text, ax, ay, ah);
+                            }
+                        }
                     }
                 }
             }
@@ -4233,6 +4487,7 @@ export component AppWindow inherits Window {
             key-pressed(event) => {
                 if event.text == Key.Escape
                     && !root.person-delete-confirm-visible
+                    && !root.import-conflict-visible
                     && !root.error-modal-visible
                 {
                     root.person-cancel-clicked();
@@ -5363,6 +5618,223 @@ export component AppWindow inherits Window {
         }
     }
 
+    // In-window CSV import conflict-resolution modal
+    if root.import-conflict-visible : Rectangle {
+        x: 0px;
+        y: 0px;
+        width: 100%;
+        height: 100%;
+        background: #00000066;
+
+        TouchArea {
+            width: 100%;
+            height: 100%;
+        }
+
+        conflict-scope := FocusScope {
+            width: 100%;
+            height: 100%;
+
+            init => {
+                self.focus();
+            }
+
+            key-pressed(event) => {
+                if event.text == Key.Escape {
+                    root.import-conflict-cancel();
+                    return accept;
+                }
+                return reject;
+            }
+
+            Rectangle {
+                width: min(760px, root.width - 48px);
+                height: min(conflict-content.preferred-height, root.height - 48px);
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                background: Palette.background;
+                border-radius: 8px;
+                border-width: 1px;
+                border-color: Palette.border;
+                drop-shadow-blur: 16px;
+                drop-shadow-offset-y: 4px;
+                drop-shadow-color: #00000060;
+
+                conflict-content := VerticalBox {
+                    padding: 20px;
+                    spacing: 12px;
+
+                    Text {
+                        text: root.import-conflict-pass-label;
+                        font-size: 12px;
+                        color: Palette.foreground;
+                        opacity: 0.75;
+                    }
+
+                    Text {
+                        text: root.import-conflict-title;
+                        font-size: 18px;
+                        font-weight: 600;
+                        color: Palette.foreground;
+                    }
+
+                    Text {
+                        text: root.import-conflict-subtitle;
+                        wrap: word-wrap;
+                        color: Palette.foreground;
+                    }
+
+                    if root.import-conflict-candidate-count > 1 : HorizontalBox {
+                        padding: 0px;
+                        spacing: 8px;
+                        alignment: start;
+
+                        TooltipButton {
+                            text: "Previous Match";
+                            tooltip: "Compare the previous matching record.";
+                            clicked => { root.import-conflict-prev-candidate(); }
+                            hover-changed(hovered, text, ax, ay, ah) => {
+                                root.update-tooltip(hovered, text, ax, ay, ah);
+                            }
+                        }
+
+                        Text {
+                            text: "Match " + (root.import-conflict-candidate-index + 1) + " of " + root.import-conflict-candidate-count;
+                            vertical-alignment: center;
+                            color: Palette.foreground;
+                        }
+
+                        TooltipButton {
+                            text: "Next Match";
+                            tooltip: "Compare the next matching record.";
+                            clicked => { root.import-conflict-next-candidate(); }
+                            hover-changed(hovered, text, ax, ay, ah) => {
+                                root.update-tooltip(hovered, text, ax, ay, ah);
+                            }
+                        }
+                    }
+
+                    // Header row
+                    HorizontalLayout {
+                        spacing: 8px;
+                        padding-top: 4px;
+                        padding-bottom: 4px;
+
+                        Text {
+                            width: 110px;
+                            text: "Field";
+                            font-weight: 600;
+                            color: Palette.foreground;
+                        }
+                        Text {
+                            horizontal-stretch: 1;
+                            text: root.import-conflict-existing-label;
+                            font-weight: 600;
+                            color: Palette.foreground;
+                        }
+                        Text {
+                            horizontal-stretch: 1;
+                            text: root.import-conflict-imported-label;
+                            font-weight: 600;
+                            color: Palette.foreground;
+                        }
+                    }
+
+                    VerticalLayout {
+                        spacing: 4px;
+
+                        for row in root.import-conflict-fields : Rectangle {
+                            height: 28px;
+                            border-radius: 3px;
+                            background: row.differs ? #ffd96644 : transparent;
+
+                            HorizontalLayout {
+                                padding-left: 6px;
+                                padding-right: 6px;
+                                spacing: 8px;
+
+                                Text {
+                                    width: 104px;
+                                    text: row.label;
+                                    font-weight: row.differs ? 600 : 400;
+                                    vertical-alignment: center;
+                                    color: Palette.foreground;
+                                }
+                                Text {
+                                    horizontal-stretch: 1;
+                                    text: row.existing_value == "" ? "(blank)" : row.existing_value;
+                                    vertical-alignment: center;
+                                    overflow: elide;
+                                    color: Palette.foreground;
+                                }
+                                Text {
+                                    horizontal-stretch: 1;
+                                    text: row.imported_value == "" ? "(blank)" : row.imported_value;
+                                    font-weight: row.differs ? 600 : 400;
+                                    vertical-alignment: center;
+                                    overflow: elide;
+                                    color: Palette.foreground;
+                                }
+                            }
+                        }
+                    }
+
+                    HorizontalBox {
+                        padding: 0px;
+                        spacing: 8px;
+                        alignment: end;
+
+                        TooltipButton {
+                            text: "Cancel Import";
+                            tooltip: "Abort the entire CSV import without changing the database.";
+                            clicked => { root.import-conflict-cancel(); }
+                            hover-changed(hovered, text, ax, ay, ah) => {
+                                root.update-tooltip(hovered, text, ax, ay, ah);
+                            }
+                        }
+
+                        TooltipButton {
+                            text: "Skip Import";
+                            tooltip: "Skip importing this record.";
+                            clicked => { root.import-conflict-skip-import(); }
+                            hover-changed(hovered, text, ax, ay, ah) => {
+                                root.update-tooltip(hovered, text, ax, ay, ah);
+                            }
+                        }
+
+                        TooltipButton {
+                            text: "Keep Both";
+                            tooltip: "Keep the existing record and add the imported record as a new entry.";
+                            clicked => { root.import-conflict-keep-both(); }
+                            hover-changed(hovered, text, ax, ay, ah) => {
+                                root.update-tooltip(hovered, text, ax, ay, ah);
+                            }
+                        }
+
+                        TooltipButton {
+                            text: "Use Existing";
+                            tooltip: "Keep the existing record unchanged.";
+                            clicked => { root.import-conflict-use-existing(); }
+                            hover-changed(hovered, text, ax, ay, ah) => {
+                                root.update-tooltip(hovered, text, ax, ay, ah);
+                            }
+                        }
+
+                        TooltipButton {
+                            text: "Use Imported";
+                            tooltip: "Replace the existing record's CSV fields with the imported values.";
+                            primary: true;
+                            clicked => { root.import-conflict-use-imported(); }
+                            hover-changed(hovered, text, ax, ay, ah) => {
+                                root.update-tooltip(hovered, text, ax, ay, ah);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     // In-window error modal
     if root.error-modal-visible : Rectangle {
         x: 0px;
@@ -5459,6 +5931,109 @@ export component AppWindow inherits Window {
                             primary: true;
                             min-width: 96px;
                             clicked => { root.error-modal-dismissed(); }
+                            hover-changed(hovered, text, ax, ay, ah) => {
+                                root.update-tooltip(hovered, text, ax, ay, ah);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // In-window full license modal
+    if root.license-modal-visible : Rectangle {
+        x: 0px;
+        y: 0px;
+        width: 100%;
+        height: 100%;
+        background: #00000066;
+
+        TouchArea {
+            width: 100%;
+            height: 100%;
+        }
+
+        license-scope := FocusScope {
+            width: 100%;
+            height: 100%;
+
+            init => {
+                self.focus();
+            }
+
+            key-pressed(event) => {
+                if event.text == Key.Escape || event.text == Key.Return {
+                    root.license-modal-dismissed();
+                    return accept;
+                }
+                if event.text == Key.Tab {
+                    return accept;
+                }
+                return reject;
+            }
+
+            Rectangle {
+                width: min(760px, root.width - 48px);
+                height: min(560px, root.height - 48px);
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                background: Palette.background;
+                border-radius: 8px;
+                border-width: 1px;
+                border-color: Palette.border;
+                drop-shadow-blur: 16px;
+                drop-shadow-offset-y: 4px;
+                drop-shadow-color: #00000060;
+                clip: true;
+
+                VerticalBox {
+                    padding: 20px;
+                    spacing: 12px;
+
+                    Text {
+                        text: "GNU Affero General Public License v3.0";
+                        font-size: 18px;
+                        font-weight: 600;
+                        color: Palette.foreground;
+                    }
+
+                    Rectangle {
+                        vertical-stretch: 1;
+                        border-width: 1px;
+                        border-color: Palette.border;
+                        border-radius: 4px;
+                        background: Palette.control-background;
+
+                        ScrollView {
+                            width: 100%;
+                            height: 100%;
+
+                            VerticalBox {
+                                padding: 12px;
+                                alignment: start;
+
+                                Text {
+                                    text: root.license-modal-text;
+                                    font-size: 12px;
+                                    wrap: word-wrap;
+                                    color: Palette.foreground;
+                                }
+                            }
+                        }
+                    }
+
+                    HorizontalBox {
+                        padding: 0px;
+                        spacing: 10px;
+                        alignment: end;
+
+                        TooltipButton {
+                            text: "Close";
+                            tooltip: "Close the license viewer.";
+                            primary: true;
+                            min-width: 96px;
+                            clicked => { root.license-modal-dismissed(); }
                             hover-changed(hovered, text, ax, ay, ah) => {
                                 root.update-tooltip(hovered, text, ax, ay, ah);
                             }

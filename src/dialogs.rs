@@ -1,8 +1,14 @@
 use std::path::PathBuf;
+use std::process::Command;
 
 use crate::cards::WindshieldCardDeck;
 use crate::print_backend::{PrintOutcome, print_cards_native, print_report_native};
 use crate::reports::PaginatedReport;
+
+/// GitHub Releases URL linked from the About tab.
+pub const RELEASES_URL: &str = "https://github.com/JohnStrunk/CarShowRegister/releases";
+/// GitHub Issues URL linked from the About tab.
+pub const ISSUES_URL: &str = "https://github.com/JohnStrunk/CarShowRegister/issues";
 
 /// Display name for the primary SQLite database file filter.
 pub const SQLITE_FILTER_NAME: &str = "SQLite Databases";
@@ -79,6 +85,9 @@ pub trait SystemDialogs {
     /// Opens a native single-file Save dialog with the provided filters.
     fn save_sqlite_file(&self, filters: &[FileFilter]) -> Option<PathBuf>;
 
+    /// Opens a native single-file Open dialog for CSV import.
+    fn open_csv_file(&self, filters: &[FileFilter]) -> Option<PathBuf>;
+
     /// Opens a native single-file Save dialog for CSV export with a pre-filled filename.
     fn save_csv_file(&self, filters: &[FileFilter], default_file_name: &str) -> Option<PathBuf>;
 
@@ -90,6 +99,54 @@ pub trait SystemDialogs {
 
     /// Opens the native OS print dialog for the windshield card deck.
     fn print_cards(&self, deck: &WindshieldCardDeck) -> Result<PrintOutcome, String>;
+
+    /// Opens an HTTPS URL in the operating system default web browser.
+    fn open_url(&self, url: &str) -> Result<(), String>;
+}
+
+/// Validates that a URL uses HTTPS and contains no whitespace or control characters.
+fn validate_external_url(url: &str) -> Result<(), String> {
+    if !url.starts_with("https://") {
+        return Err("Only HTTPS URLs can be opened.".to_string());
+    }
+    if url.chars().any(|c| c.is_control() || c.is_whitespace()) {
+        return Err("URL contains invalid whitespace or control characters.".to_string());
+    }
+    Ok(())
+}
+
+/// Opens an external HTTPS URL using the platform's default browser handler.
+pub fn open_url_native(url: &str) -> Result<(), String> {
+    validate_external_url(url)?;
+
+    #[cfg(target_os = "windows")]
+    let mut command = {
+        let mut cmd = Command::new("rundll32.exe");
+        cmd.args(["url.dll,FileProtocolHandler", url]);
+        cmd
+    };
+
+    #[cfg(target_os = "macos")]
+    let mut command = {
+        let mut cmd = Command::new("open");
+        cmd.arg(url);
+        cmd
+    };
+
+    #[cfg(all(unix, not(target_os = "macos")))]
+    let mut command = {
+        let mut cmd = Command::new("xdg-open");
+        cmd.arg(url);
+        cmd
+    };
+
+    let status = command
+        .status()
+        .map_err(|err| format!("failed to launch browser command: {err}"))?;
+    if !status.success() {
+        return Err(format!("browser command exited with status {status}"));
+    }
+    Ok(())
 }
 
 /// Production dialog adapter backed by `rfd` and native print backends.
@@ -113,6 +170,15 @@ impl SystemDialogs for NativeDialogs {
             dialog = dialog.add_filter(&filter.name, &exts);
         }
         dialog.save_file()
+    }
+
+    fn open_csv_file(&self, filters: &[FileFilter]) -> Option<PathBuf> {
+        let mut dialog = rfd::FileDialog::new();
+        for filter in filters {
+            let exts: Vec<&str> = filter.extensions.iter().map(String::as_str).collect();
+            dialog = dialog.add_filter(&filter.name, &exts);
+        }
+        dialog.pick_file()
     }
 
     fn save_csv_file(&self, filters: &[FileFilter], default_file_name: &str) -> Option<PathBuf> {
@@ -139,5 +205,39 @@ impl SystemDialogs for NativeDialogs {
 
     fn print_cards(&self, deck: &WindshieldCardDeck) -> Result<PrintOutcome, String> {
         print_cards_native(deck)
+    }
+
+    fn open_url(&self, url: &str) -> Result<(), String> {
+        open_url_native(url)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn validate_external_url_accepts_github_urls() {
+        assert!(validate_external_url(RELEASES_URL).is_ok());
+        assert!(validate_external_url(ISSUES_URL).is_ok());
+    }
+
+    #[test]
+    fn validate_external_url_rejects_non_https_and_invalid_chars() {
+        for bad in [
+            "",
+            "http://github.com/JohnStrunk/CarShowRegister/releases",
+            "file:///etc/passwd",
+            "javascript:alert(1)",
+            "https://example.com/with space",
+            "https://example.com/\tbad",
+            "https://example.com/\nbad",
+            "https://example.com/\0bad",
+        ] {
+            assert!(
+                validate_external_url(bad).is_err(),
+                "expected validate_external_url({bad:?}) to fail"
+            );
+        }
     }
 }

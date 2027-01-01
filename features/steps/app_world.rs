@@ -4,6 +4,9 @@ use std::rc::Rc;
 
 use car_show_register::app::{AppController, AppWindow, wire_app};
 use car_show_register::cards::WindshieldCardDeck;
+use car_show_register::csv_import::{
+    CsvImportError, CsvImportSession, CsvImportSummary, ParsedCsvRow,
+};
 use car_show_register::dialogs::{DialogMode, FileFilter, SystemDialogs};
 use car_show_register::print_backend::PrintOutcome;
 use car_show_register::registration::{PersonRegistration, ShowPrices};
@@ -41,13 +44,17 @@ pub struct RecordedCsvSaveCall {
 pub struct FakeDialogs {
     pub next_open: RefCell<Option<PathBuf>>,
     pub next_save: RefCell<Option<PathBuf>>,
+    pub next_csv_open: RefCell<Option<PathBuf>>,
     pub next_csv_save: RefCell<Option<PathBuf>>,
     pub calls: RefCell<Vec<RecordedDialogCall>>,
+    pub csv_open_calls: RefCell<Vec<Vec<FileFilter>>>,
     pub csv_save_calls: RefCell<Vec<RecordedCsvSaveCall>>,
     pub errors: RefCell<Vec<String>>,
     pub printed_reports: RefCell<Vec<PaginatedReport>>,
     pub printed_cards: RefCell<Vec<WindshieldCardDeck>>,
     pub next_print_result: RefCell<Result<PrintOutcome, String>>,
+    pub opened_urls: RefCell<Vec<String>>,
+    pub next_open_url_result: RefCell<Result<(), String>>,
 }
 
 impl Default for FakeDialogs {
@@ -55,13 +62,17 @@ impl Default for FakeDialogs {
         Self {
             next_open: RefCell::new(None),
             next_save: RefCell::new(None),
+            next_csv_open: RefCell::new(None),
             next_csv_save: RefCell::new(None),
             calls: RefCell::new(Vec::new()),
+            csv_open_calls: RefCell::new(Vec::new()),
             csv_save_calls: RefCell::new(Vec::new()),
             errors: RefCell::new(Vec::new()),
             printed_reports: RefCell::new(Vec::new()),
             printed_cards: RefCell::new(Vec::new()),
             next_print_result: RefCell::new(Ok(PrintOutcome::Printed)),
+            opened_urls: RefCell::new(Vec::new()),
+            next_open_url_result: RefCell::new(Ok(())),
         }
     }
 }
@@ -81,6 +92,11 @@ impl SystemDialogs for FakeDialogs {
             filters: filters.to_vec(),
         });
         self.next_save.borrow_mut().take()
+    }
+
+    fn open_csv_file(&self, filters: &[FileFilter]) -> Option<PathBuf> {
+        self.csv_open_calls.borrow_mut().push(filters.to_vec());
+        self.next_csv_open.borrow_mut().take()
     }
 
     fn save_csv_file(&self, filters: &[FileFilter], default_file_name: &str) -> Option<PathBuf> {
@@ -103,6 +119,11 @@ impl SystemDialogs for FakeDialogs {
     fn print_cards(&self, deck: &WindshieldCardDeck) -> Result<PrintOutcome, String> {
         self.printed_cards.borrow_mut().push(deck.clone());
         self.next_print_result.borrow().clone()
+    }
+
+    fn open_url(&self, url: &str) -> Result<(), String> {
+        self.opened_urls.borrow_mut().push(url.to_string());
+        self.next_open_url_result.borrow().clone()
     }
 }
 
@@ -133,6 +154,12 @@ pub struct AppWorld {
     pub last_cards: Option<WindshieldCardDeck>,
     pub csv_export_target: Option<PathBuf>,
     pub csv_prop_failures: Vec<String>,
+    pub imp_parsed_rows: Vec<ParsedCsvRow>,
+    pub imp_error: Option<CsvImportError>,
+    pub imp_session: Option<CsvImportSession>,
+    pub imp_summary: Option<CsvImportSummary>,
+    pub imp_prop_failures: Vec<String>,
+    pub imp_db_path: Option<PathBuf>,
 }
 
 impl Default for AppWorld {
@@ -164,6 +191,12 @@ impl Default for AppWorld {
             last_cards: None,
             csv_export_target: None,
             csv_prop_failures: Vec::new(),
+            imp_parsed_rows: Vec::new(),
+            imp_error: None,
+            imp_session: None,
+            imp_summary: None,
+            imp_prop_failures: Vec::new(),
+            imp_db_path: None,
         }
     }
 }
