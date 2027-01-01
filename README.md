@@ -23,8 +23,8 @@ specifications, and the initial Car Show Register application. It includes:
 
 The initial application implements the launch window, database
 open/create/close, and a tabbed main screen with the `Configuration`,
-`People`, `Owners`, `Vehicles`, `Vendors`, `Shirts`, `Cards`, and
-`Import/Export` tabs.
+`People`, `Owners`, `Vehicles`, `Vendors`, `Shirts`, `Cards`,
+`Import/Export`, and `About` tabs.
 `show-storage` initializes the schema version 2 tables in
 [`SCHEMA.md`](SCHEMA.md) and enables `PRAGMA foreign_keys = ON`. It upgrades
 version `0` and version `1` databases to version `2`, rejects negative
@@ -50,17 +50,19 @@ standalone executable.
 
 Each launch window button shows a description next to the button. The
 `Open...`, `New...`, `Exit`, `Configuration`, `People`, `Owners`, `Vehicles`,
-`Vendors`, `Shirts`, `Cards`, `Import/Export`, `Save`, `Reset`,
-`Close Database`, `Add Person...`, `Print...`, `Export as CSV...`, and
-`Import from CSV...` controls show a floating tooltip near each control on hover.
+`Vendors`, `Shirts`, `Cards`, `Import/Export`, `About`, `Save`, `Reset`,
+`Close Database`, `Add Person...`, `Print...`, `Export as CSV...`,
+`Import from CSV...`, `View License`,
+`Find the current and previous releases on GitHub`, and `Open an issue`
+controls show a floating tooltip near each control on hover.
 Each column header in the `People`, `Owners`, `Vehicles`, `Vendors`,
 and `Shirts` tables also shows a floating tooltip near the header on hover.
 Each filter icon on the `Owners`, `Vehicles`, `Vendors`, and `Shirts` tables
 also shows a floating tooltip on hover.
 
-The modal buttons (`Cancel`, `Discard`, `Save`, `Reset`, `OK`, `Keep Editing`,
-and `Delete`) and the `Pick Start Date` and `Pick End Date` calendar icon
-buttons also show floating hover tooltips. The `Reset` button inside a filter
+The modal buttons (`Cancel`, `Discard`, `Save`, `Reset`, `OK`, `Close`,
+`Keep Editing`, and `Delete`) and the `Pick Start Date` and `Pick End Date`
+calendar icon buttons also show floating hover tooltips. The `Reset` button inside a filter
 dropdown has no hover tooltip. The nine price input fields and `Amount Paid`
 expose tooltip text only as accessibility descriptions. Canceling a file dialog
 returns quietly to the launch window. Open or create errors show a native error
@@ -97,8 +99,8 @@ The `Configuration` tab applies these rules:
 - When `Configuration` has unsaved changes, the application shows an in-window
   modal with `Cancel`, `Discard`, and `Save`. This modal appears when you
   select `Close Database`, switch to another tab (`People`, `Owners`,
-  `Vehicles`, `Vendors`, `Shirts`, `Cards`, or `Import/Export`), or close the
-  application window.
+  `Vehicles`, `Vendors`, `Shirts`, `Cards`, `Import/Export`, or `About`), or
+  close the application window.
 
 The `People` tab is the second tab after `Configuration`. It displays an
 enabled `Add Person...` button in the top-right corner above a read-only
@@ -323,7 +325,7 @@ Each windshield card prints on one US Letter landscape page (`11" x 8.5"`):
   when member cards print under `All`, `Featured Only`, or `Member Only`.
   Non-member vehicle cards and blank cards omit both texts.
 
-The `Import/Export` tab is the last tab after `Cards`. It includes a framed
+The `Import/Export` tab follows `Cards`. It includes a framed
 `Registered vehicles` section with enabled `Export as CSV...` and
 `Import from CSV...` buttons.
 
@@ -392,6 +394,25 @@ into the active show database using a two-pass reconciliation workflow:
   vendor booths, shirt orders, car numbers, and featured flags are preserved.
   After commit, all registration views refresh and an `Import Complete` modal
   summarizes added, updated, and skipped people and vehicles.
+
+The `About` tab is the last tab after `Import/Export`. It displays the
+application name (`Car Show Register`), the version from `Cargo.toml`
+(`Version <version>`), the copyright and GNU AGPL v3.0 notice (including the
+no-warranty statement), a `View License` button, and clickable links to the
+GitHub releases and issues pages.
+
+- Selecting `View License` opens an in-window modal displaying the full
+  bundled `LICENSE` text for offline reading. Select `Close` or press `Escape`
+  or `Return` to dismiss the modal.
+- Selecting `Find the current and previous releases on GitHub` opens
+  `https://github.com/JohnStrunk/CarShowRegister/releases` in the operating
+  system default web browser.
+- Selecting `Open an issue` opens
+  `https://github.com/JohnStrunk/CarShowRegister/issues` in the operating
+  system default web browser.
+- If opening either URL fails, the application displays an in-window error
+  modal naming the URL and failure reason while keeping the active database
+  open.
 
 The Add/Edit Person dialog lets you add or update a person, their contact
 information, their items (vehicles, vendor booths, and shirt orders), and

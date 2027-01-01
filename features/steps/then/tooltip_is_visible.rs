@@ -28,6 +28,12 @@ fn tooltip_is_visible(app: &AppWorld) {
         "Import/Export" => window.get_import_export_tab_tooltip().to_string(),
         "Export as CSV..." => window.get_export_vehicles_csv_tooltip().to_string(),
         "Import from CSV..." => window.get_import_vehicles_csv_tooltip().to_string(),
+        "About" => window.get_about_tab_tooltip().to_string(),
+        "View License" => window.get_about_view_license_tooltip().to_string(),
+        "Find the current and previous releases on GitHub" => {
+            window.get_about_releases_link_tooltip().to_string()
+        }
+        "Open an issue" => window.get_about_issues_link_tooltip().to_string(),
         "Add Person..." => window.get_add_person_button_tooltip().to_string(),
         "Name" => "Sort by person name (Last, First).".to_string(),
         "Member" => "Sort by club membership status.".to_string(),

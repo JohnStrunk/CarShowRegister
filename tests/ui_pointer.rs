@@ -43,6 +43,20 @@ struct StubDialogs {
     open_path: RefCell<Option<PathBuf>>,
     save_path: RefCell<Option<PathBuf>>,
     errors: RefCell<Vec<String>>,
+    opened_urls: RefCell<Vec<String>>,
+    next_open_url_result: RefCell<Result<(), String>>,
+}
+
+impl Default for StubDialogs {
+    fn default() -> Self {
+        Self {
+            open_path: RefCell::new(None),
+            save_path: RefCell::new(None),
+            errors: RefCell::new(Vec::new()),
+            opened_urls: RefCell::new(Vec::new()),
+            next_open_url_result: RefCell::new(Ok(())),
+        }
+    }
 }
 
 impl SystemDialogs for StubDialogs {
@@ -78,6 +92,11 @@ impl SystemDialogs for StubDialogs {
         _deck: &car_show_register::cards::WindshieldCardDeck,
     ) -> Result<car_show_register::print_backend::PrintOutcome, String> {
         Ok(car_show_register::print_backend::PrintOutcome::Printed)
+    }
+
+    fn open_url(&self, url: &str) -> Result<(), String> {
+        self.opened_urls.borrow_mut().push(url.to_string());
+        self.next_open_url_result.borrow().clone()
     }
 }
 
@@ -204,6 +223,7 @@ fn run_launch_and_config_pointer_checks() {
         open_path: RefCell::new(None),
         save_path: RefCell::new(Some(new_db_path)),
         errors: RefCell::new(Vec::new()),
+        ..StubDialogs::default()
     });
     let controller = wire_app(
         &window,
@@ -520,6 +540,7 @@ fn run_people_tab_pointer_checks() {
         open_path: RefCell::new(Some(empty_db_path)),
         save_path: RefCell::new(None),
         errors: RefCell::new(Vec::new()),
+        ..StubDialogs::default()
     });
     let _controller = wire_app(&window, dialogs.clone(), Rc::new(|| {}));
 
@@ -742,6 +763,7 @@ fn pointer_view_tabs_tooltips_row_edit_and_live_refresh() {
         open_path: RefCell::new(Some(db_path)),
         save_path: RefCell::new(None),
         errors: RefCell::new(Vec::new()),
+        ..StubDialogs::default()
     });
     let exit_called = Rc::new(Cell::new(false));
     let exit_flag = exit_called.clone();
@@ -897,6 +919,7 @@ fn run_ui_polish_checks() {
         open_path: RefCell::new(Some(db_path)),
         save_path: RefCell::new(None),
         errors: RefCell::new(Vec::new()),
+        ..StubDialogs::default()
     });
     let _controller = wire_app(&window, dialogs, Rc::new(|| {}));
 
@@ -1226,6 +1249,7 @@ fn secondary_tab_filter_dropdown_pointer_and_keyboard_flow() {
         open_path: RefCell::new(Some(db_path)),
         save_path: RefCell::new(None),
         errors: RefCell::new(Vec::new()),
+        ..StubDialogs::default()
     });
     let _controller = wire_app(&window, dialogs, Rc::new(|| {}));
     pointer_click(&window, "Open...");
@@ -1303,4 +1327,122 @@ fn secondary_tab_filter_dropdown_pointer_and_keyboard_flow() {
         window.get_vehicles_empty_message().as_str(),
         "No matching records."
     );
+
+    about_tab_layout_tooltips_license_modal_and_links();
+}
+
+fn about_tab_layout_tooltips_license_modal_and_links() {
+    init_testing();
+    let temp = TempDir::new().expect("temp dir");
+    let db_path = temp.path().join("about.sqlite");
+    ShowDatabase::create_new(&db_path)
+        .expect("create db")
+        .close()
+        .expect("close db");
+
+    let window = create_window();
+    let dialogs = Rc::new(StubDialogs {
+        open_path: RefCell::new(Some(db_path)),
+        ..StubDialogs::default()
+    });
+    let controller = wire_app(&window, dialogs.clone(), Rc::new(|| {}));
+
+    pointer_click(&window, "Open...");
+    assert_eq!(window.get_active_view().as_str(), "main");
+
+    let tab_labels = [
+        "Configuration",
+        "People",
+        "Owners",
+        "Vehicles",
+        "Vendors",
+        "Shirts",
+        "Cards",
+        "Import/Export",
+        "About",
+    ];
+    for width in [820.0_f32, 900.0_f32] {
+        let size = slint::LogicalSize::new(width, 640.0);
+        window.window().set_size(size);
+        window
+            .window()
+            .dispatch_event(WindowEvent::Resized { size });
+        let mut prev_right = 0.0_f32;
+        for label in tab_labels {
+            let tab = ElementHandle::find_by_accessible_label(&window, label)
+                .find(|h| h.accessible_role() == Some(AccessibleRole::Tab))
+                .unwrap_or_else(|| panic!("missing '{label}' tab"));
+            let pos = tab.absolute_position();
+            let tab_size = tab.size();
+            assert!(
+                pos.x >= prev_right - 0.5,
+                "tab '{label}' overlaps previous tab at width {width}: x={} < prev_right={prev_right}",
+                pos.x
+            );
+            assert!(
+                pos.x + tab_size.width <= width + 0.5,
+                "tab '{label}' overflows window width {width}: right={}",
+                pos.x + tab_size.width
+            );
+            prev_right = pos.x + tab_size.width;
+        }
+    }
+
+    assert_role_hover_tooltip(
+        &window,
+        "About",
+        &window.get_about_tab_tooltip(),
+        AccessibleRole::Tab,
+    );
+    pointer_click(&window, "About");
+    assert_eq!(window.get_active_tab_index(), 8);
+    assert_eq!(window.get_active_tab_label().as_str(), "About");
+
+    assert_hover_tooltip(
+        &window,
+        "View License",
+        &window.get_about_view_license_tooltip(),
+    );
+    assert_hover_tooltip(
+        &window,
+        "Find the current and previous releases on GitHub",
+        &window.get_about_releases_link_tooltip(),
+    );
+    assert_hover_tooltip(
+        &window,
+        "Open an issue",
+        &window.get_about_issues_link_tooltip(),
+    );
+
+    // Open and close the full license modal.
+    pointer_click(&window, "View License");
+    assert!(window.get_license_modal_visible());
+    assert_eq!(
+        window.get_license_modal_text().as_str(),
+        include_str!("../LICENSE")
+    );
+    pointer_click(&window, "Close");
+    assert!(!window.get_license_modal_visible());
+
+    // Activating links invokes open_url with exact GitHub URLs.
+    pointer_click(&window, "Find the current and previous releases on GitHub");
+    pointer_click(&window, "Open an issue");
+    assert_eq!(
+        *dialogs.opened_urls.borrow(),
+        vec![
+            car_show_register::dialogs::RELEASES_URL.to_string(),
+            car_show_register::dialogs::ISSUES_URL.to_string(),
+        ]
+    );
+
+    // Link open failure displays the in-window error modal and keeps DB open.
+    *dialogs.next_open_url_result.borrow_mut() = Err("handler unavailable".to_string());
+    pointer_click(&window, "Open an issue");
+    assert!(window.get_error_modal_visible());
+    let msg = window.get_error_modal_message().to_string();
+    assert!(msg.contains(car_show_register::dialogs::ISSUES_URL));
+    assert!(msg.contains("handler unavailable"));
+    assert!(controller.has_active_database());
+    pointer_click(&window, "OK");
+    assert!(!window.get_error_modal_visible());
 }
